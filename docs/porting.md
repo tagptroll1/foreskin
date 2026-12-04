@@ -4,7 +4,8 @@ C# (`reference/foreman2/Foreman/...`) -> Rust. Status: todo / wip / done.
 
 | C# area | Rust | Status |
 |---|---|---|
-| `DataCaching/DataTypes/*` (items, recipes, entities, quality, tech) | `foreskin-data::model` | todo |
+| `DataCaching/DataTypes/*` (items, recipes, entities, quality, tech) | `foreskin-data::model` | done |
+| `DataCaching/DataCache.cs`, `InfoPackageClasses.cs`, `Loading/DataCache{Store,Bootstrap,ImportHandlers,FluidLimits,RecipeFilters}.cs` | `foreskin-data::model` (`LoadAllData` belongs to `load`) | done |
 | `DataCaching/ForemanIconCacheFile.cs`, `IconCache.cs` (FOIC `.dat`) | `foreskin-data::icons` | wip (`CombineIcons` not ported) |
 | `DataCaching/Loading/*`, `PresetProcessor.cs`, `PresetJson.cs` (preset load + post-processing) | `foreskin-data::load` | todo |
 | `Models/Nodes/*`, `Models/ProductionGraph.cs`, `Models/*Selector.cs`, `QualityPairs.cs`, `LinkChecker.cs` | `foreskin-graph::{graph,nodes}` | todo |
@@ -22,8 +23,29 @@ C# (`reference/foreman2/Foreman/...`) -> Rust. Status: todo / wip / done.
 | `Forms/ImageExportForm*` | `foreskin-app::export` | todo |
 | `Properties/Settings*`, `Settings.cs` | `foreskin-app::settings::store` | todo |
 
+## Known C# quirks
+
+Ported as-is.
+
+- `RecipeShort.Equals(IRecipe)` returns true when name or ingredient/product count differ; only
+  same-shaped recipes are compared in detail.
+- `PlantNaInPrComparer` compares seeds by reference, so processes with seeds never match across
+  two caches.
+- `Clear()` does not list the energy and rocket launch subgroups by name again, and keeps
+  `QualityMaxChainLength`.
+- With no preset loaded, importing a level 0 quality maps it to the error quality.
+- Temperature range names with both bounds infinite read `Name(any°)` (no space).
+
 ## Deviations from C#
 
+Only where C# crashes, keeps dangling references, writes files its own reader rejects, or differs
+in FOIC error reporting and PNG handling.
+
+- `Clear()` also resets the helper objects' links to dropped data.
+- Beacon effectivity at 999 or more beacons returns the capped value (C# indexes past the profile).
+- A module without an item of its name is unavailable (C# throws).
+- Importing a recipe or plant process naming an item that was never imported returns
+  `ImportError` before anything is created.
 - FOIC write truncates an existing file. C# opens with `FileMode.OpenOrCreate`, so rewriting a
   longer cache leaves trailing bytes that its own reader rejects.
 - FOIC read reports a short file as `Truncated`; C# uses the "length does not match header" error.
