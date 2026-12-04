@@ -1,0 +1,19 @@
+[workspace]
+resolver = "3"
+members = ["crates/foreskin-data", "crates/foreskin-graph", "crates/foreskin-app"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license-file = "LICENSE.md"
+repository = "https://github.com/tagptroll1/foreskin"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1

@@ -1,0 +1,83 @@
+# Architecture decisions
+
+Fixed decisions for the port. Tasks follow these; changing one is its own decision, not a side
+effect of a task.
+
+## Goal
+
+Same calculations, systems, UI and file formats as Foreman 2.0 (`reference/foreman2/`), as a
+native Rust app on Linux and Windows. Where the C# has a bug that changes results, port the
+behavior as-is and note it in `docs/porting.md` (the user decides on fixes later).
+
+## Crates
+
+| Crate | Owns | Must not depend on |
+|---|---|---|
+| `foreskin-data` | Factorio data model (`model`), FOIC icon cache (`icons`), preset loading (`load`), preset import from Factorio (`import`) | egui, graph |
+| `foreskin-graph` | Graph + nodes (`graph`, `nodes`), selectors, solver (`solver`), `.fjson` saves (`save`), editing session (`session`) | egui |
+| `foreskin-app` | egui/eframe UI only: canvas, panels, forms, settings store | - |
+
+Logic that does not need egui lives in data/graph so it is unit-tested there.
+
+## Data model
+
+- Typed ids: `ItemId(u32)`, `RecipeId(u32)`, ... index into `Vec`s owned by `DataCache`. No
+  `Rc<RefCell<>>` object graphs. Name -> id lookups via `HashMap<String, Id>`.
+- C# class hierarchies become structs + enums (e.g. one `Entity` struct with an `EntityKind`
+  enum, node = common struct + `NodeKind` enum).
+- All rates and amounts are `f64`, same as C#. Same constants, same order of operations where it
+  changes rounding.
+- Graph node ids are the C# `NodeID` integers (they are stored in `.fjson`).
+
+## File formats (hard compat)
+
+- `.fjson` graph saves: read save versions 7 and 8, write version 8, same JSON property names and
+  structure as `reference/foreman2/Foreman/Serialization`. A file saved by Foreskin opens in Foreman
+  and back.
+- Presets: `<name>.json` (custom overrides), `<name>.pjson` (export data), `<name>.dat` (FOIC v1
+  icon cache, zstd). Same reader/writer layout as `ForemanIconCacheFile.cs`.
+- Factorio export uses the unchanged Lua mods in `assets/mods`.
+- JSON: `serde` + `serde_json`.
+
+## Solver
+
+`good_lp` with the HiGHS backend. Same variables, constraints, objective coefficients and
+connected-component split as `Models/Solver/*.cs`. Treat non-optimal status as "no solution"
+(all rates 0, error logged), as C# does.
+
+## Files on disk
+
+- Bundled assets (read-only): directory found in this order: env `FORESKIN_ASSETS`, `<exe dir>`
+  if it has `presets/`, `<exe dir>/../share/foreskin` (nix package), `<repo>/assets` (dev builds,
+  via `CARGO_MANIFEST_DIR`). Holds `presets/`, `graphics/`, `mods/`, `baseCustom.json`.
+- User data via the `directories` crate (`ProjectDirs::from("", "", "Foreskin")`):
+  settings `config_dir/settings.json`, imported presets `data_dir/presets/`, log
+  `data_dir/foreskin.log`. Preset list = bundled + user presets (user wins on name clash).
+- Settings: one serde struct with the same settings and defaults as
+  `Properties/Settings.settings`, saved on change.
+
+## UI
+
+- `eframe` (current version in `Cargo.lock`), dark theme matching the screenshot in the epic
+  (black top bar, dark grid canvas, light green nodes). Same labels, layout and colors as the C#
+  forms (`*.Designer.cs` hold sizes, texts and colors).
+- WinForms modal forms become egui `Window`s (modal where the C# form is `ShowDialog`).
+- Native file dialogs: `rfd`. Images: `image` (PNG decode/encode).
+- Icons: decoded from the preset `.dat` once, uploaded as egui textures, keyed by icon name.
+
+## Errors and logging
+
+`thiserror` in libraries, `anyhow` in the app. `log` facade; the app writes to the log file
+(C# `ErrorLogging.cs` equivalent) and shows user-facing messages as in `UserMessages.cs`.
+
+## Dependencies
+
+Allowed without discussion: `serde`, `serde_json`, `thiserror`, `anyhow`, `log`, `zstd`, `image`,
+`good_lp` (feature `highs`), `rfd`, `directories`, `eframe`/`egui`/`egui_extras`. Anything else:
+say why in the task report.
+
+## Tests
+
+Port the matching C# tests from `reference/foreman2/ForemanTest` with each task (same inputs,
+same expected numbers). Fixtures: `tests/fixtures/`, `assets/presets/`. Integration tests that
+need a full preset load the bundled Vanilla / Space Age preset.

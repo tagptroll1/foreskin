@@ -1,0 +1,6 @@
+*.dat binary
+*.zst binary
+*.png binary
+*.ico binary
+*.xcf binary
+reference/** linguist-vendored

@@ -1,0 +1,18 @@
+[package]
+name = "foreskin-app"
+description = "Foreskin desktop app (egui)"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "foreskin"
+path = "src/main.rs"
+
+[dependencies]
+eframe = "0.38.0"
+foreskin-data = { path = "../foreskin-data" }
+foreskin-graph = { path = "../foreskin-graph" }

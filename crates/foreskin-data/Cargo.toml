@@ -1,0 +1,11 @@
+[package]
+name = "foreskin-data"
+description = "Factorio data model, preset loading and icon cache (port of Foreman2 DataCaching)"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]

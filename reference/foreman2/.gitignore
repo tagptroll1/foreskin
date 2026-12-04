@@ -1,0 +1,8 @@
+/.vs/
+/Foreman/Foreman.csproj.user
+/Foreman/bin/
+/Foreman/obj/
+/ForemanTest/bin/
+/ForemanTest/obj/
+/ForemanTest/TestResults/
+/packages/
