@@ -34,7 +34,7 @@ pub mod graphics {
 }
 
 /// Where an object's picture comes from.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
 pub enum Icon {
     #[default]
     Unknown,

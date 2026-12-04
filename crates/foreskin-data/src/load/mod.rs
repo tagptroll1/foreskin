@@ -9,7 +9,7 @@ mod entities;
 pub mod export_format;
 pub mod json;
 mod machines;
-mod post_load;
+pub mod post;
 mod preset;
 mod recipes;
 mod session;
@@ -89,7 +89,7 @@ impl DataCache {
 
         progress(90, "Processing Data...");
         Loader::new(self).load(&data)?;
-        post_load::run_after_preset_parsed(self);
+        post::run_after_preset_parsed(self);
 
         progress(98, "Finalizing...");
         progress(100, "Done!");

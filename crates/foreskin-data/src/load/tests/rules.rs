@@ -7,7 +7,7 @@ use std::fs;
 use serde_json::json;
 
 use super::super::export_format::{self, CURRENT_VERSION};
-use super::super::{Loader, baseline_display_name, recipe_crafting_categories};
+use super::super::{Loader, baseline_display_name, prep_preset, recipe_crafting_categories};
 use super::*;
 use crate::model::Item;
 
@@ -111,7 +111,10 @@ fn compressed_export_with_overrides_baseline_qualities_and_filtered_pump() {
     // With a byte order mark, as Windows editors write it.
     fs::write(dir.join("tiny 1.0.json"), format!("\u{feff}{overrides}")).unwrap();
 
-    let cache = load(&Preset::new("tiny 1.0", &dir), true, true);
+    let preset = Preset::new("tiny 1.0", &dir);
+    let cache = load(&preset, true, true);
+    let mut parsed = DataCache::new(true);
+    Loader::new(&mut parsed).load(&prep_preset(&preset).unwrap()).unwrap();
     fs::remove_dir_all(&dir).unwrap();
 
     assert_eq!(cache.version, 0);
@@ -123,11 +126,13 @@ fn compressed_export_with_overrides_baseline_qualities_and_filtered_pump() {
     assert!(!cache[unknown].available && cache[unknown].enabled());
     assert_eq!(cache.quality_max_chain_length(), 1);
 
-    // The pump creates the recipe for its filter but, as in C#, is not linked to it.
-    let extraction = recipe(&cache, "§§r:e:water");
-    assert_eq!(cache[extraction].friendly_name(), "Wet Extraction");
-    assert_eq!(product_amount(&cache, extraction, "water"), 60.0);
-    assert!(cache[extraction].assemblers.is_empty());
+    // The pump creates the recipe for its filter but, as in C#, is not linked to it, so
+    // post-processing drops it.
+    let extraction = recipe(&parsed, "§§r:e:water");
+    assert_eq!(parsed[extraction].friendly_name(), "Wet Extraction");
+    assert_eq!(product_amount(&parsed, extraction, "water"), 60.0);
+    assert!(parsed[extraction].assemblers.is_empty());
+    assert!(!cache.recipes().contains_key("§§r:e:water"));
     assert!(cache.assemblers().contains_key("pump"));
     // No character in the export: the player assembler stays unlisted.
     assert!(!cache.assemblers().contains_key("§§a:player-assembler"));

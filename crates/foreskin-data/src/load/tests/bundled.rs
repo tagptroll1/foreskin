@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use super::super::{json, prep_preset};
+use super::super::{Loader, json, prep_preset};
 use super::*;
 use crate::model::fluid_limits;
 
@@ -185,7 +185,10 @@ fn counts(cache: &DataCache) -> Counts {
 fn bundled_presets_load_with_the_expected_object_counts() {
     for (name, cache) in [(VANILLA, vanilla()), (SPACE_AGE, space_age())] {
         let data = prep_preset(&bundled(name)).unwrap();
-        assert_eq!(counts(cache), expected_counts(&data), "{name}");
+        // Counted before post-processing, which prunes recipes and groups.
+        let mut parsed = DataCache::new(true);
+        Loader::new(&mut parsed).load(&data).unwrap();
+        assert_eq!(counts(&parsed), expected_counts(&data), "{name}");
         assert_eq!(cache.version, 1, "{name}");
     }
     let cache = vanilla();

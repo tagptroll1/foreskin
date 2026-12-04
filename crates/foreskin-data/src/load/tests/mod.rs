@@ -1,9 +1,10 @@
-//! Ports of the load parts of the C# preset tests. Availability and everything else set by
-//! post-processing is not asserted here.
+//! Ports of the C# preset tests.
 
+mod availability;
 mod bundled;
 mod data_cache;
 mod exports;
+mod pyanodon;
 mod rules;
 
 use std::path::PathBuf;

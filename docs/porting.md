@@ -8,7 +8,8 @@ C# (`reference/foreman2/Foreman/...`) -> Rust. Status: todo / wip / done.
 | `DataCaching/DataCache.cs`, `InfoPackageClasses.cs`, `Loading/DataCache{Store,Bootstrap,ImportHandlers,FluidLimits,RecipeFilters}.cs` | `foreskin-data::model` (`LoadAllData` belongs to `load`) | done |
 | `DataCaching/ForemanIconCacheFile.cs`, `IconCache.cs` (FOIC `.dat`) | `foreskin-data::icons` | wip (`CombineIcons` not ported) |
 | `DataCaching/Loading/{PresetDataLoader,EntityDataLoader,PresetLoadSession,PresetCraftingCompatibility,BaselineQualities}.cs`, `PresetProcessor.cs`, `PresetJson.cs`, `PresetExportFormat.cs`, `DataCache.LoadAllData` | `foreskin-data::load` | done |
-| `DataCaching/Loading/{DataCachePostLoadProcessor,ItemAvailabilityFixpoint}.cs` | `foreskin-data::load` (hook: `load/post_load.rs`) | todo |
+| `DataCaching/Loading/{DataCachePostLoadProcessor,ItemAvailabilityFixpoint}.cs` | `foreskin-data::load::post` | done |
+| Enabled-object logic of `Forms/{SettingsForm,SciencePacksLoadForm,SavefileLoadForm,EnabledObjectsIconIndex}.cs`, `MainForm.SettingsButton_Click`, `ProductionGraphViewer.ApplySaveUi` | `foreskin-data::enabled` | done |
 | `Models/Nodes/*`, `Models/ProductionGraph.cs`, `Models/*Selector.cs`, `QualityPairs.cs`, `LinkChecker.cs` | `foreskin-graph::{graph,nodes}` | todo |
 | `Models/Solver/*` (OR-Tools GLOP) | `foreskin-graph::solver` (good_lp + HiGHS) | todo |
 | `Serialization/*` (`.fjson` v7/v8) | `foreskin-graph::save` | todo |
@@ -41,6 +42,14 @@ Ported as-is.
 - `TestPreset` does not clamp generator temperatures like the full load does, so its generator
   recipe names can differ from the loaded ones.
 - A resource product without an `amount` is added with amount 0.
+- Post-load drops the heat and burner generator recipes when the preset has no machine for them.
+- The science pack order uses a comparer that is not a total order (tier, plus or minus 1000 for
+  prerequisites); .NET's sort is reproduced (`load/post/net_sort.rs`).
+- Enabling from science packs or a save file never adds qualities, so confirming the settings
+  afterwards disables every quality but the default one.
+- Enabling from science packs treats a pack obtainable through either of two research branches
+  as needing what both branches share, and selecting packs follows only those prerequisites.
+- Enabling from a save file uses the save's recipe flags and ignores its technologies.
 
 ## Deviations from C#
 
@@ -65,3 +74,12 @@ in FOIC error reporting and PNG handling.
 - An unreadable icon cache is reported in `DataCache::icon_cache_error` for the app to show.
 - `TestPreset` and the loader report exports C# would throw on (unknown references, duplicate
   names) as `LoadError::Invalid`.
+- A science pack that needs itself ends the prerequisite search (C# overflows the stack).
+- The barrel recycling filter does nothing in a preset without a `barrel` item (C# throws).
+- A preset without a `rocket-silo` disables the rocket assembler (C#'s lookup by name may throw).
+- When post-load removes packs from a prerequisite set and adds others, equally ranked science
+  packs of a technology may be ordered differently (.NET `HashSet` reuses freed slots).
+- Settings lists order friendly names by lowercase code points, not by the current culture.
+- `EnabledSet::from_researched_technologies` has no C# counterpart: it enables what the listed
+  technologies and the starting technology unlock, then buildings and modules as the science
+  pack dialog does.
