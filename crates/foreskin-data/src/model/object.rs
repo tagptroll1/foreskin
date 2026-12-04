@@ -14,6 +14,8 @@ impl Rgb {
     pub const BLACK: Rgb = Rgb::new(0, 0, 0);
     pub const GRAY: Rgb = Rgb::new(128, 128, 128);
     pub const DARK_RED: Rgb = Rgb::new(139, 0, 0);
+    /// `Color.DarkGray` (lighter than `Color.Gray`).
+    pub const DARK_GRAY: Rgb = Rgb::new(169, 169, 169);
 
     pub const fn new(r: u8, g: u8, b: u8) -> Self {
         Self { r, g, b }
@@ -40,6 +42,14 @@ pub enum Icon {
     Cached(String),
     /// File in the bundled `graphics/` folder, see [`graphics`].
     Graphic(&'static str),
+    /// Two icons drawn over each other at the size of `first` (`IconCache.CombineIcons`).
+    /// With `diagonal_slice`, `first` shows above the bottom-left to top-right diagonal and
+    /// `second` below it; without, `second` is drawn on top of the whole of `first`.
+    Combined {
+        first: Box<Icon>,
+        second: Box<Icon>,
+        diagonal_slice: bool,
+    },
 }
 
 #[derive(Debug, Clone)]

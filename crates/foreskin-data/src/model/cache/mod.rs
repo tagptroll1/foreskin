@@ -16,6 +16,7 @@ use super::{
     PlantProcessId, PlantShort, Quality, QualityId, Recipe, RecipeId, RecipeShort, Subgroup, SubgroupId, Technology,
     TechnologyId,
 };
+use crate::icons::IconEntry;
 
 pub use bootstrap::HelperIds;
 pub use import::ImportError;
@@ -74,6 +75,10 @@ pub struct DataCache {
     quality_max_chain_length: u32,
     pub preset_name: Option<String>,
     pub version: i32,
+    /// The preset's icon cache by icon name; empty when icons were not loaded.
+    pub icons: HashMap<String, IconEntry>,
+    /// Why the icon cache could not be read; the preset then loads without icons.
+    pub icon_cache_error: Option<String>,
 }
 
 impl DataCache {
@@ -89,6 +94,8 @@ impl DataCache {
             quality_max_chain_length: 0,
             preset_name: None,
             version: 0,
+            icons: HashMap::new(),
+            icon_cache_error: None,
         };
         cache.register_helper_objects();
         cache

@@ -2,4 +2,5 @@
 //! Port of `reference/foreman2/Foreman/DataCaching`.
 
 pub mod icons;
+pub mod load;
 pub mod model;

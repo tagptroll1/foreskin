@@ -7,7 +7,8 @@ C# (`reference/foreman2/Foreman/...`) -> Rust. Status: todo / wip / done.
 | `DataCaching/DataTypes/*` (items, recipes, entities, quality, tech) | `foreskin-data::model` | done |
 | `DataCaching/DataCache.cs`, `InfoPackageClasses.cs`, `Loading/DataCache{Store,Bootstrap,ImportHandlers,FluidLimits,RecipeFilters}.cs` | `foreskin-data::model` (`LoadAllData` belongs to `load`) | done |
 | `DataCaching/ForemanIconCacheFile.cs`, `IconCache.cs` (FOIC `.dat`) | `foreskin-data::icons` | wip (`CombineIcons` not ported) |
-| `DataCaching/Loading/*`, `PresetProcessor.cs`, `PresetJson.cs` (preset load + post-processing) | `foreskin-data::load` | todo |
+| `DataCaching/Loading/{PresetDataLoader,EntityDataLoader,PresetLoadSession,PresetCraftingCompatibility,BaselineQualities}.cs`, `PresetProcessor.cs`, `PresetJson.cs`, `PresetExportFormat.cs`, `DataCache.LoadAllData` | `foreskin-data::load` | done |
+| `DataCaching/Loading/{DataCachePostLoadProcessor,ItemAvailabilityFixpoint}.cs` | `foreskin-data::load` (hook: `load/post_load.rs`) | todo |
 | `Models/Nodes/*`, `Models/ProductionGraph.cs`, `Models/*Selector.cs`, `QualityPairs.cs`, `LinkChecker.cs` | `foreskin-graph::{graph,nodes}` | todo |
 | `Models/Solver/*` (OR-Tools GLOP) | `foreskin-graph::solver` (good_lp + HiGHS) | todo |
 | `Serialization/*` (`.fjson` v7/v8) | `foreskin-graph::save` | todo |
@@ -35,6 +36,11 @@ Ported as-is.
   `QualityMaxChainLength`.
 - With no preset loaded, importing a level 0 quality maps it to the error quality.
 - Temperature range names with both bounds infinite read `Name(any°)` (no space).
+- An offshore pump whose filtered fluid has no extraction recipe yet creates it but is not
+  linked to it (later pumps with the same filter are).
+- `TestPreset` does not clamp generator temperatures like the full load does, so its generator
+  recipe names can differ from the loaded ones.
+- A resource product without an `amount` is added with amount 0.
 
 ## Deviations from C#
 
@@ -53,3 +59,9 @@ in FOIC error reporting and PNG handling.
   counterpart.
 - FOIC PNGs are kept as stored: not decoded on read (C# fails the load on an invalid PNG) and not
   re-encoded on write.
+- Preset exports may be zstd compressed (`.pjson.zst`); the plain `.pjson` wins.
+- Boiler and generator recipe icons are described (`Icon::Combined`) rather than drawn at load;
+  the app composes them.
+- An unreadable icon cache is reported in `DataCache::icon_cache_error` for the app to show.
+- `TestPreset` and the loader report exports C# would throw on (unknown references, duplicate
+  names) as `LoadError::Invalid`.

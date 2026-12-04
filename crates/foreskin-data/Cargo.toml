@@ -11,5 +11,7 @@ workspace = true
 [dependencies]
 image = { version = "0.25", default-features = false, features = ["png"] }
 log = "0.4"
+# preserve_order: object key order decides module list order, as in C#.
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
 thiserror = "2"
 zstd = "0.13"
