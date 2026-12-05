@@ -1175,6 +1175,7 @@ dependencies = [
 name = "foreskin-data"
 version = "0.1.0"
 dependencies = [
+ "flate2",
  "image",
  "log",
  "serde_json",

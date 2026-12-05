@@ -19,7 +19,8 @@ C# (`reference/foreman2/Foreman/...`) -> Rust. Status: todo / wip / done.
 | `Controls/IRChooserPanel*`, `ChooserIconGrid`, `ChooserLayout` | `foreskin-app::chooser` | todo |
 | `Controls/EditRecipePanel*`, `EditFlowPanel*` | `foreskin-app::editors` | todo |
 | `Forms/SettingsForm*`, `SciencePacksLoadForm`, `SavefileLoadForm` | `foreskin-app::settings` | todo |
-| `Forms/PresetImportForm*`, `FactorioPathsProcessor`, `Factorio*Helper`, `Mods/*` | `foreskin-data::import` + `foreskin-app::preset_import` | todo |
+| `DataCaching/{FactorioPathsProcessor,FactorioInstallValidator,Factorio*Helper,FactorioBenchmarkRunner,IconCacheProcessor}.cs`, logic of `Forms/{PresetImportForm,SavefileLoadForm}.cs`, `Mods/*` (Lua in `assets/mods`) | `foreskin-data::import` | done |
+| `Forms/PresetImportForm*` (dialog) | `foreskin-app::preset_import` | todo |
 | `Forms/PresetComparatorForm*`, `PresetSelectionForm*`, `DataReloadForm*` | `foreskin-app::presets` | todo |
 | `Forms/GraphSummaryForm*` | `foreskin-app::summary` | todo |
 | `Forms/ImageExportForm*` | `foreskin-app::export` | todo |
@@ -50,11 +51,20 @@ Ported as-is.
 - Enabling from science packs treats a pack obtainable through either of two research branches
   as needing what both branches share, and selecting packs follows only those prerequisites.
 - Enabling from a save file uses the save's recipe flags and ignores its technologies.
+- A typed install location that is the executable's folder, without a trailing separator, is
+  resolved one level too high and refused.
+- The default scale of an icon is `default size / icon size` in integers, so sizes that do not
+  divide it draw at the wrong size.
+- The divisor of an icon's average color starts at 1.
+- The save mod mismatch message prints a literal `{0}`.
+- A name listed twice in a save export fails the read.
+- Reading a save leaves the `foremansavereader` entry in `mod-list.json`.
 
 ## Deviations from C#
 
-Only where C# crashes, keeps dangling references, writes files its own reader rejects, or differs
-in FOIC error reporting and PNG handling.
+Only where C# crashes, keeps dangling references, writes files its own reader rejects, differs
+in FOIC error reporting and PNG handling, or where preset import has to differ for Linux and
+without GDI+.
 
 - `Clear()` also resets the helper objects' links to dropped data.
 - Beacon effectivity at 999 or more beacons returns the capped value (C# indexes past the profile).
@@ -83,3 +93,15 @@ in FOIC error reporting and PNG handling.
 - `EnabledSet::from_researched_technologies` has no C# counterpart: it enables what the listed
   technologies and the starting technology unlock, then buildings and modules as the science
   pack dialog does.
+- Import also searches the Linux Steam directories and `~/.factorio` for installs.
+- The Factorio version is read from `data/base/info.json` (C#: the executable's version
+  resource).
+- Export sections are cut with `\n` or `\r\n` line endings.
+- Icon scaling (bicubic) and alpha premultiplication replace GDI+, so scaled pixels may differ
+  slightly; blending, average color and border use Foreman's arithmetic.
+- Tint components out of byte range are clamped (C# throws); layers with a draw size of 0 or
+  less, or above 4096, are skipped.
+- Image paths in mod folders are matched ignoring case on Linux too.
+- A leftover `temp-save.zip` is removed before the create run; the export mod, its
+  `mod-list.json` entry and the save are removed however the import ends.
+- Factorio runs in a writable work directory, with absolute install and mods paths.
