@@ -10,3 +10,4 @@ workspace = true
 
 [dependencies]
 foreskin-data = { path = "../foreskin-data" }
+thiserror = "2"

@@ -10,7 +10,8 @@ C# (`reference/foreman2/Foreman/...`) -> Rust. Status: todo / wip / done.
 | `DataCaching/Loading/{PresetDataLoader,EntityDataLoader,PresetLoadSession,PresetCraftingCompatibility,BaselineQualities}.cs`, `PresetProcessor.cs`, `PresetJson.cs`, `PresetExportFormat.cs`, `DataCache.LoadAllData` | `foreskin-data::load` | done |
 | `DataCaching/Loading/{DataCachePostLoadProcessor,ItemAvailabilityFixpoint}.cs` | `foreskin-data::load::post` | done |
 | Enabled-object logic of `Forms/{SettingsForm,SciencePacksLoadForm,SavefileLoadForm,EnabledObjectsIconIndex}.cs`, `MainForm.SettingsButton_Click`, `ProductionGraphViewer.ApplySaveUi` | `foreskin-data::enabled` | done |
-| `Models/Nodes/*`, `Models/ProductionGraph.cs`, `Models/*Selector.cs`, `QualityPairs.cs`, `LinkChecker.cs` | `foreskin-graph::{graph,nodes}` | todo |
+| `Models/ProductionGraph.cs`, `Models/Nodes/{BaseNode,SupplierNode,ConsumerNode,PassthroughNode,NodeLink,ItemQualityNodeState,ItemQualityNodeMessages}.cs`, `QualityPairs.cs`, `LinkChecker.cs` | `foreskin-graph::{graph,nodes,links,quality}` | done (`UpdateNodeValues` is the solver, `InsertNodesFrom*` the saves; events are left to the session) |
+| `Models/Nodes/{RecipeNode*,SpoilNode,PlantNode}.cs`, `Models/*Selector.cs`, `ProductionGraph.UpdateNodeMaxQualities` | `foreskin-graph::{nodes,graph}` | todo (`nodes::RecipeNode` is a placeholder with what link checks read; the two spoil tests of `ItemQualityNodeDiagnosticsTests.cs` are not ported) |
 | `Models/Solver/*` (OR-Tools GLOP) | `foreskin-graph::solver` (good_lp + HiGHS) | todo |
 | `Serialization/*` (`.fjson` v7/v8) | `foreskin-graph::save` | todo |
 | `Graph/*` (session, editor, autoconnect, view models) | `foreskin-graph::session` | todo |
@@ -50,12 +51,18 @@ Ported as-is.
 - Enabling from science packs treats a pack obtainable through either of two research branches
   as needing what both branches share, and selecting packs follows only those prerequisites.
 - Enabling from a save file uses the save's recipe flags and ignores its technologies.
+- A supplier, consumer or passthrough node with invalid links only offers "Delete node": the
+  invalid link flag is one of its errors, so "Delete invalid links" is never reached.
+- The quality "doesnt exist in preset" error of suppliers and consumers follows the quality's
+  availability, so the "isnt available in regular gameplay" warning is never set.
 
 ## Deviations from C#
 
 Only where C# crashes, keeps dangling references, writes files its own reader rejects, or differs
 in FOIC error reporting and PNG handling.
 
+- `Graph::create_link` and the delete methods return `GraphError` where C# asserts and carries on.
+- Connected components and their nodes are listed oldest first (C# follows `HashSet` order).
 - `Clear()` also resets the helper objects' links to dropped data.
 - Beacon effectivity at 999 or more beacons returns the capped value (C# indexes past the profile).
 - A module without an item of its name is unavailable (C# throws).
