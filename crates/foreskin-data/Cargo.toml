@@ -9,6 +9,8 @@ license-file.workspace = true
 workspace = true
 
 [dependencies]
+# Inflating files in mod zips (already used by `image`'s PNG decoder).
+flate2 = "1"
 image = { version = "0.25", default-features = false, features = ["png"] }
 log = "0.4"
 # preserve_order: object key order decides module list order, as in C#.
