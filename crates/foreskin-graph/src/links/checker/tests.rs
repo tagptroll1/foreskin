@@ -124,10 +124,10 @@ fn consumers_limits_intersect_and_fluid_burners_count() {
     ctx.data[burner].is_temperature_fluid_burner = true;
     ctx.data[burner].fluid_fuel_temperature_range = FRange::new(200.0, 900.0);
     let burning = ctx.recipe("burning");
-    let burning = graph.create_recipe_placeholder(
+    let burning = graph.create_recipe_node_with(
         &ctx.data,
         crate::quality::RecipeQualityPair::new(burning, ctx.quality),
-        burner,
+        crate::quality::AssemblerQualityPair::new(burner, ctx.quality),
         Point::default(),
     );
     let pass = graph.create_passthrough_node(&ctx.data, steam, Point::default());

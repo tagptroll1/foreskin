@@ -1,12 +1,14 @@
 //! The production graph (`Models/ProductionGraph.cs`, `Models/Nodes/BaseNode.cs`).
 //!
 //! C# raises events on changes; here callers read the graph. Solving (`UpdateNodeValues`),
-//! save loading and the assembler, module and fuel selectors are not part of this module.
+//! and save loading are not part of this module.
 
 mod components;
 mod edit;
 mod rates;
+mod recipes;
 mod settings;
+mod spoil_plant;
 
 #[cfg(test)]
 mod tests;
@@ -19,8 +21,10 @@ use foreskin_data::model::QualityId;
 use crate::links::{LinkId, NodeLink};
 use crate::nodes::{Node, NodeDirection, NodeId, Point};
 use crate::quality::ItemQualityPair;
+use crate::selectors::{AssemblerStyle, FuelSelector, ModuleStyle};
 
 pub use edit::GraphError;
+pub use recipes::RecipeTotals;
 pub use settings::{MAX_FACTORIES, MAX_INVENTORY_SLOTS, MAX_SET_FLOW, MAX_TILES, RateUnit};
 
 const BORDER: Point = Point::new(200, 200);
@@ -58,6 +62,12 @@ pub struct Graph {
     pub enable_extra_productivity_for_non_miners: bool,
     pub max_quality_steps: u32,
     pub default_assembler_quality: Option<QualityId>,
+    /// The assembler new recipe nodes start with (setting `DefaultAssemblerOption`).
+    pub assembler_style: AssemblerStyle,
+    /// The modules new recipe nodes start with (setting `DefaultModuleOption`).
+    pub module_style: ModuleStyle,
+    /// Remembers the fuels in use.
+    pub fuel_selector: FuelSelector,
     /// When set, only these nodes (and the links between them) are saved.
     pub serialize_node_ids: Option<BTreeSet<NodeId>>,
 }
@@ -85,6 +95,9 @@ impl Graph {
             enable_extra_productivity_for_non_miners: false,
             max_quality_steps: 0,
             default_assembler_quality: None,
+            assembler_style: AssemblerStyle::default(),
+            module_style: ModuleStyle::default(),
+            fuel_selector: FuelSelector::new(),
             serialize_node_ids: None,
         }
     }

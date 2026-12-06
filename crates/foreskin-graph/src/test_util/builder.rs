@@ -163,6 +163,9 @@ fn build_node(ctx: &mut TestContext, graph: &mut Graph, index: usize, spec: &Nod
                 ctx.data
                     .recipe_add_product(recipe, item, f64::from(*amount), 0.0, f64::NAN);
             }
+            // Built graphs are meant to be clean: no "unavailable assembler" warning.
+            let assembler = ctx.assembler(super::TEST_ASSEMBLER);
+            ctx.data[assembler].available_override = true;
             ctx.recipe_node(graph, recipe, at)
         }
     };

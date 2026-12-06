@@ -140,8 +140,8 @@ fn warning_messages(data: &DataCache, pair: ItemQualityPair, set: Flags) -> Vec<
 
 #[cfg(test)]
 mod tests {
-    //! Port of `ItemQualityNodeDiagnosticsTests.cs` (its two spoil node tests come with the
-    //! spoil node).
+    //! Port of `ItemQualityNodeDiagnosticsTests.cs` (its two spoil node tests are in
+    //! `spoil.rs`).
 
     use super::*;
     use crate::nodes::{NodeKind, Point};
@@ -214,7 +214,7 @@ mod tests {
     fn all_messages_in_csharp_order() {
         let mut ctx = TestContext::new();
         let pair = ctx.item("iron");
-        let all = Flags(u16::MAX);
+        let all = Flags(u32::MAX);
 
         assert_eq!(
             error_messages(&ctx.data, pair, all),

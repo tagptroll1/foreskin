@@ -2,13 +2,16 @@
 
 use std::collections::HashSet;
 
-use foreskin_data::model::{DataCache, EntityId};
+use foreskin_data::model::{DataCache, ItemId, PlantProcessId, RecipeId};
 use thiserror::Error;
 
 use super::Graph;
 use crate::links::{LinkId, LinkType, NodeLink, is_possible_connection};
-use crate::nodes::{ItemNode, Node, NodeId, NodeKind, PassthroughNode, Point, RateType, RecipeNode, Resolution};
-use crate::quality::{ItemQualityPair, RecipeQualityPair};
+use crate::nodes::{
+    ItemNode, Node, NodeId, NodeKind, PassthroughNode, Point, RateType, Resolution, plant_errors, recipe_errors,
+    spoil_errors,
+};
+use crate::quality::ItemQualityPair;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
 pub enum GraphError {
@@ -20,6 +23,20 @@ pub enum GraphError {
     NotAnOutput(NodeId),
     #[error("node {} does not take the link's item", .0.0)]
     NotAnInput(NodeId),
+    #[error("node {} is not a recipe node", .0.0)]
+    NotARecipe(NodeId),
+    #[error("node {} is not a spoil node", .0.0)]
+    NotASpoilNode(NodeId),
+    #[error("node {} is not a plant node", .0.0)]
+    NotAPlantNode(NodeId),
+    #[error("the graph has no default assembler quality")]
+    NoDefaultAssemblerQuality,
+    #[error("recipe {} has no assembler", .0.0)]
+    NoAssembler(RecipeId),
+    #[error("item {} does not spoil", .0.0)]
+    NoSpoilResult(ItemId),
+    #[error("plant process {} has no seed", .0.0)]
+    NoSeed(PlantProcessId),
 }
 
 impl Graph {
@@ -36,19 +53,7 @@ impl Graph {
         self.add_node(data, NodeKind::Passthrough(node), location)
     }
 
-    /// A placeholder recipe node (see [`RecipeNode`]) with a given assembler.
-    pub fn create_recipe_placeholder(
-        &mut self,
-        data: &DataCache,
-        recipe: RecipeQualityPair,
-        assembler: EntityId,
-        location: Point,
-    ) -> NodeId {
-        let node = RecipeNode::new(data, recipe, assembler);
-        self.add_node(data, NodeKind::Recipe(node), location)
-    }
-
-    fn add_node(&mut self, data: &DataCache, kind: NodeKind, location: Point) -> NodeId {
+    pub(super) fn add_node(&mut self, data: &DataCache, kind: NodeKind, location: Point) -> NodeId {
         let id = NodeId(self.next_node_id);
         self.next_node_id += 1;
         let node = Node::new(id, kind, location, self.default_node_direction);
@@ -153,11 +158,12 @@ impl Graph {
     pub fn update_node_state(&mut self, data: &DataCache, id: NodeId, make_dirty: bool) {
         let valid = self.all_links_valid(id);
         let connected = self.all_links_connected(id);
+        let fuel_temperatures = self.fuel_temperatures_of(data, id);
         if let Some(node) = self.nodes.get_mut(&id) {
             if make_dirty {
                 node.clean = false;
             }
-            node.update_state(data, valid, connected);
+            node.update_state(data, valid, connected, fuel_temperatures);
         }
     }
 
@@ -233,34 +239,87 @@ impl Graph {
         self.update_node_state(data, id, true);
     }
 
-    /// Sets the value the user types for a node, here a flow rate in the graph's rate unit.
-    /// Always marks the node for the next solve.
+    /// Sets the value the user types for a node: a flow rate in the graph's rate unit, or the
+    /// number of assemblers, inventory slots or farming tiles of a recipe, spoil or plant
+    /// node. Always marks the node for the next solve.
     pub fn set_desired_set_value(&mut self, data: &DataCache, id: NodeId, value: f64) {
-        if self.desired_set_value(id) != value {
+        if matches!(
+            self[id].kind(),
+            NodeKind::Recipe(_) | NodeKind::Spoil(_) | NodeKind::Plant(_)
+        ) {
+            if let Some(node) = self.nodes.get_mut(&id) {
+                node.desired_set_value = value;
+            }
+        } else if self.desired_set_value(data, id) != value {
             self.set_desired_rate_per_sec(data, id, value / self.rate_unit.multiplier());
         }
         self.update_node_state(data, id, true);
     }
 
-    /// The fixes offered for a node's errors. A node with any error of its own, invalid links
-    /// included, only offers to be deleted.
+    /// The fixes offered for a node's errors. A supplier, consumer or passthrough node with
+    /// any error of its own, invalid links included, only offers to be deleted. Recipe nodes
+    /// offer only the two fixes of every node here (their other fixes are not ported yet).
     pub fn error_resolutions(&self, id: NodeId) -> Vec<Resolution> {
-        let has_errors = match self[id].kind() {
-            NodeKind::Supplier(node) | NodeKind::Consumer(node) => !node.error_set().is_empty(),
-            NodeKind::Passthrough(node) => !node.error_set().is_empty(),
-            NodeKind::Recipe(_) | NodeKind::Spoil | NodeKind::Plant => false,
+        let invalid_links = || {
+            if self.all_links_valid(id) {
+                Vec::new()
+            } else {
+                vec![Resolution::DeleteInvalidLinks]
+            }
         };
-        if has_errors {
-            vec![Resolution::DeleteNode]
-        } else if !self.all_links_valid(id) {
-            vec![Resolution::DeleteInvalidLinks]
-        } else {
-            Vec::new()
+        let delete_or_links = |has_errors: bool| {
+            if has_errors {
+                vec![Resolution::DeleteNode]
+            } else {
+                invalid_links()
+            }
+        };
+        match self[id].kind() {
+            NodeKind::Supplier(node) | NodeKind::Consumer(node) => delete_or_links(!node.error_set().is_empty()),
+            NodeKind::Passthrough(node) => delete_or_links(!node.error_set().is_empty()),
+            NodeKind::Recipe(node) => delete_or_links(node.error_set().contains(recipe_errors::RECIPE_MISSING)),
+            NodeKind::Spoil(node) => {
+                let set = node.error_set();
+                let delete = spoil_errors::INPUT_ITEM_MISSING
+                    | spoil_errors::OUTPUT_ITEM_MISSING
+                    | spoil_errors::ITEM_DOESNT_SPOIL
+                    | spoil_errors::QUALITY_MISSING;
+                let mut fixes = if set.intersects(delete) {
+                    vec![Resolution::DeleteNode]
+                } else {
+                    Vec::new()
+                };
+                if set.contains(spoil_errors::INVALID_SPOIL_RESULT) {
+                    fixes.push(Resolution::UpdateSpoilResult);
+                } else {
+                    fixes.extend(invalid_links());
+                }
+                fixes
+            }
+            NodeKind::Plant(node) => {
+                let set = node.error_set();
+                let delete = plant_errors::INPUT_ITEM_MISSING
+                    | plant_errors::PLANT_PROCESS_MISSING
+                    | plant_errors::ITEM_DOESNT_GROW;
+                let mut fixes = if set.intersects(delete) {
+                    vec![Resolution::DeleteNode]
+                } else {
+                    Vec::new()
+                };
+                if set.contains(plant_errors::INVALID_GROW_RESULT) {
+                    fixes.push(Resolution::UpdatePlantResult);
+                } else {
+                    fixes.extend(invalid_links());
+                }
+                fixes
+            }
         }
     }
 
     pub fn apply_resolution(&mut self, data: &DataCache, id: NodeId, resolution: Resolution) -> Result<(), GraphError> {
         match resolution {
+            Resolution::UpdateSpoilResult => self.update_spoil_result(data, id),
+            Resolution::UpdatePlantResult => self.update_plant_result(data, id),
             Resolution::DeleteNode => self.delete_node(data, id),
             Resolution::DeleteInvalidLinks => {
                 let node = self.node(id).ok_or(GraphError::UnknownNode(id))?;

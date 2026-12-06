@@ -5,16 +5,20 @@
 
 mod item_quality;
 mod passthrough;
+mod plant;
 mod recipe;
+mod spoil;
 
-use foreskin_data::model::{DataCache, DataObject};
+use foreskin_data::model::{DataCache, DataObject, FRange};
 
 use crate::links::LinkId;
 use crate::quality::ItemQualityPair;
 
 pub use item_quality::{ItemNode, item_errors, item_warnings};
 pub use passthrough::{PassthroughNode, passthrough_errors};
-pub use recipe::RecipeNode;
+pub use plant::{PlantNode, plant_errors};
+pub use recipe::{RecipeNode, recipe_errors, recipe_warnings};
+pub use spoil::{SpoilNode, spoil_errors};
 
 /// The C# `NodeID`; stored in `.fjson` saves.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -59,7 +63,7 @@ pub enum NodeDirection {
 
 /// A set of a node's error or warning bits; their meaning depends on the node kind.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct Flags(pub u16);
+pub struct Flags(pub u32);
 
 impl Flags {
     pub const NONE: Flags = Flags(0);
@@ -72,16 +76,35 @@ impl Flags {
         self.0 & other.0 == other.0
     }
 
+    /// Whether any of the bits of `other` is set.
+    pub fn intersects(self, other: Flags) -> bool {
+        self.0 & other.0 != 0
+    }
+
     pub fn insert(&mut self, other: Flags) {
         self.0 |= other.0;
     }
 }
 
+impl std::ops::BitOr for Flags {
+    type Output = Flags;
+
+    fn bitor(self, other: Flags) -> Flags {
+        Flags(self.0 | other.0)
+    }
+}
+
 /// A one-click fix offered for a node with errors (the keys of C# `GetErrorResolutions`).
+/// The fixes of recipe nodes other than deleting the node or its invalid links are not here
+/// yet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Resolution {
     DeleteNode,
     DeleteInvalidLinks,
+    /// Spoil nodes: use the item's current spoil result.
+    UpdateSpoilResult,
+    /// Plant nodes: use the seed's current plant process.
+    UpdatePlantResult,
 }
 
 impl Resolution {
@@ -89,6 +112,8 @@ impl Resolution {
         match self {
             Self::DeleteNode => "Delete node",
             Self::DeleteInvalidLinks => "Delete invalid links",
+            Self::UpdateSpoilResult => "Update spoil result",
+            Self::UpdatePlantResult => "Update plant results",
         }
     }
 }
@@ -101,12 +126,12 @@ pub enum NodeKind {
     Consumer(ItemNode),
     /// Joins and splits the flow of one item.
     Passthrough(PassthroughNode),
-    /// Placeholder holding only what link checks read.
-    Recipe(RecipeNode),
-    /// Placeholder without inputs or outputs.
-    Spoil,
-    /// Placeholder without inputs or outputs.
-    Plant,
+    /// Makes an item with a recipe (assembler, modules, beacons, fuel).
+    Recipe(Box<RecipeNode>),
+    /// Turns an item into its spoil result.
+    Spoil(SpoilNode),
+    /// Grows a seed into the products of its plant process.
+    Plant(PlantNode),
 }
 
 impl NodeKind {
@@ -115,7 +140,9 @@ impl NodeKind {
             Self::Consumer(node) => std::slice::from_ref(&node.item),
             Self::Passthrough(node) => std::slice::from_ref(&node.item),
             Self::Recipe(node) => &node.inputs,
-            Self::Supplier(_) | Self::Spoil | Self::Plant => &[],
+            Self::Spoil(node) => std::slice::from_ref(&node.input),
+            Self::Plant(node) => std::slice::from_ref(&node.seed),
+            Self::Supplier(_) => &[],
         }
     }
 
@@ -124,20 +151,27 @@ impl NodeKind {
             Self::Supplier(node) => std::slice::from_ref(&node.item),
             Self::Passthrough(node) => std::slice::from_ref(&node.item),
             Self::Recipe(node) => &node.outputs,
-            Self::Consumer(_) | Self::Spoil | Self::Plant => &[],
+            Self::Spoil(node) => std::slice::from_ref(&node.output),
+            Self::Plant(node) => &node.outputs,
+            Self::Consumer(_) => &[],
         }
     }
 
     /// Recomputes the node's error and warning sets and returns the resulting state.
-    fn evaluate(&mut self, data: &DataCache, links_valid: bool, links_connected: bool) -> NodeState {
+    /// `fuel_temperatures` is what reaches a temperature dependent fuel burner.
+    fn evaluate(
+        &mut self,
+        data: &DataCache,
+        links_valid: bool,
+        links_connected: bool,
+        fuel_temperatures: FRange,
+    ) -> NodeState {
         match self {
             Self::Supplier(node) | Self::Consumer(node) => node.evaluate(data, links_valid, links_connected),
             Self::Passthrough(node) => node.evaluate(links_valid, links_connected),
-            Self::Recipe(_) | Self::Spoil | Self::Plant => match (links_valid, links_connected) {
-                (false, _) => NodeState::Error,
-                (true, false) => NodeState::MissingLink,
-                (true, true) => NodeState::Clean,
-            },
+            Self::Recipe(node) => node.evaluate(data, links_valid, links_connected, fuel_temperatures),
+            Self::Spoil(node) => node.evaluate(data, links_valid, links_connected),
+            Self::Plant(node) => node.evaluate(data, links_valid, links_connected),
         }
     }
 }
@@ -151,7 +185,10 @@ pub struct Node {
     key_node: bool,
     key_node_title: String,
     pub(crate) rate_type: RateType,
+    /// Flow rate set by hand; recipe, spoil and plant nodes derive theirs from
+    /// `desired_set_value`.
     pub(crate) desired_rate_per_sec: f64,
+    pub(crate) desired_set_value: f64,
     pub(crate) actual_rate_per_sec: f64,
     pub(crate) state: NodeState,
     pub(crate) clean: bool,
@@ -170,6 +207,7 @@ impl Node {
             key_node_title: String::new(),
             rate_type: RateType::Auto,
             desired_rate_per_sec: 0.0,
+            desired_set_value: 0.0,
             actual_rate_per_sec: 0.0,
             state: NodeState::Clean,
             clean: false,
@@ -184,6 +222,16 @@ impl Node {
 
     pub fn kind(&self) -> &NodeKind {
         &self.kind
+    }
+
+    pub(crate) fn kind_mut(&mut self) -> &mut NodeKind {
+        &mut self.kind
+    }
+
+    /// The value set by hand, kept apart from [`Node::desired_rate_per_sec`]: for recipe,
+    /// spoil and plant nodes the number of buildings, slots or tiles.
+    pub fn desired_set_value(&self) -> f64 {
+        self.desired_set_value
     }
 
     pub fn rate_type(&self) -> RateType {
@@ -226,20 +274,23 @@ impl Node {
     }
 
     /// Amount of `item` taken in per unit of the node's solver variable; `None` for nodes
-    /// that cannot consume (C# throws). Recipe, spoil and plant nodes are not ported yet.
-    pub fn input_rate_for(&self, _item: ItemQualityPair) -> Option<f64> {
-        match self.kind {
-            NodeKind::Consumer(_) | NodeKind::Passthrough(_) => Some(1.0),
-            NodeKind::Supplier(_) | NodeKind::Recipe(_) | NodeKind::Spoil | NodeKind::Plant => None,
+    /// that cannot consume it (C# throws).
+    pub fn input_rate_for(&self, item: ItemQualityPair) -> Option<f64> {
+        match &self.kind {
+            NodeKind::Consumer(_) | NodeKind::Passthrough(_) | NodeKind::Spoil(_) | NodeKind::Plant(_) => Some(1.0),
+            NodeKind::Recipe(node) => node.input_rate_for(item),
+            NodeKind::Supplier(_) => None,
         }
     }
 
     /// Amount of `item` put out per unit of the node's solver variable; `None` for nodes
-    /// that cannot supply (C# throws). Recipe, spoil and plant nodes are not ported yet.
-    pub fn output_rate_for(&self, _item: ItemQualityPair) -> Option<f64> {
-        match self.kind {
-            NodeKind::Supplier(_) | NodeKind::Passthrough(_) => Some(1.0),
-            NodeKind::Consumer(_) | NodeKind::Recipe(_) | NodeKind::Spoil | NodeKind::Plant => None,
+    /// that cannot supply it (C# throws).
+    pub fn output_rate_for(&self, item: ItemQualityPair) -> Option<f64> {
+        match &self.kind {
+            NodeKind::Supplier(_) | NodeKind::Passthrough(_) | NodeKind::Spoil(_) => Some(1.0),
+            NodeKind::Plant(node) => node.output_rate_for(item),
+            NodeKind::Recipe(node) => node.output_rate_for(item),
+            NodeKind::Consumer(_) => None,
         }
     }
 
@@ -271,23 +322,36 @@ impl Node {
         }
     }
 
-    pub(crate) fn update_state(&mut self, data: &DataCache, links_valid: bool, links_connected: bool) {
-        self.state = self.kind.evaluate(data, links_valid, links_connected);
+    /// `fuel_temperatures`: the range of what reaches the node's fuel input, see
+    /// `temperature_range`; only recipe nodes of temperature dependent fuel burners read it.
+    pub(crate) fn update_state(
+        &mut self,
+        data: &DataCache,
+        links_valid: bool,
+        links_connected: bool,
+        fuel_temperatures: FRange,
+    ) {
+        self.state = self
+            .kind
+            .evaluate(data, links_valid, links_connected, fuel_temperatures);
     }
 
     pub fn errors(&self, data: &DataCache) -> Vec<String> {
         match &self.kind {
             NodeKind::Supplier(node) | NodeKind::Consumer(node) => node.error_messages(data),
             NodeKind::Passthrough(node) => node.error_messages(),
-            NodeKind::Recipe(_) | NodeKind::Spoil | NodeKind::Plant => Vec::new(),
+            NodeKind::Recipe(node) => node.error_messages(data),
+            NodeKind::Spoil(node) => node.error_messages(data),
+            NodeKind::Plant(node) => node.error_messages(data),
         }
     }
 
     pub fn warnings(&self, data: &DataCache) -> Vec<String> {
         match &self.kind {
             NodeKind::Supplier(node) | NodeKind::Consumer(node) => node.warning_messages(data),
-            // Passthrough nodes never have the warning state.
-            NodeKind::Passthrough(_) | NodeKind::Recipe(_) | NodeKind::Spoil | NodeKind::Plant => Vec::new(),
+            NodeKind::Recipe(node) => node.warning_messages(),
+            // Passthrough, spoil and plant nodes never have the warning state.
+            NodeKind::Passthrough(_) | NodeKind::Spoil(_) | NodeKind::Plant(_) => Vec::new(),
         }
     }
 
@@ -304,9 +368,19 @@ impl Node {
             NodeKind::Supplier(node) => for_item("Supply node", node.item),
             NodeKind::Consumer(node) => for_item("Consumption node", node.item),
             NodeKind::Passthrough(node) => for_item("Passthrough node", node.item),
-            NodeKind::Recipe(_) => "Recipe node".to_string(),
-            NodeKind::Spoil => "Spoil node".to_string(),
-            NodeKind::Plant => "Plant node".to_string(),
+            NodeKind::Recipe(node) => format!(
+                "Recipe node for: {} ({})",
+                data[node.recipe().recipe].name(),
+                data[node.recipe().quality].name()
+            ),
+            NodeKind::Spoil(node) => format!(
+                "Spoil node for: {} ({}) to {} ({})",
+                data[node.input.item].name(),
+                data[node.input.quality].name(),
+                data[node.output.item].name(),
+                data[node.output.quality].name()
+            ),
+            NodeKind::Plant(node) => for_item("Plant Growth node", node.seed),
         }
     }
 }

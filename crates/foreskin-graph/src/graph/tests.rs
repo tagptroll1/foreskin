@@ -195,12 +195,12 @@ fn rates_use_the_rate_unit() {
     graph.set_rate_type(&ctx.data, consumer, RateType::Manual);
     graph.set_desired_set_value(&ctx.data, consumer, 120.0);
     assert_eq!(graph[consumer].desired_rate_per_sec(), 2.0);
-    assert_eq!(graph.desired_set_value(consumer), 120.0);
-    assert!(graph.manual_rate_not_met(consumer));
+    assert_eq!(graph.desired_set_value(&ctx.data, consumer), 120.0);
+    assert!(graph.manual_rate_not_met(&ctx.data, consumer));
 
     graph.set_solved_rate(consumer, 2.0);
-    assert!(!graph.manual_rate_not_met(consumer));
-    assert_eq!(graph.actual_set_value(consumer), 120.0);
+    assert!(!graph.manual_rate_not_met(&ctx.data, consumer));
+    assert_eq!(graph.actual_set_value(&ctx.data, consumer), 120.0);
     assert_eq!(graph.consume_rate(consumer, iron), Some(120.0));
     assert_eq!(graph.supply_rate(consumer, iron), None);
     // Setting the same value again still asks for a new solve.

@@ -11,7 +11,7 @@ C# (`reference/foreman2/Foreman/...`) -> Rust. Status: todo / wip / done.
 | `DataCaching/Loading/{DataCachePostLoadProcessor,ItemAvailabilityFixpoint}.cs` | `foreskin-data::load::post` | done |
 | Enabled-object logic of `Forms/{SettingsForm,SciencePacksLoadForm,SavefileLoadForm,EnabledObjectsIconIndex}.cs`, `MainForm.SettingsButton_Click`, `ProductionGraphViewer.ApplySaveUi` | `foreskin-data::enabled` | done |
 | `Models/ProductionGraph.cs`, `Models/Nodes/{BaseNode,SupplierNode,ConsumerNode,PassthroughNode,NodeLink,ItemQualityNodeState,ItemQualityNodeMessages}.cs`, `QualityPairs.cs`, `LinkChecker.cs` | `foreskin-graph::{graph,nodes,links,quality}` | done (`UpdateNodeValues` is the solver, `InsertNodesFrom*` the saves; events are left to the session) |
-| `Models/Nodes/{RecipeNode*,SpoilNode,PlantNode}.cs`, `Models/*Selector.cs`, `ProductionGraph.UpdateNodeMaxQualities` | `foreskin-graph::{nodes,graph}` | todo (`nodes::RecipeNode` is a placeholder with what link checks read; the two spoil tests of `ItemQualityNodeDiagnosticsTests.cs` are not ported) |
+| `Models/Nodes/{RecipeNode*,SpoilNode,PlantNode}.cs`, `Models/*Selector.cs`, `ProductionGraph.UpdateNodeMaxQualities`, creation and the set/auto-set parts of `RecipeNodeController`, `SpoilNodeController`, `PlantNodeController` | `foreskin-graph::{nodes::{recipe,spoil,plant},selectors,graph}` | done (not ported: the recipe controller's module add/remove helpers, which are plain edits through `Graph::edit_recipe`, and the recipe error/warning resolutions other than "Delete node" / "Delete invalid links"; they belong to the editing session) |
 | `Models/Solver/*` (OR-Tools GLOP) | `foreskin-graph::solver` (good_lp + HiGHS) | todo |
 | `Serialization/*` (`.fjson` v7/v8) | `foreskin-graph::save` | todo |
 | `Graph/*` (session, editor, autoconnect, view models) | `foreskin-graph::session` | todo |
@@ -64,6 +64,17 @@ Ported as-is.
   invalid link flag is one of its errors, so "Delete invalid links" is never reached.
 - The quality "doesnt exist in preset" error of suppliers and consumers follows the quality's
   availability, so the "isnt available in regular gameplay" warning is never set.
+- A recipe node's beacon module with a missing quality sets the assembler module flag
+  (`AModuleQualityIsMissing`); `BModuleQualityIsMissing` is never set.
+- The "Efficiency" and "Efficiency Only" module styles return one module, not a full set: the
+  permutations share one array, so the chosen one reads its final state, the last efficiency
+  module in slot 0 (`selectors/module.rs`).
+- `RecipeNode.Fuel` only forgets a burnt item set by hand when the fuel itself changes, so
+  "Update burn result" (set the same fuel again) changes nothing.
+- The quality multiplier of a product's first step is multiplied by the recipe quality's
+  `next_probability` as well (a chance of 1 for normal quality is what keeps it intact).
+- `GetAssemblerPollutionProduction` and `GetBeaconPollutionProduction` always return 0, and a
+  beacon's power is its energy production plus drain.
 
 ## Deviations from C#
 
@@ -73,6 +84,16 @@ without GDI+.
 
 - `Graph::create_link` and the delete methods return `GraphError` where C# asserts and carries on.
 - Connected components and their nodes are listed oldest first (C# follows `HashSet` order).
+- A recipe node's inputs and outputs are rebuilt when it is edited through `Graph::edit_recipe`,
+  not on first read after a change (C# `ioUpdateRequired`); the fuel temperature a burner sees is
+  stored with the node and refreshed whenever its state is.
+- Creating a recipe node for a recipe without assemblers, or without a default assembler
+  quality, creating a spoil node for an item that does not spoil and a plant node for a
+  process without seed return `GraphError` (C# throws).
+- The missing-quality message of a recipe node names a beacon module's quality when the
+  assembler modules have none (C# throws on `First`).
+- The average temperature of a generator's input ends at a loop of passthrough nodes (C#
+  overflows the stack).
 - `Clear()` also resets the helper objects' links to dropped data.
 - Beacon effectivity at 999 or more beacons returns the capped value (C# indexes past the profile).
 - A module without an item of its name is unavailable (C# throws).

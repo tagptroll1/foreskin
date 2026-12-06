@@ -10,7 +10,7 @@ use foreskin_data::model::{
 
 use crate::graph::Graph;
 use crate::nodes::{NodeId, Point};
-use crate::quality::{ItemQualityPair, RecipeQualityPair};
+use crate::quality::{AssemblerQualityPair, ItemQualityPair, RecipeQualityPair};
 
 pub use builder::{BuiltData, GraphBuilder, NodeSpec, simple_chain};
 
@@ -91,6 +91,7 @@ impl TestContext {
     pub fn recipe_node(&mut self, graph: &mut Graph, recipe: RecipeId, location: Point) -> NodeId {
         let assembler = self.assembler(TEST_ASSEMBLER);
         let recipe = RecipeQualityPair::new(recipe, self.quality);
-        graph.create_recipe_placeholder(&self.data, recipe, assembler, location)
+        let assembler = AssemblerQualityPair::new(assembler, self.quality);
+        graph.create_recipe_node_with(&self.data, recipe, assembler, location)
     }
 }
