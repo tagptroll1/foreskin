@@ -258,7 +258,7 @@ impl Graph {
 
     /// The fixes offered for a node's errors. A supplier, consumer or passthrough node with
     /// any error of its own, invalid links included, only offers to be deleted. Recipe nodes
-    /// offer only the two fixes of every node here (their other fixes are not ported yet).
+    /// offer only the two fixes of every node here (`Session::error_fixes` adds their others).
     pub fn error_resolutions(&self, id: NodeId) -> Vec<Resolution> {
         let invalid_links = || {
             if self.all_links_valid(id) {

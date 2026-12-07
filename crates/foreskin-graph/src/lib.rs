@@ -11,6 +11,7 @@ pub mod nodes;
 pub mod quality;
 pub mod save;
 pub mod selectors;
+pub mod session;
 pub mod solver;
 
 #[cfg(test)]

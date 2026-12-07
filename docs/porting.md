@@ -11,10 +11,10 @@ C# (`reference/foreman2/Foreman/...`) -> Rust. Status: todo / wip / done.
 | `DataCaching/Loading/{DataCachePostLoadProcessor,ItemAvailabilityFixpoint}.cs` | `foreskin-data::load::post` | done |
 | Enabled-object logic of `Forms/{SettingsForm,SciencePacksLoadForm,SavefileLoadForm,EnabledObjectsIconIndex}.cs`, `MainForm.SettingsButton_Click`, `ProductionGraphViewer.ApplySaveUi` | `foreskin-data::enabled` | done |
 | `Models/ProductionGraph.cs`, `Models/Nodes/{BaseNode,SupplierNode,ConsumerNode,PassthroughNode,NodeLink,ItemQualityNodeState,ItemQualityNodeMessages}.cs`, `QualityPairs.cs`, `LinkChecker.cs` | `foreskin-graph::{graph,nodes,links,quality}` | done (`UpdateNodeValues` is the solver, `InsertNodesFrom*` the saves; events are left to the session) |
-| `Models/Nodes/{RecipeNode*,SpoilNode,PlantNode}.cs`, `Models/*Selector.cs`, `ProductionGraph.UpdateNodeMaxQualities`, creation and the set/auto-set parts of `RecipeNodeController`, `SpoilNodeController`, `PlantNodeController` | `foreskin-graph::{nodes::{recipe,spoil,plant},selectors,graph}` | done (not ported: the recipe controller's module add/remove helpers, which are plain edits through `Graph::edit_recipe`, and the recipe error/warning resolutions other than "Delete node" / "Delete invalid links"; they belong to the editing session) |
+| `Models/Nodes/{RecipeNode*,SpoilNode,PlantNode}.cs`, `Models/*Selector.cs`, `ProductionGraph.UpdateNodeMaxQualities`, creation and the set/auto-set parts of `RecipeNodeController`, `SpoilNodeController`, `PlantNodeController` | `foreskin-graph::{nodes::{recipe,spoil,plant},selectors,graph}` | done (the recipe controller's module add/remove helpers and the other recipe error/warning resolutions are in `foreskin-graph::session`) |
 | `Models/Solver/*` (OR-Tools GLOP), `ProductionGraph.UpdateNodeValues` | `foreskin-graph::solver` (good_lp + HiGHS): `ProductionSolver` + `LpModel` (`GoogleSolver`, with the `Display` dump), `Graph::{optimize, update_node_values}` (pause flag respected there) | done (a component without optimal solution gets all zeros, is logged and comes back as a `SolveError`; the graph's power settings are base 10 exponents, see "Deviations from C#" for their defaults) |
 | `Serialization/*` (`.fjson` v7/v8), `ProductionGraphViewer.{ApplySaveUi,ImportNodesFromDocument}`, `ProductionGraphView/NodeCopyOptions.cs` | `foreskin-graph::save` | done (annotations are data only; grid alignment of imported nodes and the preset choice on load are left to the app) |
-| `Graph/*` (session, editor, autoconnect, view models) | `foreskin-graph::session` | todo |
+| `Graph/*` (session, editor, autoconnect, view models), clipboard / align / add-node / selection logic of `ProductionGraphViewer` and `Elements/*`, `GridManager.AlignToGrid`, recipe module commands and fixes | `foreskin-graph::session` | done (view models are on-demand snapshots, events come from `Session::take_events`, node ids carry no epoch: `Session::epoch` changes on clear, no attach/detach) |
 | `ProductionGraphView/*` (canvas, elements, links, grid, annotations) | `foreskin-app::canvas` | todo |
 | `Forms/MainForm*` (top bar) | `foreskin-app::main_window` | todo |
 | `Controls/IRChooserPanel*`, `ChooserIconGrid`, `ChooserLayout` | `foreskin-app::chooser` | todo |
@@ -77,6 +77,8 @@ Ported as-is.
   beacon's power is its energy production plus drain.
 - The solver names a link variable with the consumer's node id for both `S(...)` and `C(...)`
   (only visible in the model dump).
+- Autoconnect does not check fluid temperatures, so it can make invalid links.
+- Pasting node options skips a module list entirely if any of its modules does not fit.
 - A save lists the recipe's quality where the beacon's belongs, so a beacon of a quality used
   nowhere else is dropped, with its modules, when the file is loaded.
 
@@ -133,6 +135,10 @@ without GDI+.
 - `EnabledSet::from_researched_technologies` has no C# counterpart: it enables what the listed
   technologies and the starting technology unlock, then buildings and modules as the science
   pack dialog does.
+- Every session command that can change rates recalculates, including those after which C#
+  waits for the edit panel to close.
+- Burning the chooser's item in a new recipe node returns `GraphError` if no assembler of the
+  recipe burns it (C# throws).
 - Import also searches the Linux Steam directories and `~/.factorio` for installs.
 - The Factorio version is read from `data/base/info.json` (C#: the executable's version
   resource).
