@@ -12,7 +12,7 @@ C# (`reference/foreman2/Foreman/...`) -> Rust. Status: todo / wip / done.
 | Enabled-object logic of `Forms/{SettingsForm,SciencePacksLoadForm,SavefileLoadForm,EnabledObjectsIconIndex}.cs`, `MainForm.SettingsButton_Click`, `ProductionGraphViewer.ApplySaveUi` | `foreskin-data::enabled` | done |
 | `Models/ProductionGraph.cs`, `Models/Nodes/{BaseNode,SupplierNode,ConsumerNode,PassthroughNode,NodeLink,ItemQualityNodeState,ItemQualityNodeMessages}.cs`, `QualityPairs.cs`, `LinkChecker.cs` | `foreskin-graph::{graph,nodes,links,quality}` | done (`UpdateNodeValues` is the solver, `InsertNodesFrom*` the saves; events are left to the session) |
 | `Models/Nodes/{RecipeNode*,SpoilNode,PlantNode}.cs`, `Models/*Selector.cs`, `ProductionGraph.UpdateNodeMaxQualities`, creation and the set/auto-set parts of `RecipeNodeController`, `SpoilNodeController`, `PlantNodeController` | `foreskin-graph::{nodes::{recipe,spoil,plant},selectors,graph}` | done (not ported: the recipe controller's module add/remove helpers, which are plain edits through `Graph::edit_recipe`, and the recipe error/warning resolutions other than "Delete node" / "Delete invalid links"; they belong to the editing session) |
-| `Models/Solver/*` (OR-Tools GLOP) | `foreskin-graph::solver` (good_lp + HiGHS) | todo |
+| `Models/Solver/*` (OR-Tools GLOP), `ProductionGraph.UpdateNodeValues` | `foreskin-graph::solver` (good_lp + HiGHS): `ProductionSolver` + `LpModel` (`GoogleSolver`, with the `Display` dump), `Graph::{optimize, update_node_values}` (pause flag respected there) | done (a component without optimal solution gets all zeros, is logged and comes back as a `SolveError`; the graph's power settings are base 10 exponents, see "Deviations from C#" for their defaults) |
 | `Serialization/*` (`.fjson` v7/v8) | `foreskin-graph::save` | todo |
 | `Graph/*` (session, editor, autoconnect, view models) | `foreskin-graph::session` | todo |
 | `ProductionGraphView/*` (canvas, elements, links, grid, annotations) | `foreskin-app::canvas` | todo |
@@ -75,6 +75,8 @@ Ported as-is.
   `next_probability` as well (a chance of 1 for normal quality is what keeps it intact).
 - `GetAssemblerPollutionProduction` and `GetBeaconPollutionProduction` always return 0, and a
   beacon's power is its energy production plus drain.
+- The solver names a link variable with the consumer's node id for both `S(...)` and `C(...)`
+  (only visible in the model dump).
 
 ## Deviations from C#
 
@@ -82,6 +84,9 @@ Only where C# crashes, keeps dangling references, writes files its own reader re
 in FOIC error reporting and PNG handling, or where preset import has to differ for Linux and
 without GDI+.
 
+- `Graph::new` has `pull_output_nodes_power` 1 and `low_priority_power` 2, what
+  `MainForm.NewGraph` sets, not the `ProductionGraph` constructor's 10 and 1e5: the solver uses
+  `10^power`, and `10^1e5` is infinite. Do not change them back.
 - `Graph::create_link` and the delete methods return `GraphError` where C# asserts and carries on.
 - Connected components and their nodes are listed oldest first (C# follows `HashSet` order).
 - A recipe node's inputs and outputs are rebuilt when it is edited through `Graph::edit_recipe`,

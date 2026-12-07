@@ -11,3 +11,5 @@ workspace = true
 [dependencies]
 foreskin-data = { path = "../foreskin-data" }
 thiserror = "2"
+log = "0.4"
+good_lp = { version = "1", default-features = false, features = ["highs"] }

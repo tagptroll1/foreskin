@@ -23,8 +23,9 @@ fn new_graph_has_csharp_defaults() {
     assert_eq!(graph.rate_unit, RateUnit::Per1Sec);
     assert_eq!(graph.default_node_direction, NodeDirection::Up);
     assert!(!graph.pull_output_nodes && !graph.pause_updates);
-    assert_eq!(graph.pull_output_nodes_power, 10.0);
-    assert_eq!(graph.low_priority_power, 1e5);
+    // MainForm.NewGraph's values, not the C# constructor's (docs/porting.md, deviations).
+    assert_eq!(graph.pull_output_nodes_power, 1.0);
+    assert_eq!(graph.low_priority_power, 2.0);
     assert_eq!(graph.max_quality_steps, 0);
     assert_eq!(graph.bounds(), Bounds::default());
 }

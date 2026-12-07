@@ -10,6 +10,7 @@ pub mod links;
 pub mod nodes;
 pub mod quality;
 pub mod selectors;
+pub mod solver;
 
 #[cfg(test)]
 mod test_util;

@@ -56,8 +56,9 @@ pub struct Graph {
     /// Makes the solver pull on output nodes, preferring them over fewer factories. Any
     /// unconstrained production path can then leave a graph without solution.
     pub pull_output_nodes: bool,
+    /// Base 10 exponent of the pull: the solver rewards output nodes with `10^power`.
     pub pull_output_nodes_power: f64,
-    /// Cost multiplier of low priority recipe nodes.
+    /// Base 10 exponent of the cost multiplier of low priority recipe nodes.
     pub low_priority_power: f64,
     pub enable_extra_productivity_for_non_miners: bool,
     pub max_quality_steps: u32,
@@ -90,8 +91,9 @@ impl Graph {
             default_to_simple_passthrough_nodes: false,
             pause_updates: false,
             pull_output_nodes: false,
-            pull_output_nodes_power: 10.0,
-            low_priority_power: 1e5,
+            // MainForm's defaults; the solver uses 10^power.
+            pull_output_nodes_power: 1.0,
+            low_priority_power: 2.0,
             enable_extra_productivity_for_non_miners: false,
             max_quality_steps: 0,
             default_assembler_quality: None,

@@ -24,6 +24,7 @@ enum SpecKind {
         name: Option<String>,
         inputs: Vec<(String, f32)>,
         outputs: Vec<(String, f32)>,
+        efficiency: f64,
     },
 }
 
@@ -56,7 +57,17 @@ impl NodeSpec {
             name: name.map(str::to_string),
             inputs: Vec::new(),
             outputs: Vec::new(),
+            efficiency: 0.0,
         })
+    }
+
+    /// An extra productivity bonus on a recipe (`SetEfficiency`).
+    pub fn efficiency(mut self, bonus: f64) -> Self {
+        match &mut self.kind {
+            SpecKind::Recipe { efficiency, .. } => *efficiency = bonus,
+            other => panic!("only recipes have an efficiency: {other:?}"),
+        }
+        self
     }
 
     /// Adds an ingredient to a recipe.
@@ -150,7 +161,12 @@ fn build_node(ctx: &mut TestContext, graph: &mut Graph, index: usize, spec: &Nod
             let item = ctx.item(item);
             graph.create_passthrough_node(&ctx.data, item, at)
         }
-        SpecKind::Recipe { name, inputs, outputs } => {
+        SpecKind::Recipe {
+            name,
+            inputs,
+            outputs,
+            efficiency,
+        } => {
             let name = name.clone().unwrap_or_else(|| format!("recipe-{index}"));
             let recipe = ctx.recipe(&name);
             for (item, amount) in inputs {
@@ -160,13 +176,19 @@ fn build_node(ctx: &mut TestContext, graph: &mut Graph, index: usize, spec: &Nod
             }
             for (item, amount) in outputs {
                 let item = ctx.item(item).item;
+                // The productive part must be non-zero for the bonus to change the ratios.
+                let productive = if *efficiency > 0.0 { f64::from(*amount) } else { 0.0 };
                 ctx.data
-                    .recipe_add_product(recipe, item, f64::from(*amount), 0.0, f64::NAN);
+                    .recipe_add_product(recipe, item, f64::from(*amount), productive, f64::NAN);
             }
             // Built graphs are meant to be clean: no "unavailable assembler" warning.
             let assembler = ctx.assembler(super::TEST_ASSEMBLER);
             ctx.data[assembler].available_override = true;
-            ctx.recipe_node(graph, recipe, at)
+            let id = ctx.recipe_node(graph, recipe, at);
+            graph
+                .edit_recipe(&ctx.data, id, |node| node.set_extra_productivity_bonus(*efficiency))
+                .expect("recipe node");
+            id
         }
     };
     if spec.target > 0.0 {
