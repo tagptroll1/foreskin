@@ -9,6 +9,7 @@ pub mod graph;
 pub mod links;
 pub mod nodes;
 pub mod quality;
+pub mod save;
 pub mod selectors;
 pub mod solver;
 

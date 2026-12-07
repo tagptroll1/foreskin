@@ -13,7 +13,7 @@ C# (`reference/foreman2/Foreman/...`) -> Rust. Status: todo / wip / done.
 | `Models/ProductionGraph.cs`, `Models/Nodes/{BaseNode,SupplierNode,ConsumerNode,PassthroughNode,NodeLink,ItemQualityNodeState,ItemQualityNodeMessages}.cs`, `QualityPairs.cs`, `LinkChecker.cs` | `foreskin-graph::{graph,nodes,links,quality}` | done (`UpdateNodeValues` is the solver, `InsertNodesFrom*` the saves; events are left to the session) |
 | `Models/Nodes/{RecipeNode*,SpoilNode,PlantNode}.cs`, `Models/*Selector.cs`, `ProductionGraph.UpdateNodeMaxQualities`, creation and the set/auto-set parts of `RecipeNodeController`, `SpoilNodeController`, `PlantNodeController` | `foreskin-graph::{nodes::{recipe,spoil,plant},selectors,graph}` | done (not ported: the recipe controller's module add/remove helpers, which are plain edits through `Graph::edit_recipe`, and the recipe error/warning resolutions other than "Delete node" / "Delete invalid links"; they belong to the editing session) |
 | `Models/Solver/*` (OR-Tools GLOP), `ProductionGraph.UpdateNodeValues` | `foreskin-graph::solver` (good_lp + HiGHS): `ProductionSolver` + `LpModel` (`GoogleSolver`, with the `Display` dump), `Graph::{optimize, update_node_values}` (pause flag respected there) | done (a component without optimal solution gets all zeros, is logged and comes back as a `SolveError`; the graph's power settings are base 10 exponents, see "Deviations from C#" for their defaults) |
-| `Serialization/*` (`.fjson` v7/v8) | `foreskin-graph::save` | todo |
+| `Serialization/*` (`.fjson` v7/v8), `ProductionGraphViewer.{ApplySaveUi,ImportNodesFromDocument}`, `ProductionGraphView/NodeCopyOptions.cs` | `foreskin-graph::save` | done (annotations are data only; grid alignment of imported nodes and the preset choice on load are left to the app) |
 | `Graph/*` (session, editor, autoconnect, view models) | `foreskin-graph::session` | todo |
 | `ProductionGraphView/*` (canvas, elements, links, grid, annotations) | `foreskin-app::canvas` | todo |
 | `Forms/MainForm*` (top bar) | `foreskin-app::main_window` | todo |
@@ -77,6 +77,8 @@ Ported as-is.
   beacon's power is its energy production plus drain.
 - The solver names a link variable with the consumer's node id for both `S(...)` and `C(...)`
   (only visible in the model dump).
+- A save lists the recipe's quality where the beacon's belongs, so a beacon of a quality used
+  nowhere else is dropped, with its modules, when the file is loaded.
 
 ## Deviations from C#
 
@@ -88,6 +90,11 @@ without GDI+.
   `MainForm.NewGraph` sets, not the `ProductionGraph` constructor's 10 and 1e5: the solver uses
   `10^power`, and `10^1e5` is infinite. Do not change them back.
 - `Graph::create_link` and the delete methods return `GraphError` where C# asserts and carries on.
+- Saves keep a consumer node's `DesiredRate` (written by earlier Foreman releases, ignored on
+  load) and write it for manual consumers; the current C# writer drops it.
+- Saved recipes and plant processes are listed in order of first use (C# `HashSet` order); saved
+  files end lines with `\n` on Windows too.
+- A save that cannot be loaded returns `LoadError` after removing the nodes added so far.
 - Connected components and their nodes are listed oldest first (C# follows `HashSet` order).
 - A recipe node's inputs and outputs are rebuilt when it is edited through `Graph::edit_recipe`,
   not on first read after a change (C# `ioUpdateRequired`); the fuel temperature a burner sees is

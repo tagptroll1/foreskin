@@ -1254,6 +1254,8 @@ dependencies = [
  "foreskin-data",
  "good_lp",
  "log",
+ "serde",
+ "serde_json",
  "thiserror 2.0.21",
 ]
 
