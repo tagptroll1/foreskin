@@ -16,16 +16,16 @@ C# (`reference/foreman2/Foreman/...`) -> Rust. Status: todo / wip / done.
 | `Serialization/*` (`.fjson` v7/v8), `ProductionGraphViewer.{ApplySaveUi,ImportNodesFromDocument}`, `ProductionGraphView/NodeCopyOptions.cs` | `foreskin-graph::save` | done (annotations are data only; grid alignment of imported nodes and the preset choice on load are left to the app) |
 | `Graph/*` (session, editor, autoconnect, view models), clipboard / align / add-node / selection logic of `ProductionGraphViewer` and `Elements/*`, `GridManager.AlignToGrid`, recipe module commands and fixes | `foreskin-graph::session` | done (view models are on-demand snapshots, events come from `Session::take_events`, node ids carry no epoch: `Session::epoch` changes on clear, no attach/detach) |
 | `ProductionGraphView/*` (canvas, elements, links, grid, annotations) | `foreskin-app::canvas` | todo |
-| `Forms/MainForm*` (top bar) | `foreskin-app::main_window` | todo |
+| `Forms/MainForm*` (top bar, file flows), `UserMessages.cs`, `DataReloadForm*`, `DataCaching/ErrorLogging.cs`, `AppVersion.cs`, `Program.cs` | `foreskin-app::{main_window,document,loading,messages,logging,paths,icons}` | wip (Settings, Add Item, Add Recipe, Export Image, Show Graph Summary, Autoconnect, Align Selected and Icon View are disabled; graph area is a placeholder) |
 | `Controls/IRChooserPanel*`, `ChooserIconGrid`, `ChooserLayout` | `foreskin-app::chooser` | todo |
 | `Controls/EditRecipePanel*`, `EditFlowPanel*` | `foreskin-app::editors` | todo |
 | `Forms/SettingsForm*`, `SciencePacksLoadForm`, `SavefileLoadForm` | `foreskin-app::settings` | todo |
 | `DataCaching/{FactorioPathsProcessor,FactorioInstallValidator,Factorio*Helper,FactorioBenchmarkRunner,IconCacheProcessor}.cs`, logic of `Forms/{PresetImportForm,SavefileLoadForm}.cs`, `Mods/*` (Lua in `assets/mods`) | `foreskin-data::import` | done |
 | `Forms/PresetImportForm*` (dialog) | `foreskin-app::preset_import` | todo |
-| `Forms/PresetComparatorForm*`, `PresetSelectionForm*`, `DataReloadForm*` | `foreskin-app::presets` | todo |
+| `Forms/PresetComparatorForm*`, `PresetSelectionForm*` | `foreskin-app::presets` | todo (loading a graph uses the current preset and logs mismatches) |
 | `Forms/GraphSummaryForm*` | `foreskin-app::summary` | todo |
 | `Forms/ImageExportForm*` | `foreskin-app::export` | todo |
-| `Properties/Settings*`, `Settings.cs` | `foreskin-app::settings::store` | todo |
+| `Properties/Settings*`, `Settings.cs` | `foreskin-app::settings::store` | done |
 
 ## Known C# quirks
 
@@ -151,3 +151,12 @@ without GDI+.
 - A leftover `temp-save.zip` is removed before the create run; the export mod, its
   `mod-list.json` entry and the save are removed however the import ends.
 - Factorio runs in a writable work directory, with absolute install and mods paths.
+- "Yes" in the modified graph prompt saves (C# compares the result with `OK`, so it never saves);
+  if that save fails, the graph is kept.
+- The window title is "Foreskin - <file name>[*]" (C#: "Foreman 2 (<preset>) - <path>").
+- "Help / Git repo" opens the Foreskin repository.
+- File dialogs start in the folder of `LastSaveFileLocation`, else `<data dir>/Saved Graphs`, and
+  only list `.fjson` (no old `.json` files).
+- The top bar is always dark, whatever `FlagDarkMode` says.
+- The log is `<data dir>/foreskin.log`, with UTC times.
+- Gridline settings out of the dropdown's range are clamped (C# throws).

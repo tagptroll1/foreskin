@@ -1,0 +1,295 @@
+//! The open graph and its file: save baseline, dirty state, window title and the unsaved
+//! changes prompt (the file handling of `MainForm`).
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use anyhow::Context;
+use foreskin_data::model::DataCache;
+use foreskin_graph::graph::Graph;
+use foreskin_graph::nodes::Point;
+use foreskin_graph::save::{ViewState, ViewerDocument, build_viewer, read_graph_payload, write_viewer};
+use foreskin_graph::session::{Grid, Session};
+
+use crate::settings::store::Settings;
+
+pub const EXTENSION: &str = "fjson";
+pub const FILTER_NAME: &str = "Foreman graph (*.fjson)";
+
+/// "Foreskin - <file name>[*]".
+pub fn title(path: Option<&Path>, dirty: bool) -> String {
+    let name = path
+        .and_then(Path::file_name)
+        .map_or_else(|| "Untitled".into(), |name| name.to_string_lossy());
+    let mark = if dirty { "*" } else { "" };
+    format!("Foreskin - {name}{mark}")
+}
+
+/// Adds the extension a save dialog may leave off.
+pub fn with_extension(path: PathBuf) -> PathBuf {
+    if path.extension().is_some_and(|e| e.eq_ignore_ascii_case(EXTENSION)) {
+        return path;
+    }
+    let mut name = path.into_os_string();
+    name.push(".");
+    name.push(EXTENSION);
+    name.into()
+}
+
+/// What has to be asked before the graph is thrown away.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SavePrompt {
+    /// There is no file to save to: OK or Cancel.
+    Discard,
+    /// The graph differs from its file: Yes, No or Cancel.
+    Modified,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Answer {
+    Ok,
+    Yes,
+    No,
+    Cancel,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Decision {
+    Proceed,
+    SaveThenProceed,
+    Abort,
+}
+
+pub fn decide(answer: Answer) -> Decision {
+    match answer {
+        Answer::Ok | Answer::No => Decision::Proceed,
+        Answer::Yes => Decision::SaveThenProceed,
+        Answer::Cancel => Decision::Abort,
+    }
+}
+
+pub struct Document {
+    session: Session,
+    path: Option<PathBuf>,
+    /// The graph as last loaded or saved; a round trip need not match the file's text.
+    baseline: Option<String>,
+    view: ViewState,
+    dirty: bool,
+}
+
+impl Document {
+    /// An empty, unsaved graph (`MainForm.NewGraph`).
+    pub fn new(data: DataCache, settings: &Settings, paused: bool) -> Self {
+        let mut graph = Graph::new();
+        settings.apply_to_graph(&mut graph);
+        graph.pause_updates = paused;
+        graph.default_assembler_quality = Some(data.default_quality());
+        // `ProductionGraphViewer.LoadPreset`.
+        graph.max_quality_steps = 5;
+        Self {
+            session: Session::new(graph, Arc::new(data)),
+            path: None,
+            baseline: None,
+            view: ViewState::default(),
+            dirty: false,
+        }
+    }
+
+    /// The graph of the file at `path`, already read into `saved`, on freshly loaded data.
+    pub fn open(
+        data: DataCache,
+        settings: &Settings,
+        paused: bool,
+        path: PathBuf,
+        saved: &ViewerDocument,
+    ) -> anyhow::Result<Self> {
+        let mut document = Self::new(data, settings, paused);
+        document.session.open(saved)?;
+        if let Some(ui) = &saved.ui {
+            document.view.view_offset = ui.view_offset;
+            document.view.view_scale = ui.view_scale;
+        }
+        document.view.annotations = saved.annotations.clone();
+        document.view.annotation_dpi = saved.annotation_dpi;
+        document.path = Some(path);
+        document.baseline = Some(document.to_json());
+        Ok(document)
+    }
+
+    pub fn session(&self) -> &Session {
+        &self.session
+    }
+
+    /// Changes the graph and updates the dirty state.
+    pub fn edit<R>(&mut self, change: impl FnOnce(&mut Session) -> R) -> R {
+        let result = change(&mut self.session);
+        self.refresh_dirty();
+        result
+    }
+
+    pub fn path(&self) -> Option<&Path> {
+        self.path.as_deref()
+    }
+
+    pub fn dirty(&self) -> bool {
+        self.dirty
+    }
+
+    pub fn title(&self) -> String {
+        title(self.path(), self.dirty)
+    }
+
+    fn to_json(&self) -> String {
+        let viewer = build_viewer(self.session.graph(), self.session.data(), self.view.clone());
+        write_viewer(&viewer, true)
+    }
+
+    fn has_nodes(&self) -> bool {
+        self.session.graph().nodes().next().is_some()
+    }
+
+    fn modified(&self) -> bool {
+        match &self.baseline {
+            Some(baseline) => *baseline != self.to_json(),
+            None => self.has_nodes(),
+        }
+    }
+
+    fn refresh_dirty(&mut self) {
+        self.dirty = self.modified();
+    }
+
+    /// `TestGraphSavedStatus`: `None` if the graph can be thrown away without asking.
+    pub fn save_prompt(&self) -> Option<SavePrompt> {
+        match &self.path {
+            None => self.has_nodes().then_some(SavePrompt::Discard),
+            Some(path) if !path.is_file() => Some(SavePrompt::Discard),
+            Some(_) => self.modified().then_some(SavePrompt::Modified),
+        }
+    }
+
+    pub fn save(&mut self, path: PathBuf) -> anyhow::Result<()> {
+        let json = self.to_json();
+        fs::write(&path, &json).with_context(|| format!("Error saving file '{}'", path.display()))?;
+        self.path = Some(path);
+        self.baseline = Some(json);
+        self.dirty = false;
+        Ok(())
+    }
+
+    /// "Import Graph": adds the nodes of a graph file at the middle of the view.
+    pub fn import(&mut self, path: &Path, grid: Grid) -> anyhow::Result<()> {
+        let context = || format!("Error importing from file '{}'", path.display());
+        let json = fs::read_to_string(path).with_context(context)?;
+        let graph = read_graph_payload(&json).with_context(context)?;
+        let origin = Point::new(
+            self.view.view_offset.x.wrapping_neg(),
+            self.view.view_offset.y.wrapping_neg(),
+        );
+        let result = self.edit(|session| session.import(&graph, origin, grid, true));
+        result.with_context(context)?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use foreskin_data::load::{LoadOptions, Preset, load_preset};
+    use foreskin_graph::quality::ItemQualityPair;
+    use foreskin_graph::save::read_viewer;
+
+    use super::*;
+
+    fn vanilla() -> DataCache {
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/presets");
+        let options = LoadOptions {
+            load_icons: false,
+            filter_recipes: true,
+        };
+        let preset = Preset::new("Factorio 2.0 Vanilla", dir);
+        load_preset(&preset, options, |_, _| {}).unwrap()
+    }
+
+    fn add_supplier(document: &mut Document) {
+        document.edit(|session| {
+            let item = session.data().items().get("iron-plate").copied().unwrap();
+            let quality = session.data().default_quality();
+            session.create_supplier_node(ItemQualityPair::new(item, quality), Point::new(0, 0));
+        });
+    }
+
+    #[test]
+    fn titles() {
+        assert_eq!(title(None, false), "Foreskin - Untitled");
+        assert_eq!(title(None, true), "Foreskin - Untitled*");
+        assert_eq!(title(Some(Path::new("/a/b.fjson")), false), "Foreskin - b.fjson");
+        assert_eq!(title(Some(Path::new("/a/b.fjson")), true), "Foreskin - b.fjson*");
+    }
+
+    #[test]
+    fn extension_is_added_once() {
+        assert_eq!(with_extension("a".into()), PathBuf::from("a.fjson"));
+        assert_eq!(with_extension("a.v2".into()), PathBuf::from("a.v2.fjson"));
+        assert_eq!(with_extension("a.FJSON".into()), PathBuf::from("a.FJSON"));
+    }
+
+    #[test]
+    fn prompt_answers() {
+        assert_eq!(decide(Answer::Ok), Decision::Proceed);
+        assert_eq!(decide(Answer::No), Decision::Proceed);
+        assert_eq!(decide(Answer::Yes), Decision::SaveThenProceed);
+        assert_eq!(decide(Answer::Cancel), Decision::Abort);
+    }
+
+    #[test]
+    fn save_load_import_and_dirty_state() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("graph.fjson");
+        let settings = Settings::default();
+
+        let mut document = Document::new(vanilla(), &settings, false);
+        assert_eq!(document.save_prompt(), None);
+        assert!(!document.dirty());
+
+        add_supplier(&mut document);
+        assert_eq!(document.save_prompt(), Some(SavePrompt::Discard));
+        assert_eq!(document.title(), "Foreskin - Untitled*");
+
+        document.save(path.clone()).unwrap();
+        assert_eq!(document.save_prompt(), None);
+        assert_eq!(document.title(), "Foreskin - graph.fjson");
+
+        add_supplier(&mut document);
+        assert_eq!(document.save_prompt(), Some(SavePrompt::Modified));
+        assert_eq!(document.title(), "Foreskin - graph.fjson*");
+
+        let saved = read_viewer(&fs::read_to_string(&path).unwrap()).unwrap();
+        let data = vanilla();
+        let mut loaded = Document::open(data, &settings, false, path.clone(), &saved).unwrap();
+        assert_eq!(loaded.session().graph().nodes().count(), 1);
+        assert_eq!(loaded.save_prompt(), None);
+        assert!(!loaded.dirty());
+
+        loaded.import(&path, Grid::default()).unwrap();
+        assert_eq!(loaded.session().graph().nodes().count(), 2);
+        assert_eq!(loaded.save_prompt(), Some(SavePrompt::Modified));
+        assert!(loaded.dirty());
+
+        fs::remove_file(&path).unwrap();
+        assert_eq!(loaded.save_prompt(), Some(SavePrompt::Discard));
+    }
+
+    #[test]
+    fn failures_leave_the_document_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut document = Document::new(vanilla(), &Settings::default(), false);
+        assert!(document.save(dir.path().join("missing/graph.fjson")).is_err());
+        assert_eq!(document.path(), None);
+
+        let bad = dir.path().join("bad.fjson");
+        fs::write(&bad, "not json").unwrap();
+        assert!(document.import(&bad, Grid::default()).is_err());
+        assert!(!document.dirty());
+    }
+}

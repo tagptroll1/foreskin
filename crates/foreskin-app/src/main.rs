@@ -2,26 +2,31 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use eframe::egui;
+use foreskin_app::main_window::MainWindow;
+use foreskin_app::paths::{AppPaths, UserPaths};
+use foreskin_app::settings::store::SettingsStore;
 
-const VERSION: &str = env!("CARGO_PKG_VERSION");
+fn main() -> anyhow::Result<()> {
+    let user = UserPaths::system()?;
+    // The app still runs without a log file; there is nowhere else to report it.
+    if let Err(error) = foreskin_app::logging::init(&user.log) {
+        eprintln!("cannot write {}: {error}", user.log.display());
+    }
+    let paths = AppPaths::resolve(user)?;
+    let settings = SettingsStore::load(paths.user.settings.clone());
 
-fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("Foreskin")
-            .with_inner_size([1280.0, 800.0]),
+            .with_inner_size([950.0, 761.0])
+            .with_min_inner_size([950.0, 400.0])
+            .with_maximized(true),
         ..Default::default()
     };
-    eframe::run_native("Foreskin", options, Box::new(|_cc| Ok(Box::new(App))))
-}
-
-struct App;
-
-impl eframe::App for App {
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        egui::CentralPanel::default().show(ui, |ui| {
-            ui.heading("Foreskin");
-            ui.label(format!("v{VERSION}"));
-        });
-    }
+    eframe::run_native(
+        "Foreskin",
+        options,
+        Box::new(|cc| Ok(Box::new(MainWindow::new(&cc.egui_ctx, paths, settings)))),
+    )
+    .map_err(|error| anyhow::anyhow!("{error}"))
 }

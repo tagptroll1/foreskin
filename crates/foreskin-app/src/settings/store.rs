@@ -1,0 +1,327 @@
+//! `Properties/Settings.settings` as a JSON file, saved on change.
+
+use std::fs;
+use std::path::PathBuf;
+
+use foreskin_graph::graph::{Graph, RateUnit};
+use foreskin_graph::nodes::NodeDirection;
+use foreskin_graph::selectors::{AssemblerStyle, ModuleStyle};
+use serde::{Deserialize, Serialize};
+
+/// The entries of the gridline dropdowns after "none".
+pub const GRIDLINE_STEPS: i32 = 11;
+
+/// The grid unit of a gridline dropdown position; 0 is no grid.
+pub fn grid_unit(index: i32) -> i32 {
+    if index > 0 {
+        6 << (index.min(GRIDLINE_STEPS) - 1)
+    } else {
+        0
+    }
+}
+
+/// Same names and defaults as `Settings.settings`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "PascalCase")]
+pub struct Settings {
+    pub current_preset_name: String,
+    pub default_module_option: i32,
+    pub minor_gridlines: i32,
+    pub major_gridlines: i32,
+    pub alt_gridlines: bool,
+    pub show_hidden: bool,
+    pub ignore_assembler_status: bool,
+    pub dynamic_line_width: bool,
+    pub recipe_name_only_filter: bool,
+    pub level_of_detail: i32,
+    pub default_assembler_option: i32,
+    pub default_rate_unit: i32,
+    pub last_save_file_location: String,
+    pub show_recipe_tool_tip: bool,
+    pub show_unavailable: bool,
+    pub locked_recipe_editor_position: bool,
+    pub node_count_for_simple_view: i32,
+    #[serde(rename = "UseRecipeBWfilters")]
+    pub use_recipe_bw_filters: bool,
+    pub show_warning_arrows: bool,
+    pub show_error_arrows: bool,
+    pub abbreviate_sci_packs: bool,
+    pub round_assembler_count: bool,
+    pub enable_extra_productivity_for_non_miners: bool,
+    pub show_disconnected_arrows: bool,
+    pub default_node_direction: i32,
+    #[serde(rename = "FlagOUSuppliedNodes")]
+    pub flag_ou_supplied_nodes: bool,
+    #[serde(rename = "ShowOUSuppliedArrows")]
+    pub show_ou_supplied_arrows: bool,
+    pub icons_only_view: bool,
+    pub icons_size: i32,
+    pub simple_passthrough_nodes: bool,
+    pub arrows_on_links: bool,
+    pub smart_node_direction: bool,
+    pub flag_dark_mode: bool,
+    pub upgrade_required: bool,
+    pub annot_text_font_family: String,
+    pub annot_text_font_size: String,
+    pub annot_text_font_style: i32,
+    #[serde(rename = "AnnotTextColorARGB")]
+    pub annot_text_color_argb: i32,
+    #[serde(rename = "AnnotTextBackColorARGB")]
+    pub annot_text_back_color_argb: i32,
+    pub annot_text_align: i32,
+    pub annot_shape_type: i32,
+    #[serde(rename = "AnnotShapeFillColorARGB")]
+    pub annot_shape_fill_color_argb: i32,
+    #[serde(rename = "AnnotShapeBorderColorARGB")]
+    pub annot_shape_border_color_argb: i32,
+    pub annot_shape_border_width: i32,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            current_preset_name: "Factorio 2.0 Space Age".into(),
+            default_module_option: 0,
+            minor_gridlines: 0,
+            major_gridlines: 0,
+            alt_gridlines: false,
+            show_hidden: false,
+            ignore_assembler_status: false,
+            dynamic_line_width: false,
+            recipe_name_only_filter: false,
+            level_of_detail: 0,
+            default_assembler_option: 0,
+            default_rate_unit: 0,
+            last_save_file_location: String::new(),
+            show_recipe_tool_tip: true,
+            show_unavailable: false,
+            locked_recipe_editor_position: false,
+            node_count_for_simple_view: 300,
+            use_recipe_bw_filters: true,
+            show_warning_arrows: true,
+            show_error_arrows: true,
+            abbreviate_sci_packs: true,
+            round_assembler_count: false,
+            enable_extra_productivity_for_non_miners: false,
+            show_disconnected_arrows: false,
+            default_node_direction: 0,
+            flag_ou_supplied_nodes: false,
+            show_ou_supplied_arrows: false,
+            icons_only_view: false,
+            icons_size: 24,
+            simple_passthrough_nodes: false,
+            arrows_on_links: false,
+            smart_node_direction: true,
+            flag_dark_mode: false,
+            upgrade_required: true,
+            annot_text_font_family: "Segoe UI".into(),
+            annot_text_font_size: "14".into(),
+            annot_text_font_style: 1,
+            annot_text_color_argb: -16_777_216,
+            annot_text_back_color_argb: 0,
+            annot_text_align: 1,
+            annot_shape_type: 0,
+            annot_shape_fill_color_argb: 5_278_975,
+            annot_shape_border_color_argb: -600_016_676,
+            annot_shape_border_width: 2,
+        }
+    }
+}
+
+impl Settings {
+    /// Replaces out of range values as `MainForm_Load` does.
+    pub fn normalize(&mut self) {
+        if self.rate_unit_at(self.default_rate_unit).is_none() {
+            self.default_rate_unit = 0;
+        }
+        if ModuleStyle::from_option(self.default_module_option).is_none() {
+            self.default_module_option = ModuleStyle::None.option();
+        }
+        if AssemblerStyle::from_option(self.default_assembler_option).is_none() {
+            self.default_assembler_option = AssemblerStyle::WorstNonBurner.option();
+        }
+        // Low, Medium, High.
+        if !(0..=2).contains(&self.level_of_detail) {
+            self.level_of_detail = 1;
+        }
+        if !(0..=1).contains(&self.default_node_direction) {
+            self.default_node_direction = 0;
+        }
+        self.icons_size = self.icons_size.clamp(8, 256);
+        // C# throws on a dropdown position that does not exist.
+        self.minor_gridlines = self.minor_gridlines.clamp(0, GRIDLINE_STEPS);
+        self.major_gridlines = self.major_gridlines.clamp(0, GRIDLINE_STEPS);
+    }
+
+    fn rate_unit_at(&self, index: i32) -> Option<RateUnit> {
+        usize::try_from(index).ok().and_then(|i| RateUnit::ALL.get(i).copied())
+    }
+
+    pub fn rate_unit(&self) -> RateUnit {
+        self.rate_unit_at(self.default_rate_unit).unwrap_or_default()
+    }
+
+    /// Sets up a new graph.
+    pub fn apply_to_graph(&self, graph: &mut Graph) {
+        graph.rate_unit = self.rate_unit();
+        graph.module_style = ModuleStyle::from_option(self.default_module_option).unwrap_or_default();
+        let assembler = self.default_assembler_option;
+        graph.assembler_style = AssemblerStyle::from_option(assembler).unwrap_or_default();
+        graph.default_node_direction = if self.default_node_direction == 1 {
+            NodeDirection::Down
+        } else {
+            NodeDirection::Up
+        };
+        graph.default_to_simple_passthrough_nodes = self.simple_passthrough_nodes;
+        graph.enable_extra_productivity_for_non_miners = self.enable_extra_productivity_for_non_miners;
+    }
+
+    /// Takes over what a loaded graph file set (`ApplyLoadedGraphUiState`).
+    pub fn take_from_graph(&mut self, graph: &Graph) {
+        self.enable_extra_productivity_for_non_miners = graph.enable_extra_productivity_for_non_miners;
+        self.default_rate_unit = RateUnit::ALL
+            .iter()
+            .position(|&unit| unit == graph.rate_unit)
+            .map_or(0, |i| i as i32);
+        self.default_assembler_option = graph.assembler_style.option();
+        self.default_module_option = graph.module_style.option();
+        self.default_node_direction = i32::from(graph.default_node_direction == NodeDirection::Down);
+    }
+}
+
+pub struct SettingsStore {
+    path: PathBuf,
+    values: Settings,
+}
+
+impl SettingsStore {
+    /// Reads `path`; a missing or unreadable file gives the defaults.
+    pub fn load(path: PathBuf) -> Self {
+        let mut values = match fs::read_to_string(&path) {
+            Ok(json) => serde_json::from_str(&json).unwrap_or_else(|error| {
+                log::error!("Error reading settings '{}': {error}", path.display());
+                Settings::default()
+            }),
+            Err(error) => {
+                if error.kind() != std::io::ErrorKind::NotFound {
+                    log::error!("Error reading settings '{}': {error}", path.display());
+                }
+                Settings::default()
+            }
+        };
+        values.normalize();
+        Self { path, values }
+    }
+
+    pub fn get(&self) -> &Settings {
+        &self.values
+    }
+
+    /// Changes the settings and writes the file if anything differs.
+    pub fn update(&mut self, change: impl FnOnce(&mut Settings)) {
+        let mut next = self.values.clone();
+        change(&mut next);
+        if next != self.values {
+            self.values = next;
+            if let Err(error) = self.save() {
+                log::error!("Error saving settings '{}': {error}", self.path.display());
+            }
+        }
+    }
+
+    fn save(&self) -> anyhow::Result<()> {
+        if let Some(dir) = self.path.parent() {
+            fs::create_dir_all(dir)?;
+        }
+        fs::write(&self.path, serde_json::to_string_pretty(&self.values)?)?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every entry of the C# file, read from the reference so none is missed.
+    #[test]
+    fn defaults_match_settings_settings() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../reference/foreman2/Foreman/Properties/Settings.settings"
+        );
+        // The nix build does not ship the reference.
+        let Ok(xml) = fs::read_to_string(path) else {
+            return;
+        };
+        let json = serde_json::to_value(Settings::default()).unwrap();
+        let blocks: Vec<&str> = xml.split("<Setting Name=\"").skip(1).collect();
+        for block in &blocks {
+            let name = block.split('"').next().unwrap();
+            let value = block
+                .split_once("<Value Profile=\"(Default)\"")
+                .and_then(|(_, rest)| rest.strip_prefix('>'))
+                .map_or("", |rest| rest.split('<').next().unwrap());
+            let actual = match &json[name] {
+                serde_json::Value::String(s) => s.clone(),
+                serde_json::Value::Bool(true) => "True".into(),
+                serde_json::Value::Bool(false) => "False".into(),
+                other => other.to_string(),
+            };
+            assert_eq!(actual, value, "{name}");
+        }
+        assert_eq!(blocks.len(), json.as_object().unwrap().len());
+    }
+
+    #[test]
+    fn json_round_trip_and_save_on_change() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config/settings.json");
+        let mut store = SettingsStore::load(path.clone());
+        assert_eq!(store.get(), &Settings::default());
+
+        store.update(|_| {});
+        assert!(!path.exists());
+
+        store.update(|s| {
+            s.current_preset_name = "Factorio 2.0 Vanilla".into();
+            s.default_rate_unit = 3;
+            s.flag_ou_supplied_nodes = true;
+        });
+        let json = fs::read_to_string(&path).unwrap();
+        assert!(json.contains("\"FlagOUSuppliedNodes\": true"));
+        assert_eq!(SettingsStore::load(path).get(), store.get());
+    }
+
+    #[test]
+    fn partial_and_out_of_range_values() {
+        let json = r#"{"IconsSize":4,"DefaultRateUnit":9,"LevelOfDetail":7}"#;
+        let mut settings: Settings = serde_json::from_str(json).unwrap();
+        settings.normalize();
+        assert_eq!(settings.icons_size, 8);
+        assert_eq!(settings.default_rate_unit, 0);
+        assert_eq!(settings.level_of_detail, 1);
+        assert_eq!(settings.node_count_for_simple_view, 300);
+    }
+
+    #[test]
+    fn gridline_units_double_from_six() {
+        assert_eq!([0, 1, 2, 11].map(grid_unit), [0, 6, 12, 6144]);
+    }
+
+    #[test]
+    fn graph_settings_round_trip() {
+        let settings = Settings {
+            default_rate_unit: 2,
+            default_assembler_option: 3,
+            default_module_option: 1,
+            default_node_direction: 1,
+            enable_extra_productivity_for_non_miners: true,
+            ..Settings::default()
+        };
+        let mut graph = Graph::new();
+        settings.apply_to_graph(&mut graph);
+        let mut taken = Settings::default();
+        taken.take_from_graph(&graph);
+        assert_eq!(taken, settings);
+    }
+}
