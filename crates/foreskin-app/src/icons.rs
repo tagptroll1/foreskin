@@ -4,7 +4,8 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 
 use eframe::egui::{ColorImage, Context, TextureHandle, TextureOptions};
-use foreskin_data::icons::{IconEntry, decode_png, unknown_icon};
+use foreskin_data::icons::{IconEntry, decode_png, get_icon, unknown_icon};
+use foreskin_data::model::Icon;
 
 /// The bitmap of the icon `name`; `None` if the cache has none that can be read.
 pub fn decode(icons: &HashMap<String, IconEntry>, name: &str) -> Option<ColorImage> {
@@ -50,6 +51,36 @@ impl IconTextures {
         if let Some(texture) = texture {
             return texture.clone();
         }
+        self.unknown(ctx)
+    }
+
+    /// The picture of a data object.
+    pub fn icon(&mut self, ctx: &Context, icons: &HashMap<String, IconEntry>, icon: &Icon) -> TextureHandle {
+        match icon {
+            Icon::Cached(name) => self.get(ctx, icons, name),
+            Icon::Graphic(file) => self.graphic(ctx, file, 32),
+            // Only boiler and generator recipes are combined; they show their first icon.
+            Icon::Combined { first, .. } => self.icon(ctx, icons, first),
+            Icon::Unknown => self.unknown(ctx),
+        }
+    }
+
+    /// One of the bundled graphics, at `size` x `size`.
+    pub fn graphic(&mut self, ctx: &Context, file: &str, size: u32) -> TextureHandle {
+        let key = format!("graphics/{file}@{size}");
+        let texture = self.textures.entry(key.clone()).or_insert_with(|| {
+            let image = get_icon(self.graphics_dir.join(file), size);
+            let size = [image.width() as usize, image.height() as usize];
+            let image = ColorImage::from_rgba_unmultiplied(size, image.as_raw());
+            Some(upload(ctx, &key, image))
+        });
+        match texture {
+            Some(texture) => texture.clone(),
+            None => self.unknown(ctx),
+        }
+    }
+
+    fn unknown(&mut self, ctx: &Context) -> TextureHandle {
         self.unknown
             .get_or_insert_with(|| {
                 let image = unknown_icon(&self.graphics_dir);

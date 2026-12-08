@@ -121,6 +121,21 @@ impl Document {
         &self.session
     }
 
+    /// For changes made piece by piece; call [`Document::refresh_dirty`] after them.
+    pub fn session_mut(&mut self) -> &mut Session {
+        &mut self.session
+    }
+
+    /// The view offset and scale, as saved in the graph file.
+    pub fn view(&self) -> (Point, f32) {
+        (self.view.view_offset, self.view.view_scale)
+    }
+
+    pub fn set_view(&mut self, offset: Point, scale: f32) {
+        self.view.view_offset = offset;
+        self.view.view_scale = scale;
+    }
+
     /// Changes the graph and updates the dirty state.
     pub fn edit<R>(&mut self, change: impl FnOnce(&mut Session) -> R) -> R {
         let result = change(&mut self.session);
@@ -156,7 +171,7 @@ impl Document {
         }
     }
 
-    fn refresh_dirty(&mut self) {
+    pub fn refresh_dirty(&mut self) {
         self.dirty = self.modified();
     }
 
@@ -278,6 +293,25 @@ mod tests {
 
         fs::remove_file(&path).unwrap();
         assert_eq!(loaded.save_prompt(), Some(SavePrompt::Discard));
+    }
+
+    #[test]
+    fn view_is_saved_in_the_graph_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("view.fjson");
+        let settings = Settings::default();
+        let mut document = Document::new(vanilla(), &settings, false);
+        add_supplier(&mut document);
+        document.set_view(Point::new(120, -48), 0.5);
+        document.save(path.clone()).unwrap();
+
+        let saved = read_viewer(&fs::read_to_string(&path).unwrap()).unwrap();
+        let mut loaded = Document::open(vanilla(), &settings, false, path, &saved).unwrap();
+        assert_eq!(loaded.view(), (Point::new(120, -48), 0.5));
+        assert!(!loaded.dirty());
+        loaded.set_view(Point::new(0, 0), 0.5);
+        loaded.refresh_dirty();
+        assert!(loaded.dirty());
     }
 
     #[test]

@@ -1,16 +1,14 @@
-//! The top bar (`MainForm.Designer.cs`) and the graph area placeholder.
+//! The top bar (`MainForm.Designer.cs`).
 
 use eframe::egui::{self, Color32, vec2};
 use foreskin_graph::graph::RateUnit;
 
 use super::Action;
-use crate::document::Document;
 use crate::settings::store::Settings;
 
 const NOT_PORTED: &str = "Not ported yet";
 const VERSION: &str = concat!("v", env!("CARGO_PKG_VERSION"));
 const BUTTON_SIZE: egui::Vec2 = vec2(110.0, 24.0);
-const CANVAS: Color32 = Color32::from_rgb(23, 23, 23);
 
 /// A button of the grid; without an action it is not ported yet.
 #[derive(Debug, Clone, Copy)]
@@ -117,7 +115,10 @@ fn gridlines(ui: &mut egui::Ui, settings: &Settings, action: &mut Option<Action>
             if ui.checkbox(&mut show, "Show Gridlines").changed() {
                 *action = Some(Action::ShowGridlines(show));
             }
-            disabled_button(ui, "Align Selected", vec2(180.0, 22.0));
+            let align = egui::Button::new("Align Selected").min_size(vec2(180.0, 22.0));
+            if ui.add(align).clicked() {
+                *action = Some(Action::AlignSelected);
+            }
         });
     });
 }
@@ -171,22 +172,6 @@ pub(super) fn show(ui: &mut egui::Ui, settings: &Settings, paused: bool) -> Opti
             });
         });
     action
-}
-
-pub(super) fn placeholder(ui: &mut egui::Ui, document: Option<&Document>) {
-    let frame = egui::Frame::new().fill(CANVAS);
-    egui::CentralPanel::default().frame(frame).show(ui, |ui| {
-        if let Some(document) = document {
-            let graph = document.session().graph();
-            ui.centered_and_justified(|ui| {
-                ui.label(format!(
-                    "The graph view is not ported yet ({} nodes, {} links).",
-                    graph.nodes().count(),
-                    graph.links().count()
-                ));
-            });
-        }
-    });
 }
 
 #[cfg(test)]

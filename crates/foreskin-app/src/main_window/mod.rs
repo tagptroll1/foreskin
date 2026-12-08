@@ -1,5 +1,5 @@
-//! The main window (`MainForm`): the top bar, the file flows and the modal windows. The graph
-//! area is a placeholder until the canvas is ported.
+//! The main window (`MainForm`): the top bar, the graph canvas, the file flows and the modal
+//! windows.
 
 mod modals;
 mod top_bar;
@@ -14,6 +14,7 @@ use foreskin_graph::graph::RateUnit;
 use foreskin_graph::save::{ViewerDocument, read_viewer};
 use foreskin_graph::session::Grid;
 
+use crate::canvas::Canvas;
 use crate::document::{self, Answer, Decision, Document, SavePrompt};
 use crate::loading::{DEFAULT_PRESET, PresetLoad, choose_preset};
 use crate::messages::{self, Message};
@@ -37,6 +38,7 @@ pub enum Action {
     MinorGridlines(i32),
     MajorGridlines(i32),
     ShowGridlines(bool),
+    AlignSelected,
 }
 
 impl Action {
@@ -58,6 +60,8 @@ pub struct MainWindow {
     settings: SettingsStore,
     /// `None` until the first preset has loaded, or if none can be.
     document: Option<Document>,
+    /// Replaced with every new document.
+    canvas: Canvas,
     load: Option<(PresetLoad, Pending)>,
     messages: VecDeque<Message>,
     confirm: Option<(SavePrompt, Action)>,
@@ -72,7 +76,9 @@ pub struct MainWindow {
 impl MainWindow {
     pub fn new(ctx: &egui::Context, paths: AppPaths, settings: SettingsStore) -> Self {
         ctx.set_theme(egui::Theme::Dark);
+        let canvas = Canvas::new(paths.graphics());
         Self {
+            canvas,
             paths,
             settings,
             document: None,
@@ -146,6 +152,11 @@ impl MainWindow {
             Action::MinorGridlines(index) => self.settings.update(|s| s.minor_gridlines = index),
             Action::MajorGridlines(index) => self.settings.update(|s| s.major_gridlines = index),
             Action::ShowGridlines(show) => self.settings.update(|s| s.alt_gridlines = show),
+            Action::AlignSelected => {
+                if let Some(document) = &mut self.document {
+                    self.canvas.align_selected(document, self.settings.get());
+                }
+            }
         }
     }
 
@@ -297,6 +308,8 @@ impl MainWindow {
     fn loaded(&mut self, data: DataCache, pending: Pending) {
         let outdated = is_outdated(Some(&data));
         let icon_error = data.icon_cache_error.clone();
+        // Textures and selection belong to the old document and its preset.
+        self.canvas = Canvas::new(self.paths.graphics());
         match pending {
             Pending::New => self.document = Some(Document::new(data, self.settings.get(), self.paused)),
             Pending::Open(path, saved) => self.open_document(data, path, &saved),
@@ -374,7 +387,12 @@ impl eframe::App for MainWindow {
         self.keyboard(&ctx);
 
         let action = top_bar::show(ui, self.settings.get(), self.paused);
-        top_bar::placeholder(ui, self.document.as_ref());
+        let enabled = !self.blocked();
+        egui::CentralPanel::default().frame(egui::Frame::new()).show(ui, |ui| {
+            if let Some(document) = &mut self.document {
+                self.canvas.show(ui, document, self.settings.get(), enabled);
+            }
+        });
         if let Some(action) = action {
             self.request(&ctx, action);
         }
