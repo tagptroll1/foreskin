@@ -15,6 +15,8 @@ use foreskin_graph::save::{ViewerDocument, read_viewer};
 use foreskin_graph::session::Grid;
 
 use crate::canvas::Canvas;
+use crate::canvas::interact::ChooserRequest;
+use crate::chooser::Choosers;
 use crate::document::{self, Answer, Decision, Document, SavePrompt};
 use crate::loading::{DEFAULT_PRESET, PresetLoad, choose_preset};
 use crate::messages::{self, Message};
@@ -41,6 +43,8 @@ pub enum Action {
     IconView(bool),
     AlignSelected,
     Autoconnect,
+    AddItem,
+    AddRecipe,
 }
 
 impl Action {
@@ -64,6 +68,7 @@ pub struct MainWindow {
     document: Option<Document>,
     /// Replaced with every new document.
     canvas: Canvas,
+    choosers: Choosers,
     load: Option<(PresetLoad, Pending)>,
     messages: VecDeque<Message>,
     confirm: Option<(SavePrompt, Action)>,
@@ -81,6 +86,7 @@ impl MainWindow {
         let canvas = Canvas::new(paths.graphics());
         Self {
             canvas,
+            choosers: Choosers::default(),
             paths,
             settings,
             document: None,
@@ -165,6 +171,47 @@ impl MainWindow {
                     self.canvas.align_selected(document, self.settings.get());
                 }
             }
+            Action::AddItem => self.add_node(ctx, true),
+            Action::AddRecipe => self.add_node(ctx, false),
+        }
+    }
+
+    /// The "Add Item" (`item`) and "Add Recipe" buttons.
+    fn add_node(&mut self, ctx: &egui::Context, item: bool) {
+        let request = self.document.as_ref().and_then(|d| self.canvas.add_request(d, item));
+        if let Some(request) = request {
+            self.canvas.release_link();
+            self.open_chooser(ctx, request);
+        }
+    }
+
+    fn open_chooser(&mut self, ctx: &egui::Context, request: ChooserRequest) {
+        let Some(document) = &mut self.document else {
+            return;
+        };
+        let settings = self.settings.get();
+        let metrics = Canvas::metrics(settings);
+        let ctrl = ctx.input(|i| i.modifiers.command);
+        self.choosers
+            .open(document.session_mut(), request, settings, metrics, ctrl);
+        // Ctrl adds a passthrough node at once.
+        document.refresh_dirty();
+        ctx.request_repaint();
+    }
+
+    /// Opens what the canvas asked for and draws the open chooser.
+    fn show_choosers(&mut self, ctx: &egui::Context) {
+        if let Some(request) = self.canvas.take_chooser_request() {
+            self.open_chooser(ctx, request);
+        }
+        if let (Some(document), Some(viewer)) = (&mut self.document, self.canvas.area()) {
+            let metrics = Canvas::metrics(self.settings.get());
+            let textures = self.canvas.textures_mut();
+            self.choosers
+                .show(ctx, viewer, document, &mut self.settings, textures, metrics);
+        }
+        if !self.choosers.is_open() {
+            self.canvas.release_link();
         }
     }
 
@@ -318,6 +365,7 @@ impl MainWindow {
         let icon_error = data.icon_cache_error.clone();
         // Textures and selection belong to the old document and its preset.
         self.canvas = Canvas::new(self.paths.graphics());
+        self.choosers.close();
         match pending {
             Pending::New => self.document = Some(Document::new(data, self.settings.get(), self.paused)),
             Pending::Open(path, saved) => self.open_document(data, path, &saved),
@@ -355,7 +403,7 @@ impl MainWindow {
         }
         // Space belongs to a focused control if there is one.
         let focused = ctx.memory(|m| m.focused().is_some());
-        if !focused && ctx.input(|i| i.key_pressed(egui::Key::Space)) {
+        if !focused && !self.choosers.is_open() && ctx.input(|i| i.key_pressed(egui::Key::Space)) {
             let show = !self.settings.get().alt_gridlines;
             self.request(ctx, Action::ShowGridlines(show));
         }
@@ -395,7 +443,8 @@ impl eframe::App for MainWindow {
         self.keyboard(&ctx);
 
         let action = top_bar::show(ui, self.settings.get(), self.paused);
-        let enabled = !self.blocked();
+        // The graph takes no input under an open chooser (`SubwindowOpen`).
+        let enabled = !self.blocked() && !self.choosers.is_open();
         egui::CentralPanel::default().frame(egui::Frame::new()).show(ui, |ui| {
             if let Some(document) = &mut self.document {
                 self.canvas.show(ui, document, self.settings.get(), enabled);
@@ -405,6 +454,7 @@ impl eframe::App for MainWindow {
             self.request(&ctx, action);
         }
 
+        self.show_choosers(&ctx);
         self.show_modals(&ctx);
         self.update_title(&ctx);
     }

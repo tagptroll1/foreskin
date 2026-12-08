@@ -17,7 +17,7 @@ mod spoil;
 pub mod style;
 mod supplier;
 mod tab;
-mod tooltips;
+pub(crate) mod tooltips;
 pub mod transform;
 
 use std::collections::HashMap;
@@ -27,12 +27,12 @@ use eframe::egui::{
     self, Color32, Event, Key, MouseWheelUnit, PointerButton, Rect, Sense, Stroke, StrokeKind, TextureId, Vec2,
 };
 use foreskin_data::icons::IconEntry;
-use foreskin_data::model::{DataCache, DataObject, Icon};
+use foreskin_data::model::{DataCache, DataObject, FRange, Icon};
 use foreskin_graph::graph::Bounds;
 use foreskin_graph::links::LinkType;
 use foreskin_graph::nodes::Point;
 use foreskin_graph::quality::ItemQualityPair;
-use foreskin_graph::session::{Grid, NodeViewKind, Session};
+use foreskin_graph::session::{Connect, Grid, NodeViewKind, Session};
 
 use self::guide_arrows::ArrowSettings;
 use self::interact::controller::{Controller, MenuRequest, Target};
@@ -44,6 +44,7 @@ use self::layout::{NodeLayout, node_at, rect};
 use self::paint::Brush;
 use self::style::{Detail, Style};
 use self::transform::Viewport;
+use crate::chooser::placement::Metrics;
 use crate::document::Document;
 use crate::icons::IconTextures;
 use crate::settings::store::{Settings, grid_unit};
@@ -157,7 +158,7 @@ pub struct Canvas {
     textures: IconTextures,
     /// Smooth scrolling not yet turned into zoom steps.
     scrolled: f32,
-    size: Option<Vec2>,
+    area: Option<Rect>,
     epoch: u32,
     /// Waiting for the answer to the delete question.
     confirm_delete: bool,
@@ -173,7 +174,7 @@ impl Canvas {
             controller: Controller::default(),
             textures: IconTextures::new(graphics_dir),
             scrolled: 0.0,
-            size: None,
+            area: None,
             epoch: 0,
             confirm_delete: false,
             menu_request: None,
@@ -185,6 +186,52 @@ impl Canvas {
     /// What the choosers are to be opened for, if anything was asked since the last call.
     pub fn take_chooser_request(&mut self) -> Option<ChooserRequest> {
         self.controller.chooser.take()
+    }
+
+    /// The chooser is gone: stops drawing the link that asked for it.
+    pub fn release_link(&mut self) {
+        self.controller.held_link = None;
+    }
+
+    /// The "Add Item" (`item`) and "Add Recipe" buttons: a node in the middle of the view, the
+    /// chooser in its top left corner.
+    pub fn add_request(&self, document: &Document, item: bool) -> Option<ChooserRequest> {
+        let area = self.area?;
+        let (offset, scale) = document.view();
+        let location = Viewport::new(offset, scale, area).screen_to_graph(area.center());
+        let screen = area.min + Vec2::splat(15.0);
+        Some(if item {
+            ChooserRequest::Item { screen, location }
+        } else {
+            ChooserRequest::Recipe {
+                screen,
+                location,
+                item: None,
+                temperature: FRange::ignored(),
+                connect: Connect::Disconnected,
+                direction: document.session().graph().default_node_direction,
+                offset_to_tabs: false,
+            }
+        })
+    }
+
+    /// Where the graph was last drawn.
+    pub fn area(&self) -> Option<Rect> {
+        self.area
+    }
+
+    pub fn textures_mut(&mut self) -> &mut IconTextures {
+        &mut self.textures
+    }
+
+    /// How a node added by a chooser is measured and snapped.
+    pub fn metrics(settings: &Settings) -> Metrics {
+        let options = Options::new(settings);
+        Metrics {
+            grid: options.grid,
+            round_assemblers: options.round_assemblers,
+            detail: options.detail,
+        }
     }
 
     /// The "Autoconnect" button.
@@ -213,10 +260,10 @@ impl Canvas {
 
         let (offset, scale) = document.view();
         let mut view = Viewport::new(offset, scale, area);
-        if self.size.is_some_and(|size| size != area.size()) {
+        if self.area.is_some_and(|old| old.size() != area.size()) {
             view.limit(document.session().graph().bounds());
         }
-        self.size = Some(area.size());
+        self.area = Some(area);
 
         let mut changed = false;
         if enabled && !self.confirm_delete {
@@ -486,7 +533,7 @@ impl Canvas {
             node::draw(&mut scene, node_view, layout, highlighted.contains(&layout.id), width);
         }
 
-        if let Some(link) = self.controller.link() {
+        if let Some(link) = self.controller.link().or(self.controller.held_link.as_ref()) {
             for line in link.lines(session, &layouts, options.links()) {
                 let (_, segments) = link::curve(
                     line.supplier,

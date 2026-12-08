@@ -4,8 +4,8 @@
 
 use std::collections::BTreeSet;
 
-use eframe::egui::{Color32, FontId, Painter, Pos2, Rect, Shape, Stroke, pos2, vec2};
-use foreskin_data::model::DataObject;
+use eframe::egui::{Color32, FontId, Painter, Pos2, Rect, Shape, Stroke, TextureId, pos2, vec2};
+use foreskin_data::model::{DataCache, DataObject, Icon, ItemId, RecipeId};
 use foreskin_graph::links::{LinkType, temperature_range};
 use foreskin_graph::nodes::{NodeDirection, NodeId, Point};
 use foreskin_graph::session::{NodeView, NodeViewKind, Session};
@@ -246,14 +246,19 @@ const SECTION_WIDTH: f32 = 200.0;
 const SECTION: Color32 = Color32::from_rgb(40, 40, 40);
 
 /// `RecipePainter` for one recipe, to the right of `anchor` (screen coordinates).
-pub fn draw_recipe(scene: &mut Scene, node: &NodeView, anchor: Pos2, abbreviate: bool) {
+pub(super) fn draw_recipe(scene: &mut Scene, node: &NodeView, anchor: Pos2, abbreviate: bool) {
     let NodeViewKind::Recipe(shown) = &node.kind else {
         return;
     };
     let data = scene.data;
-    let id = shown.recipe.recipe;
-    let recipe = &data[id];
-    let packs: Vec<Vec<_>> = recipe
+    let painter = scene.brush.painter.clone();
+    let mut icon = |icon: &Icon| scene.icon(icon);
+    recipe_card(&painter, data, &mut icon, shown.recipe.recipe, anchor, abbreviate);
+}
+
+/// The science packs listed per alternative.
+fn science_packs(data: &DataCache, id: RecipeId, abbreviate: bool) -> Vec<Vec<ItemId>> {
+    data[id]
         .unlock_science_packs
         .iter()
         .map(|list| {
@@ -267,12 +272,33 @@ pub fn draw_recipe(scene: &mut Scene, node: &NodeView, anchor: Pos2, abbreviate:
             };
             list.iter().copied().filter(|&pack| !implied(pack)).collect()
         })
-        .collect();
-    let rows = (recipe.ingredients.len() + recipe.products.len()) as f32;
-    let pack_row = if abbreviate { 40.0 } else { 30.0 };
-    let height = 130.0 + rows * 40.0 + packs.len() as f32 * pack_row;
+        .collect()
+}
 
-    let painter = scene.brush.painter.clone();
+fn pack_row_height(abbreviate: bool) -> f32 {
+    if abbreviate { 40.0 } else { 30.0 }
+}
+
+pub fn recipe_card_height(data: &DataCache, id: RecipeId, abbreviate: bool) -> f32 {
+    let recipe = &data[id];
+    let rows = (recipe.ingredients.len() + recipe.products.len()) as f32;
+    130.0 + rows * 40.0 + recipe.unlock_science_packs.len() as f32 * pack_row_height(abbreviate)
+}
+
+/// The recipe card, also shown by the recipe chooser (`RecipeToolTip`).
+pub fn recipe_card(
+    painter: &Painter,
+    data: &DataCache,
+    icon: &mut dyn FnMut(&Icon) -> TextureId,
+    id: RecipeId,
+    anchor: Pos2,
+    abbreviate: bool,
+) {
+    let recipe = &data[id];
+    let packs = science_packs(data, id, abbreviate);
+    let pack_row = pack_row_height(abbreviate);
+    let height = recipe_card_height(data, id, abbreviate);
+
     let min = pos2(anchor.x + ARROW, anchor.y - height / 2.0);
     painter.add(Shape::convex_polygon(
         vec![
@@ -283,7 +309,7 @@ pub fn draw_recipe(scene: &mut Scene, node: &NodeView, anchor: Pos2, abbreviate:
         BACKGROUND,
         Stroke::NONE,
     ));
-    bubble(&painter, Rect::from_min_size(min, vec2(SECTION_WIDTH, height)));
+    bubble(painter, Rect::from_min_size(min, vec2(SECTION_WIDTH, height)));
 
     let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
     let image = |texture, x: f32, y: f32, size: f32| {
@@ -308,7 +334,7 @@ pub fn draw_recipe(scene: &mut Scene, node: &NodeView, anchor: Pos2, abbreviate:
     };
 
     section(0.0, 40.0);
-    image(scene.icon(&recipe.base.icon), 4.0, 4.0, 32.0);
+    image(icon(&recipe.base.icon), 4.0, 4.0, 32.0);
     text(recipe.base.friendly_name(), 42.0, 13.0, 8.0, SECTION_WIDTH - 48.0);
 
     let mut y = 44.0;
@@ -329,7 +355,7 @@ pub fn draw_recipe(scene: &mut Scene, node: &NodeView, anchor: Pos2, abbreviate:
         text(title, 4.0, y + 2.0, 8.0, SECTION_WIDTH);
         y += 22.0;
         for (item, amount, name) in list {
-            image(scene.icon(&data[item].base().icon), 14.0, y + 4.0, 32.0);
+            image(icon(&data[item].base().icon), 14.0, y + 4.0, 32.0);
             text(&name, 52.0, y + 4.0, 7.8, SECTION_WIDTH - 58.0);
             let amount = format!("{}x", two_decimals(amount));
             text(&amount, 52.0, y + 20.0, 8.0, SECTION_WIDTH - 58.0);
@@ -350,12 +376,7 @@ pub fn draw_recipe(scene: &mut Scene, node: &NodeView, anchor: Pos2, abbreviate:
     for list in packs {
         let each = size_for(size, list.len());
         for (index, pack) in list.into_iter().enumerate() {
-            image(
-                scene.icon(&data[pack].base().icon),
-                4.0 + index as f32 * each,
-                y + 3.0,
-                each,
-            );
+            image(icon(&data[pack].base().icon), 4.0 + index as f32 * each, y + 3.0, each);
         }
         y += pack_row;
     }

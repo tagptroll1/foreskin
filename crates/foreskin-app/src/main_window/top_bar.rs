@@ -37,12 +37,12 @@ const BUTTONS: [&[ButtonSpec]; 4] = [
     ],
     &[
         wired("Save", Action::Save),
-        unported("Add Item"),
+        wired("Add Item", Action::AddItem),
         unported("Export Image"),
     ],
     &[
         wired("Save As", Action::SaveAs),
-        unported("Add Recipe"),
+        wired("Add Recipe", Action::AddRecipe),
         wired("Help / Git repo", Action::Help),
     ],
     &[wired("Load", Action::Load), wired("Autoconnect", Action::Autoconnect)],
@@ -200,7 +200,7 @@ mod tests {
             .filter(|b| b.action.is_none())
             .map(|b| b.label)
             .collect();
-        assert_eq!(unported, ["Settings", "Add Item", "Export Image", "Add Recipe"]);
+        assert_eq!(unported, ["Settings", "Export Image"]);
     }
 
     #[test]

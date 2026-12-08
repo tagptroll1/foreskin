@@ -171,6 +171,8 @@ pub struct Controller {
     pub menu_request: Option<MenuRequest>,
     /// Set when a chooser is wanted; the canvas takes it.
     pub chooser: Option<ChooserRequest>,
+    /// The link let go over empty space, drawn while its chooser is open.
+    pub held_link: Option<LinkDrag>,
     /// The check marks of the paste menu, kept between menus.
     pub paste_options: PasteSelection,
 }
@@ -360,7 +362,10 @@ impl Controller {
         );
         match dropped {
             Dropped::Bus(added) => self.selected = added.into_iter().collect(),
-            Dropped::Choose(request) => self.chooser = Some(request),
+            Dropped::Choose(request) => {
+                self.chooser = Some(request);
+                self.held_link = Some(link);
+            }
             Dropped::Linked | Dropped::Passthrough(_) | Dropped::Nothing => {}
         }
     }
