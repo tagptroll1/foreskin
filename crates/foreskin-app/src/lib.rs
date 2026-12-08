@@ -1,10 +1,11 @@
 //! The Foreskin app. Everything but the egui code in `main_window`, the drawing and event
-//! plumbing of `canvas`, `chooser/view` and the texture upload in `icons` is plain logic with
-//! tests.
+//! plumbing of `canvas`, `chooser/view`, the views of `editors` and the texture upload in
+//! `icons` is plain logic with tests.
 
 pub mod canvas;
 pub mod chooser;
 pub mod document;
+pub mod editors;
 pub mod icons;
 pub mod loading;
 pub mod logging;

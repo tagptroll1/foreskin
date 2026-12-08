@@ -171,6 +171,8 @@ pub struct Controller {
     pub menu_request: Option<MenuRequest>,
     /// Set when a chooser is wanted; the canvas takes it.
     pub chooser: Option<ChooserRequest>,
+    /// The node whose editor is wanted; the canvas takes it.
+    pub edit: Option<NodeId>,
     /// The link let go over empty space, drawn while its chooser is open.
     pub held_link: Option<LinkDrag>,
     /// The check marks of the paste menu, kept between menus.
@@ -454,13 +456,17 @@ impl Controller {
         }
     }
 
-    /// A plain click: the warning sign resolves its issues. (Elsewhere it opens the node's
-    /// editor, which is not ported yet.)
+    /// A plain click: the warning sign resolves its issues, item tabs ignore it, and
+    /// elsewhere it asks for the node's editor.
     fn left_click(&mut self, target: &mut Target, node: NodeId, point: Point) {
         let layouts = target.layouts();
-        let clicked = layouts.iter().find(|layout| layout.id == node);
-        if clicked.is_some_and(|layout| place(layout, point) == Place::Notice(node)) {
-            menu::auto_resolve(target.session, node);
+        let Some(layout) = layouts.iter().find(|layout| layout.id == node) else {
+            return;
+        };
+        match place(layout, point) {
+            Place::Notice(_) => menu::auto_resolve(target.session, node),
+            Place::Node(_) => self.edit = Some(node),
+            _ => {}
         }
     }
 

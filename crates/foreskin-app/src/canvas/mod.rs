@@ -30,7 +30,7 @@ use foreskin_data::icons::IconEntry;
 use foreskin_data::model::{DataCache, DataObject, FRange, Icon};
 use foreskin_graph::graph::Bounds;
 use foreskin_graph::links::LinkType;
-use foreskin_graph::nodes::Point;
+use foreskin_graph::nodes::{NodeId, Point};
 use foreskin_graph::quality::ItemQualityPair;
 use foreskin_graph::session::{Connect, Grid, NodeViewKind, Session};
 
@@ -186,6 +186,11 @@ impl Canvas {
     /// What the choosers are to be opened for, if anything was asked since the last call.
     pub fn take_chooser_request(&mut self) -> Option<ChooserRequest> {
         self.controller.chooser.take()
+    }
+
+    /// The node a left click asked to edit since the last call.
+    pub fn take_edit_request(&mut self) -> Option<NodeId> {
+        self.controller.edit.take()
     }
 
     /// The chooser is gone: stops drawing the link that asked for it.

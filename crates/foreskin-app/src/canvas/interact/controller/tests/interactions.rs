@@ -298,6 +298,19 @@ fn without_smart_direction_the_new_node_gets_the_default() {
 }
 
 #[test]
+fn a_plain_left_click_asks_for_the_editor() {
+    let mut f = Fixture::new();
+    f.click((400.0, 300.0), CTRL);
+    assert_eq!(f.controller.edit, None);
+    f.click((400.0, 300.0), NONE);
+    assert_eq!(f.controller.edit.take(), Some(f.first));
+    // Not after a drag, nor on empty space.
+    f.drag((400.0, 300.0), (400.0, 400.0), LEFT, NONE);
+    f.click((100.0, 100.0), NONE);
+    assert_eq!(f.controller.edit, None);
+}
+
+#[test]
 fn warning_sign_menu_and_left_click_resolve() {
     let mut f = Fixture::new();
     let data = f.session.data();

@@ -18,6 +18,7 @@ use crate::canvas::Canvas;
 use crate::canvas::interact::ChooserRequest;
 use crate::chooser::Choosers;
 use crate::document::{self, Answer, Decision, Document, SavePrompt};
+use crate::editors::Editors;
 use crate::loading::{DEFAULT_PRESET, PresetLoad, choose_preset};
 use crate::messages::{self, Message};
 use crate::paths::AppPaths;
@@ -69,6 +70,7 @@ pub struct MainWindow {
     /// Replaced with every new document.
     canvas: Canvas,
     choosers: Choosers,
+    editors: Editors,
     load: Option<(PresetLoad, Pending)>,
     messages: VecDeque<Message>,
     confirm: Option<(SavePrompt, Action)>,
@@ -87,6 +89,7 @@ impl MainWindow {
         Self {
             canvas,
             choosers: Choosers::default(),
+            editors: Editors::default(),
             paths,
             settings,
             document: None,
@@ -213,6 +216,24 @@ impl MainWindow {
         if !self.choosers.is_open() {
             self.canvas.release_link();
         }
+    }
+
+    /// Opens the editor of a clicked node and draws the open one.
+    fn show_editors(&mut self, ctx: &egui::Context) {
+        let request = self.canvas.take_edit_request();
+        let (Some(document), Some(viewer)) = (&mut self.document, self.canvas.area()) else {
+            return;
+        };
+        if let Some(node) = request {
+            self.editors.open(document.session_mut(), node);
+            // Opening an editor may already write what its inputs show.
+            document.refresh_dirty();
+            ctx.request_repaint();
+        }
+        let metrics = Canvas::metrics(self.settings.get());
+        let textures = self.canvas.textures_mut();
+        self.editors
+            .show(ctx, viewer, document, &self.settings, textures, metrics);
     }
 
     /// Saves to the current file; `false` if there is none or writing failed.
@@ -366,6 +387,7 @@ impl MainWindow {
         // Textures and selection belong to the old document and its preset.
         self.canvas = Canvas::new(self.paths.graphics());
         self.choosers.close();
+        self.editors.discard();
         match pending {
             Pending::New => self.document = Some(Document::new(data, self.settings.get(), self.paused)),
             Pending::Open(path, saved) => self.open_document(data, path, &saved),
@@ -403,7 +425,8 @@ impl MainWindow {
         }
         // Space belongs to a focused control if there is one.
         let focused = ctx.memory(|m| m.focused().is_some());
-        if !focused && !self.choosers.is_open() && ctx.input(|i| i.key_pressed(egui::Key::Space)) {
+        let covered = self.choosers.is_open() || self.editors.is_open();
+        if !focused && !covered && ctx.input(|i| i.key_pressed(egui::Key::Space)) {
             let show = !self.settings.get().alt_gridlines;
             self.request(ctx, Action::ShowGridlines(show));
         }
@@ -443,8 +466,8 @@ impl eframe::App for MainWindow {
         self.keyboard(&ctx);
 
         let action = top_bar::show(ui, self.settings.get(), self.paused);
-        // The graph takes no input under an open chooser (`SubwindowOpen`).
-        let enabled = !self.blocked() && !self.choosers.is_open();
+        // The graph takes no input under an open chooser or editor (`SubwindowOpen`).
+        let enabled = !self.blocked() && !self.choosers.is_open() && !self.editors.is_open();
         egui::CentralPanel::default().frame(egui::Frame::new()).show(ui, |ui| {
             if let Some(document) = &mut self.document {
                 self.canvas.show(ui, document, self.settings.get(), enabled);
@@ -455,6 +478,7 @@ impl eframe::App for MainWindow {
         }
 
         self.show_choosers(&ctx);
+        self.show_editors(&ctx);
         self.show_modals(&ctx);
         self.update_title(&ctx);
     }
