@@ -8,7 +8,8 @@ use foreskin_graph::graph::Bounds;
 use foreskin_graph::nodes::{NodeId, Point};
 use foreskin_graph::session::{Grid, Session};
 
-use super::layout::{NodeLayout, node_at, rect};
+use super::layout::{NodeLayout, node_at, node_views, rect};
+use super::style::Detail;
 use super::transform::Viewport;
 
 /// A press becomes a drag once the squared distance in pixels exceeds this.
@@ -22,12 +23,12 @@ pub struct Target<'a> {
     /// The major grid unit, 0 for none.
     pub major: i32,
     pub round_assemblers: bool,
+    pub detail: Detail,
 }
 
 impl Target<'_> {
     fn layouts(&self) -> Vec<NodeLayout> {
-        self.session
-            .node_views(self.round_assemblers)
+        node_views(self.session, self.round_assemblers, self.detail)
             .iter()
             .map(NodeLayout::new)
             .collect()

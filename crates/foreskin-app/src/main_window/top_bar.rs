@@ -143,8 +143,9 @@ fn graph_options(ui: &mut egui::Ui, settings: &Settings, paused: bool, action: &
             });
             disabled_button(ui, "Show Graph Summary", vec2(180.0, 22.0));
             let mut icons = settings.icons_only_view;
-            ui.add_enabled(false, egui::Checkbox::new(&mut icons, "Icon View"))
-                .on_disabled_hover_text(NOT_PORTED);
+            if ui.checkbox(&mut icons, "Icon View").changed() {
+                *action = Some(Action::IconView(icons));
+            }
             let mut pause = paused;
             let label = egui::RichText::new("Pause all calculations").strong();
             if ui.checkbox(&mut pause, label).changed() {

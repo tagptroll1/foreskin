@@ -86,6 +86,45 @@ impl Brush<'_> {
         self.painter.image(texture, self.rect(area), uv, Color32::WHITE);
     }
 
+    /// The outline of the circle inside `area`.
+    pub fn ring(&self, area: Bounds, width: f32, color: Color32) {
+        let screen = self.rect(area);
+        let stroke = Stroke::new(width * self.view.scale, color);
+        self.painter
+            .circle_stroke(screen.center(), screen.width() / 2.0, stroke);
+    }
+
+    /// Left aligned text with its top left corner at `x`, `y`, without wrapping.
+    pub fn label(&self, text: &str, x: i32, y: i32, size: f32, color: Color32, bold: bool) {
+        let scale = self.view.scale;
+        if size * scale < 1.0 || text.is_empty() {
+            return;
+        }
+        let font = FontId::proportional(size * scale);
+        let galley = self.painter.layout_no_wrap(text.to_string(), font, color);
+        let position = self.view.graph_to_screen(x as f32, y as f32);
+        if bold {
+            let offset = pos2(position.x + 0.6 * scale, position.y);
+            self.painter.galley(offset, galley.clone(), color);
+        }
+        self.painter.galley(position, galley, color);
+    }
+
+    /// One black line in the top left of `area`, shrunk by half points until it fits the
+    /// width.
+    pub fn single_line(&self, text: &str, area: Bounds, size: f32) {
+        let mut size = size;
+        while size > points(1.0) {
+            let font = FontId::proportional(size);
+            let galley = self.painter.layout_no_wrap(text.to_string(), font, Color32::BLACK);
+            if galley.size().x <= area.width as f32 {
+                break;
+            }
+            size -= points(0.5);
+        }
+        self.label(text, area.x, area.y, size, Color32::BLACK, false);
+    }
+
     /// Black text centred on `x`; `y` is the top, middle or bottom of it. `size` and `wrap`
     /// are in graph units. egui has no bold font, so bold text is drawn twice.
     #[allow(clippy::too_many_arguments)]

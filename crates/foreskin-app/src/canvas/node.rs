@@ -2,10 +2,11 @@
 
 use eframe::egui::Color32;
 use foreskin_graph::nodes::{NodeState, RateType};
-use foreskin_graph::session::{FlowState, NodeView, NodeViewKind};
+use foreskin_graph::session::{FlowState, NodeIcon, NodeView, NodeViewKind};
 
 use super::layout::{NodeLayout, rect};
 use super::paint::color;
+use super::style::Style;
 use super::{Scene, consumer, passthrough, plant, recipe, spoil, supplier, tab};
 
 const BORDER_SPACING: i32 = 1;
@@ -54,13 +55,15 @@ fn frame(scene: &mut Scene, view: &NodeView, layout: &NodeLayout, highlighted: b
         scene.brush.flag(flag, 7.0, Color32::from_rgb(255, 127, 80));
     }
 
-    match view.kind {
-        NodeViewKind::Supplier(_) => supplier::draw(scene, view, layout),
-        NodeViewKind::Consumer(_) => consumer::draw(scene, view, layout),
-        NodeViewKind::Passthrough { .. } => passthrough::draw_details(scene, view, layout),
-        NodeViewKind::Recipe(_) => recipe::draw(scene, view, layout),
-        NodeViewKind::Spoil { .. } => spoil::draw(scene, view, layout),
-        NodeViewKind::Plant { .. } => plant::draw(scene, view, layout),
+    if scene.style == Style::Regular {
+        match view.kind {
+            NodeViewKind::Supplier(_) => supplier::draw(scene, view, layout),
+            NodeViewKind::Consumer(_) => consumer::draw(scene, view, layout),
+            NodeViewKind::Passthrough { .. } => passthrough::draw_details(scene, view, layout),
+            NodeViewKind::Recipe(_) => recipe::draw_body(scene, view, layout),
+            NodeViewKind::Spoil { .. } => spoil::draw(scene, view, layout),
+            NodeViewKind::Plant { .. } => plant::draw(scene, view, layout),
+        }
     }
 
     if highlighted {
@@ -68,15 +71,37 @@ fn frame(scene: &mut Scene, view: &NodeView, layout: &NodeLayout, highlighted: b
     }
 }
 
-fn notice(scene: &mut Scene, layout: &NodeLayout) {
-    if layout.notice {
-        let texture = scene.graphic("ErrorIcon.png", 64);
-        scene.brush.image(texture, layout.notice_bounds());
-    }
+/// The icon view's picture of a node; passthrough nodes have none.
+fn icon_only(scene: &mut Scene, view: &NodeView, layout: &NodeLayout, size: i32) {
+    let center = layout.center;
+    let area = rect(center.x - size / 2, center.y - size / 2, size, size);
+    let texture = match view.icon {
+        NodeIcon::None => return,
+        NodeIcon::Item(item) => return scene.item_icon(item, area),
+        NodeIcon::Recipe(recipe) => {
+            let (icon, badge) = recipe.icon_layers(scene.data);
+            let texture = scene.icon(icon);
+            scene.brush.image(texture, area);
+            let Some(badge) = badge else {
+                return;
+            };
+            let texture = scene.icon(badge);
+            let half = size / 2;
+            let corner = rect(area.x + half, area.y + half, half, half);
+            return scene.brush.image(texture, corner);
+        }
+        NodeIcon::Spoilage => scene.graphic("SpoilAssembler.png", 96),
+        NodeIcon::Planting => scene.graphic("PlantAssembler.png", 96),
+    };
+    scene.brush.image(texture, area);
 }
 
 /// The node with its notice and tabs. `link_width` is that of its widest link.
 pub fn draw(scene: &mut Scene, view: &NodeView, layout: &NodeLayout, highlighted: bool, link_width: f32) {
+    if let Style::IconsOnly { size } = scene.style {
+        icon_only(scene, view, layout, size);
+        return;
+    }
     if let NodeViewKind::Passthrough {
         item,
         draw_as_line: true,
@@ -84,13 +109,18 @@ pub fn draw(scene: &mut Scene, view: &NodeView, layout: &NodeLayout, highlighted
     } = view.kind
     {
         passthrough::draw_line(scene, layout, item, link_width, highlighted);
-        notice(scene, layout);
+        recipe::draw_notice(scene, layout);
         return;
     }
     frame(scene, view, layout, highlighted);
-    notice(scene, layout);
+    recipe::draw_notice(scene, layout);
     let tabs = view.inputs.iter().zip(&layout.inputs);
     for (tab_view, area) in tabs.chain(view.outputs.iter().zip(&layout.outputs)) {
         tab::draw(scene, tab_view, area, view.direction);
+    }
+    if let NodeViewKind::Recipe(shown) = &view.kind
+        && scene.style == Style::Regular
+    {
+        recipe::draw_buildings(scene, view, shown, layout);
     }
 }

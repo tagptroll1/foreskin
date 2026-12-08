@@ -95,6 +95,7 @@ impl Fixture {
             grid: Grid { unit: 12, show: true },
             major: 0,
             round_assemblers: false,
+            detail: Detail::Medium,
         };
         act(&mut self.controller, &mut target);
     }

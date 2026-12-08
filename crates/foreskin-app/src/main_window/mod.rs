@@ -38,6 +38,7 @@ pub enum Action {
     MinorGridlines(i32),
     MajorGridlines(i32),
     ShowGridlines(bool),
+    IconView(bool),
     AlignSelected,
 }
 
@@ -152,6 +153,7 @@ impl MainWindow {
             Action::MinorGridlines(index) => self.settings.update(|s| s.minor_gridlines = index),
             Action::MajorGridlines(index) => self.settings.update(|s| s.major_gridlines = index),
             Action::ShowGridlines(show) => self.settings.update(|s| s.alt_gridlines = show),
+            Action::IconView(on) => self.settings.update(|s| s.icons_only_view = on),
             Action::AlignSelected => {
                 if let Some(document) = &mut self.document {
                     self.canvas.align_selected(document, self.settings.get());

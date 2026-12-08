@@ -5,7 +5,25 @@ use foreskin_graph::graph::Bounds;
 use foreskin_graph::links::LinkType;
 use foreskin_graph::nodes::{NodeDirection, NodeId, NodeState, Point};
 use foreskin_graph::quality::ItemQualityPair;
-use foreskin_graph::session::{NodeView, TabView};
+use foreskin_graph::session::{NodeView, NodeViewKind, Session, TabView};
+
+use super::style::Detail;
+
+/// Recipe nodes at low detail are as high as the others (`BaseSimpleHeight`).
+const LOW_DETAIL_HEIGHT: i32 = 96;
+
+/// The session's node views at the sizes the level of detail gives them.
+pub fn node_views(session: &Session, round_assemblers: bool, detail: Detail) -> Vec<NodeView> {
+    let mut views = session.node_views(round_assemblers);
+    if detail == Detail::Low {
+        for view in &mut views {
+            if matches!(view.kind, NodeViewKind::Recipe(_)) {
+                view.height = LOW_DETAIL_HEIGHT;
+            }
+        }
+    }
+    views
+}
 
 pub const TAB_WIDTH: i32 = 41;
 const TAB_PADDING: i32 = 7;

@@ -5,6 +5,7 @@ use foreskin_graph::session::NodeView;
 use super::Scene;
 use super::layout::{NodeLayout, rect};
 use super::paint::{VerticalAlign, points};
+use super::style::Detail;
 
 const FONT: f32 = points(10.0);
 const COUNTER_FONT: f32 = points(14.0);
@@ -15,7 +16,7 @@ pub fn counted(scene: &mut Scene, view: &NodeView, layout: &NodeLayout, picture:
     let overproducing = view.outputs.iter().any(|tab| tab.overproducing);
     let (top, margin) = if overproducing { (32, 64) } else { (27, 54) };
     let text = rect(area.x + 40, area.y + top, area.width - 50, area.height - margin);
-    let (label, size) = if scene.options.low_detail {
+    let (label, size) = if scene.options.detail == Detail::Low {
         (&view.low_detail_text, FONT)
     } else {
         (&view.text, COUNTER_FONT)

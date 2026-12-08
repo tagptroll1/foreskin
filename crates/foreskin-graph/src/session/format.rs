@@ -167,4 +167,30 @@ mod tests {
         assert_eq!(signed_percent(-0.2), " -20%");
         assert_eq!(signed_percent(0.0), " 0%");
     }
+
+    #[test]
+    fn building_count_and_percentage_edges() {
+        for (quantity, text) in [
+            (0.0, "0"),
+            (0.099_9, "<0.1"),
+            (0.1, "0.1"),
+            (36.6, "36.6"),
+            (2.04, "2"),
+            (9_999.0, "9999"),
+            (12_345.0, "1.23e4"),
+        ] {
+            assert_eq!(building_quantity_to_text(quantity, false), text, "{quantity}");
+        }
+        assert_eq!(building_quantity_to_text(0.01, true), "1");
+        assert_eq!(building_quantity_to_text(0.0, true), "0");
+        for (value, text) in [
+            (1.0, "+100%"),
+            (0.24, "+24%"),
+            (5.6, "+560%"),
+            (0.004, " 0%"),
+            (-0.004, " 0%"),
+        ] {
+            assert_eq!(signed_percent(value), text, "{value}");
+        }
+    }
 }

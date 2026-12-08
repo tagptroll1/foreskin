@@ -10,6 +10,7 @@ use super::layout::{NodeLayout, TAB_WIDTH, rect};
 use super::link;
 use super::node::selection_overlay;
 use super::paint::{VerticalAlign, points};
+use super::style::Style;
 
 const TITLE_FONT: f32 = points(9.2);
 const FONT: f32 = points(10.0);
@@ -48,6 +49,10 @@ pub fn draw_line(scene: &mut Scene, layout: &NodeLayout, item: ItemQualityPair, 
     let color = scene.item_color(item);
     let line = [(from.x as f32, from.y as f32), (to.x as f32, to.y as f32)];
     link::draw_line(&scene.brush, &line, width, color);
+    // The simple view has the line alone.
+    if scene.style != Style::Regular {
+        return;
+    }
     let top = from.y.min(to.y) + TAB_WIDTH / 2;
     let bottom = from.y.max(to.y) - TAB_WIDTH / 2;
     for y in [top, bottom] {

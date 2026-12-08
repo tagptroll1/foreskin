@@ -13,8 +13,10 @@ mod passthrough;
 mod plant;
 mod recipe;
 mod spoil;
+pub mod style;
 mod supplier;
 mod tab;
+mod tooltip;
 pub mod transform;
 
 use std::collections::HashMap;
@@ -27,12 +29,14 @@ use foreskin_data::icons::IconEntry;
 use foreskin_data::model::{DataCache, DataObject, Icon};
 use foreskin_graph::graph::Bounds;
 use foreskin_graph::links::LinkType;
+use foreskin_graph::nodes::Point;
 use foreskin_graph::quality::ItemQualityPair;
-use foreskin_graph::session::{Grid, Session};
+use foreskin_graph::session::{Grid, NodeViewKind, Session};
 
 use self::interaction::{Controller, Target};
-use self::layout::{NodeLayout, rect};
+use self::layout::{NodeLayout, node_at, rect};
 use self::paint::Brush;
+use self::style::{Detail, Style};
 use self::transform::Viewport;
 use crate::document::Document;
 use crate::icons::IconTextures;
@@ -52,7 +56,10 @@ struct Options {
     dynamic_link_width: bool,
     arrows_on_links: bool,
     flag_ou_supplied_nodes: bool,
-    low_detail: bool,
+    detail: Detail,
+    icons_only: bool,
+    icons_size: i32,
+    node_count_for_simple_view: i32,
     dark: bool,
 }
 
@@ -65,7 +72,10 @@ impl Options {
             dynamic_link_width: settings.dynamic_line_width,
             arrows_on_links: settings.arrows_on_links,
             flag_ou_supplied_nodes: settings.flag_ou_supplied_nodes,
-            low_detail: settings.level_of_detail == 0,
+            detail: Detail::from_setting(settings.level_of_detail),
+            icons_only: settings.icons_only_view,
+            icons_size: settings.icons_size,
+            node_count_for_simple_view: settings.node_count_for_simple_view,
             dark: settings.flag_dark_mode,
         }
     }
@@ -83,6 +93,7 @@ fn snapping(settings: &Settings) -> Grid {
 struct Scene<'a> {
     brush: Brush<'a>,
     options: Options,
+    style: Style,
     data: &'a DataCache,
     textures: &'a mut IconTextures,
 }
@@ -180,7 +191,11 @@ impl Canvas {
             document.refresh_dirty();
         }
 
-        self.draw(ui, document.session(), view, options);
+        let pointer = response
+            .hover_pos()
+            .filter(|_| enabled && !self.confirm_delete && !self.controller.busy())
+            .map(|pos| view.screen_to_graph(pos));
+        self.draw(ui, document.session(), view, options, pointer);
         self.delete_question(ui.ctx(), document);
     }
 
@@ -203,6 +218,7 @@ impl Canvas {
             grid: options.grid,
             major: options.major,
             round_assemblers: options.round_assemblers,
+            detail: options.detail,
         };
         let controller = &mut self.controller;
         controller.set_axis_lock(&mut target, modifiers.shift);
@@ -306,7 +322,7 @@ impl Canvas {
         }
     }
 
-    fn draw(&mut self, ui: &egui::Ui, session: &Session, view: Viewport, options: Options) {
+    fn draw(&mut self, ui: &egui::Ui, session: &Session, view: Viewport, options: Options, pointer: Option<Point>) {
         let painter = ui.painter_at(view.rect);
         let brush = Brush {
             painter: &painter,
@@ -321,19 +337,29 @@ impl Canvas {
             grid::draw_locked_axis(&brush, axis);
         }
 
+        let nodes = layout::node_views(session, options.round_assemblers, options.detail);
+        let layouts: Vec<NodeLayout> = nodes.iter().map(NodeLayout::new).collect();
+        let style = style::style(
+            &layouts,
+            view.visible_bounds(),
+            view.scale,
+            options.icons_only,
+            options.icons_size,
+            options.node_count_for_simple_view,
+        );
         let mut scene = Scene {
             brush,
             options,
+            style,
             data: session.data(),
             textures: &mut self.textures,
         };
-        let nodes = session.node_views(options.round_assemblers);
-        let layouts: Vec<NodeLayout> = nodes.iter().map(NodeLayout::new).collect();
         let by_id: HashMap<_, _> = layouts.iter().map(|node| (node.id, node)).collect();
         let links = session.link_views();
         let widths = link::link_widths(session, &links, options.dynamic_link_width);
 
-        let arrows = options.arrows_on_links && !options.dynamic_link_width;
+        let icons_only = matches!(style, Style::IconsOnly { .. });
+        let arrows = options.arrows_on_links && !options.dynamic_link_width && !icons_only;
         let mut widest: HashMap<_, f32> = HashMap::new();
         for (link, &width) in links.iter().zip(&widths) {
             for id in [link.supplier, link.consumer] {
@@ -348,12 +374,16 @@ impl Canvas {
             let (Some(from), Some(to)) = (from, to) else {
                 continue;
             };
-            let (_, segments) = link::curve(
-                from.connection_point(link.supplier_direction),
-                to.connection_point(link.consumer_direction),
-                link.supplier_direction,
-                link.consumer_direction,
-            );
+            // The icon view joins the icons.
+            let (start, end) = if icons_only {
+                (supplier.center, consumer.center)
+            } else {
+                (
+                    from.connection_point(link.supplier_direction),
+                    to.connection_point(link.consumer_direction),
+                )
+            };
+            let (_, segments) = link::curve(start, end, link.supplier_direction, link.consumer_direction);
             let color = scene.item_color(link.item);
             link::draw(&scene.brush, &segments, width, color, arrows);
         }
@@ -367,6 +397,17 @@ impl Canvas {
         if let Some(zone) = self.controller.selection_zone() {
             let stroke = Stroke::new(2.0, Color32::from_rgb(100, 100, 200));
             painter.rect_stroke(scene.brush.rect(zone), 0.0, stroke, StrokeKind::Middle);
+        }
+        let tip = pointer.and_then(|point| {
+            let id = node_at(&layouts, point)?.id;
+            let (node, layout) = nodes.iter().zip(&layouts).find(|(node, _)| node.id == id)?;
+            recipe::notice_tip(node, layout, point).or_else(|| match &node.kind {
+                NodeViewKind::Recipe(shown) => recipe::building_tip(&scene, node, shown, layout, point),
+                _ => None,
+            })
+        });
+        if let Some(tip) = tip {
+            tooltip::draw(&scene.brush, &tip);
         }
         if session.paused() {
             let stroke = Stroke::new(5.0, Color32::from_rgb(255, 80, 80));

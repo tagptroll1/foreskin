@@ -8,6 +8,7 @@ use foreskin_graph::session::TabView;
 use super::Scene;
 use super::layout::{TabBox, rect};
 use super::paint::{VerticalAlign, color, points};
+use super::style::Style;
 
 const ICON_SIZE: i32 = 32;
 const BORDER: i32 = 3;
@@ -35,6 +36,10 @@ pub fn draw(scene: &mut Scene, tab: &TabView, area: &TabBox, direction: NodeDire
         .brush
         .stroke_round(bounds, BORDER as f32, 3.0, color(tab.border.color()));
 
+    // The simple view has no rate texts or icons.
+    if scene.style != Style::Regular {
+        return;
+    }
     let offset = (TEXT_HEIGHT + BORDER - bounds.height - 10) / 2;
     let icon_x = x - half_width + BORDER * 3 / 2;
     let (text_y, align, icon_y) = match tab.side {

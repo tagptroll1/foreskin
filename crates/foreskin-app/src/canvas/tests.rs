@@ -1,8 +1,10 @@
 //! The whole canvas drawn without a window.
 
-use eframe::egui::{Pos2, Shape, vec2};
+use eframe::egui::{Pos2, Shape};
 use foreskin_data::load::{LoadOptions, Preset, load_preset};
-use foreskin_graph::nodes::Point;
+use foreskin_graph::nodes::{NodeState, Point, RateType};
+use foreskin_graph::quality::{BeaconQualityPair, ModuleQualityPair, RecipeQualityPair};
+use foreskin_graph::session::ModuleTarget;
 
 use super::*;
 
@@ -11,6 +13,7 @@ struct Drawn {
     texts: Vec<String>,
     fills: Vec<Color32>,
     strokes: Vec<Color32>,
+    rings: Vec<Color32>,
     lines: usize,
 }
 
@@ -23,6 +26,7 @@ impl Drawn {
                 self.strokes.push(rect.stroke.color);
             }
             Shape::Path(path) if path.stroke.width == link::MIN_LINK_WIDTH => self.lines += 1,
+            Shape::Circle(circle) => self.rings.push(circle.stroke.color),
             Shape::Vec(shapes) => shapes.iter().for_each(|s| self.add(s)),
             _ => {}
         }
@@ -37,6 +41,168 @@ fn space_age() -> DataCache {
     };
     let preset = Preset::new("Factorio 2.0 Space Age", dir);
     load_preset(&preset, options, |_, _| {}).unwrap()
+}
+
+const SCREEN: Rect = Rect {
+    min: Pos2::ZERO,
+    max: Pos2::new(1600.0, 1000.0),
+};
+
+/// What the canvas draws with the pointer, if any, over a graph point.
+fn draw(canvas: &mut Canvas, document: &mut Document, settings: &Settings, pointer: Option<Point>) -> Drawn {
+    let ctx = egui::Context::default();
+    let (offset, scale) = document.view();
+    let view = Viewport::new(offset, scale, SCREEN);
+    let events: Vec<Event> = pointer
+        .map(|p| Event::PointerMoved(view.graph_to_screen(p.x as f32, p.y as f32)))
+        .into_iter()
+        .collect();
+    let mut drawn = Drawn::default();
+    // Hovering is known from the second frame on.
+    for _ in 0..2 {
+        let input = egui::RawInput {
+            screen_rect: Some(SCREEN),
+            events: events.clone(),
+            ..Default::default()
+        };
+        let mut output = ctx.run_ui(input, |ui| canvas.show(ui, document, settings, true));
+        // There is no painter to hand the font textures to.
+        output.textures_delta.clear();
+        drawn = Drawn::default();
+        for clipped in &output.shapes {
+            drawn.add(&clipped.shape);
+        }
+    }
+    drawn
+}
+
+fn canvas() -> Canvas {
+    Canvas::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/graphics").into())
+}
+
+impl Drawn {
+    fn has(&self, text: &str) -> bool {
+        self.texts.iter().any(|t| t == text)
+    }
+}
+
+/// `BeaconElement_Draw_WithMoreThanSixBeaconModules_DoesNotThrow`, with the values and
+/// layout it leads to.
+#[test]
+fn recipe_nodes_with_more_than_six_modules_are_drawn() {
+    let mut data = space_age();
+    let beacon = data.beacons().get("beacon").copied().unwrap();
+    data[beacon].module_slots = 8;
+    let mut settings = Settings {
+        level_of_detail: 2,
+        ..Settings::default()
+    };
+    let mut document = Document::new(data, &settings, false);
+    let mut id = None;
+    document.edit(|session| {
+        let data = session.data();
+        let quality = data.default_quality();
+        let recipe = data.recipes().get("iron-gear-wheel").copied().unwrap();
+        let module = ModuleQualityPair::new(data.modules().get("speed-module").copied().unwrap(), quality);
+        let node = session
+            .create_recipe_node(RecipeQualityPair::new(recipe, quality), Point::new(0, 0))
+            .unwrap();
+        session
+            .edit_recipe(node, |_, node, _| {
+                node.set_beacon(Some(BeaconQualityPair::new(beacon, quality)));
+                node.set_beacon_count(1.0);
+            })
+            .unwrap();
+        for _ in 0..7 {
+            session.add_module(node, ModuleTarget::Beacon, module).unwrap();
+        }
+        session.set_rate_type(node, RateType::Manual);
+        session.set_desired_set_value(node, 0.01);
+        id = Some(node);
+    });
+    let id = id.unwrap();
+    let mut canvas = canvas();
+    let speed = Color32::from_rgb(0, 0, 139);
+
+    let drawn = draw(&mut canvas, &mut document, &settings, None);
+    // More than six modules are dots, not icons.
+    assert_eq!(drawn.rings.iter().filter(|&&c| c == speed).count(), 7);
+    for text in ["x<0.1", "x 1 Σ0", "Speed:\nProd:\nPower:"] {
+        assert!(drawn.has(text), "{text}: {:?}", drawn.texts);
+    }
+
+    // Medium detail drops the percentages and the total.
+    settings.level_of_detail = 1;
+    let drawn = draw(&mut canvas, &mut document, &settings, None);
+    assert!(drawn.has("x<0.1") && drawn.has("x 1"), "{:?}", drawn.texts);
+    assert!(!drawn.has("Speed:\nProd:\nPower:"));
+
+    // Low detail has the recipe's name alone.
+    settings.level_of_detail = 0;
+    let drawn = draw(&mut canvas, &mut document, &settings, None);
+    let name = document.session().node_view(id, false).unwrap().text;
+    assert!(drawn.has(&name), "{:?}", drawn.texts);
+    assert!(!drawn.has("x<0.1") && !drawn.has("x 1"));
+    assert!(!drawn.rings.contains(&speed));
+
+    // The simple view has no texts at all, not even the tab rates.
+    settings.level_of_detail = 2;
+    settings.node_count_for_simple_view = 0;
+    let drawn = draw(&mut canvas, &mut document, &settings, None);
+    assert!(drawn.texts.is_empty(), "{:?}", drawn.texts);
+
+    // Neither has the icon view.
+    settings.icons_only_view = true;
+    let drawn = draw(&mut canvas, &mut document, &settings, None);
+    assert!(drawn.texts.is_empty(), "{:?}", drawn.texts);
+}
+
+#[test]
+fn hovering_lists_modules_names_and_issues() {
+    let settings = Settings {
+        level_of_detail: 2,
+        ..Settings::default()
+    };
+    let mut document = Document::new(space_age(), &settings, false);
+    let mut ids = None;
+    document.edit(|session| {
+        let data = session.data();
+        let quality = data.default_quality();
+        let recipe = data.recipes().get("iron-gear-wheel").copied().unwrap();
+        let beacon = BeaconQualityPair::new(data.beacons().get("beacon").copied().unwrap(), quality);
+        let module = ModuleQualityPair::new(data.modules().get("speed-module").copied().unwrap(), quality);
+        let node = session
+            .create_recipe_node(RecipeQualityPair::new(recipe, quality), Point::new(0, 0))
+            .unwrap();
+        session
+            .edit_recipe(node, |_, node, _| node.set_beacon(Some(beacon)))
+            .unwrap();
+        // More than any assembler or beacon holds.
+        for _ in 0..9 {
+            session.add_module(node, ModuleTarget::Beacon, module).unwrap();
+        }
+        ids = Some((node, beacon, module));
+    });
+    let (id, beacon, module) = ids.unwrap();
+    let data = document.session().data();
+    let (beacon, module) = (beacon.friendly_name(data), module.friendly_name(data));
+    let view = document.session().node_view(id, false).unwrap();
+    let issues = match view.state {
+        NodeState::Error => view.errors,
+        NodeState::Warning => view.warnings,
+        state => panic!("no issue to list: {state:?}"),
+    };
+    let mut canvas = canvas();
+    let mut hover = |x, y| draw(&mut canvas, &mut document, &settings, Some(Point::new(x, y)));
+
+    // The beacon is 73x28 around (-30, 31); its modules are on the left.
+    let drawn = hover(-50, 30);
+    let list = format!("Beacon Modules:\n   9 :{module}");
+    assert!(drawn.has(&list), "{:?}", drawn.texts);
+    assert!(hover(-5, 30).has(&beacon));
+    // The notice is on the top left corner of the 144x144 node.
+    let drawn = hover(-72, -72);
+    assert!(drawn.has(&issues.join("\n")), "{:?}", drawn.texts);
 }
 
 #[test]
@@ -60,20 +226,7 @@ fn simple_nodes_tabs_and_links_are_drawn() {
         session.create_plant_node(process, quality, Point::new(450, 0)).unwrap();
     });
 
-    let ctx = egui::Context::default();
-    let graphics = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/graphics");
-    let mut canvas = Canvas::new(graphics.into());
-    let mut drawn = Drawn::default();
-    let input = egui::RawInput {
-        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1600.0, 1000.0))),
-        ..Default::default()
-    };
-    let mut output = ctx.run_ui(input, |ui| canvas.show(ui, &mut document, &settings, true));
-    // There is no painter to hand the font textures to.
-    output.textures_delta.clear();
-    for clipped in &output.shapes {
-        drawn.add(&clipped.shape);
-    }
+    let drawn = draw(&mut canvas(), &mut document, &settings, None);
 
     // The default level of detail is low: spoil and plant nodes show their names.
     for view in document.session().node_views(false) {
