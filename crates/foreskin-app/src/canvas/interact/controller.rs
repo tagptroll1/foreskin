@@ -6,11 +6,14 @@ use std::collections::BTreeSet;
 use eframe::egui::{Key, Modifiers, PointerButton, Pos2};
 use foreskin_graph::graph::Bounds;
 use foreskin_graph::nodes::{NodeId, Point};
-use foreskin_graph::session::{Grid, Session};
+use foreskin_graph::session::{Grid, PasteSelection, Session};
 
-use super::layout::{NodeLayout, node_at, node_views, rect};
-use super::style::Detail;
-use super::transform::Viewport;
+use super::ChooserRequest;
+use super::drag::{DragSettings, Dropped, LinkDrag};
+use super::menu::{self, Action, Effect, Menu, Place};
+use crate::canvas::layout::{NodeLayout, contains, node_at, node_views, rect};
+use crate::canvas::style::Detail;
+use crate::canvas::transform::Viewport;
 
 /// A press becomes a drag once the squared distance in pixels exceeds this.
 const MIN_DRAG_DIFF: f32 = 30.0;
@@ -24,6 +27,7 @@ pub struct Target<'a> {
     pub major: i32,
     pub round_assemblers: bool,
     pub detail: Detail,
+    pub links: DragSettings,
 }
 
 impl Target<'_> {
@@ -124,6 +128,28 @@ pub fn move_unit(minor: i32, major: i32, shift: bool) -> i32 {
     }
 }
 
+/// What was right clicked at `point`, if `node` is there.
+fn place(node: &NodeLayout, point: Point) -> Place {
+    let tab = node
+        .inputs
+        .iter()
+        .chain(&node.outputs)
+        .find(|tab| contains(tab.bounds(), point));
+    match tab {
+        Some(tab) => Place::Tab(node.id, tab.side, tab.item),
+        None if node.notice && contains(node.notice_bounds(), point) => Place::Notice(node.id),
+        None => Place::Node(node.id),
+    }
+}
+
+/// A right click waiting for its menu (which needs the clipboard text).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MenuRequest {
+    pub place: Place,
+    pub screen: Pos2,
+    pub point: Point,
+}
+
 #[derive(Debug, Default)]
 pub struct Controller {
     pub selected: BTreeSet<NodeId>,
@@ -140,6 +166,13 @@ pub struct Controller {
     selection_zone: Bounds,
     lock_axis: bool,
     drag_origin: Point,
+    link: Option<LinkDrag>,
+    /// Set by a right click; the canvas takes it.
+    pub menu_request: Option<MenuRequest>,
+    /// Set when a chooser is wanted; the canvas takes it.
+    pub chooser: Option<ChooserRequest>,
+    /// The check marks of the paste menu, kept between menus.
+    pub paste_options: PasteSelection,
 }
 
 impl Controller {
@@ -148,9 +181,19 @@ impl Controller {
         (self.drag == Drag::Selection).then_some(self.selection_zone)
     }
 
+    /// The nodes under the selection box.
+    pub fn boxed(&self) -> &BTreeSet<NodeId> {
+        &self.boxed
+    }
+
+    /// The link being dragged.
+    pub fn link(&self) -> Option<&LinkDrag> {
+        self.link.as_ref()
+    }
+
     /// Where the locked axes cross, while a node is dragged with Shift.
     pub fn locked_axis(&self, grid: Grid) -> Option<Point> {
-        (self.lock_axis && self.drag == Drag::Item).then(|| grid.align_point(self.drag_origin))
+        (self.lock_axis && self.drag == Drag::Item && self.link.is_none()).then(|| grid.align_point(self.drag_origin))
     }
 
     pub fn highlighted(&self, modifiers: Modifiers) -> BTreeSet<NodeId> {
@@ -163,7 +206,7 @@ impl Controller {
 
     /// Whether a drag is changing the graph or the view.
     pub fn busy(&self) -> bool {
-        self.drag != Drag::None || self.view_dragging
+        self.drag != Drag::None || self.view_dragging || self.link.is_some()
     }
 
     /// Forgets nodes that are gone.
@@ -174,6 +217,13 @@ impl Controller {
         if self.pressed.is_some_and(|p| !exists(&p.node)) {
             self.pressed = None;
         }
+        if self.link.as_ref().is_some_and(|link| !exists(&link.origin)) {
+            self.link = None;
+        }
+        if let Some(link) = &mut self.link {
+            link.bus.retain(exists);
+            link.target = link.target.filter(exists);
+        }
     }
 
     pub fn mouse_down(&mut self, target: &mut Target, screen: Pos2, button: PointerButton, modifiers: Modifiers) {
@@ -181,6 +231,14 @@ impl Controller {
         self.press_screen = screen;
         self.pointer = screen;
         let point = target.view.screen_to_graph(screen);
+        match button {
+            PointerButton::Primary if self.link.is_some() => {
+                self.drop_link(target, screen, modifiers);
+                return;
+            }
+            PointerButton::Secondary => self.link = None,
+            _ => {}
+        }
         let layouts = target.layouts();
         let clicked = node_at(&layouts, point);
         match button {
@@ -209,6 +267,11 @@ impl Controller {
     pub fn mouse_move(&mut self, target: &mut Target, screen: Pos2) {
         self.pointer = screen;
         let point = target.view.screen_to_graph(screen);
+        if self.drag != Drag::Selection
+            && let Some(link) = &mut self.link
+        {
+            link.hover(target.session, &target.layouts(), point);
+        }
         match self.drag {
             Drag::None => {
                 if (screen - self.press_screen).length_sq() > MIN_DRAG_DIFF {
@@ -217,7 +280,8 @@ impl Controller {
                     }
                     if self.pressed.is_some() {
                         self.drag = Drag::Item;
-                    } else if self.buttons.left {
+                        self.start_link(target, point);
+                    } else if self.buttons.left && self.link.is_none() {
                         self.drag = Drag::Selection;
                     }
                 }
@@ -243,9 +307,61 @@ impl Controller {
                 point.y.wrapping_sub(self.view_origin.y),
             );
             // The view is only held to the graph while no node is being dragged along.
-            if self.pressed.is_none() {
+            if self.pressed.is_none() && self.link.is_none() {
                 target.view.limit(target.session.graph().bounds());
             }
+        }
+    }
+
+    /// Starts a link if the press was on an item tab.
+    fn start_link(&mut self, target: &mut Target, point: Point) {
+        let Some(pressed) = self.pressed.filter(|p| p.on_tab) else {
+            return;
+        };
+        let layouts = target.layouts();
+        let tab = layouts.iter().find(|node| node.id == pressed.node).and_then(|node| {
+            node.inputs
+                .iter()
+                .chain(&node.outputs)
+                .rfind(|tab| contains(tab.bounds(), pressed.mouse))
+        });
+        if let Some(tab) = tab {
+            let end = target.grid.align_point(point);
+            let mut link = LinkDrag::new(pressed.node, tab.side, tab.item, end);
+            link.hover(target.session, &layouts, point);
+            self.link = Some(link);
+        }
+    }
+
+    /// Run every frame while a link is dragged: its loose end follows the pointer and Ctrl
+    /// makes or drops the passthrough bus.
+    pub fn update_link(&mut self, target: &mut Target, ctrl: bool) {
+        let end = target.grid.align_point(target.view.screen_to_graph(self.pointer));
+        if let Some(link) = &mut self.link {
+            link.update(target.session, ctrl, &self.selected, end);
+        }
+    }
+
+    fn drop_link(&mut self, target: &mut Target, screen: Pos2, modifiers: Modifiers) {
+        self.pointer = screen;
+        self.update_link(target, modifiers.command);
+        let Some(link) = self.link.take() else {
+            return;
+        };
+        let layouts = target.layouts();
+        let dropped = link.release(
+            target.session,
+            &layouts,
+            target.links,
+            target.grid,
+            modifiers.command,
+            &self.selected,
+            screen,
+        );
+        match dropped {
+            Dropped::Bus(added) => self.selected = added.into_iter().collect(),
+            Dropped::Choose(request) => self.chooser = Some(request),
+            Dropped::Linked | Dropped::Passthrough(_) | Dropped::Nothing => {}
         }
     }
 
@@ -290,28 +406,126 @@ impl Controller {
         }
     }
 
-    pub fn mouse_up(&mut self, button: PointerButton, modifiers: Modifiers) {
+    pub fn mouse_up(&mut self, target: &mut Target, screen: Pos2, button: PointerButton, modifiers: Modifiers) {
+        let was_down = match button {
+            PointerButton::Primary => self.buttons.left,
+            PointerButton::Secondary => self.buttons.right,
+            _ => true,
+        };
         self.buttons.set(button, false);
+        let point = target.view.screen_to_graph(screen);
         match button {
-            PointerButton::Secondary | PointerButton::Middle => self.view_dragging = false,
+            PointerButton::Secondary => {
+                if !std::mem::take(&mut self.view_dragging) && was_down {
+                    self.right_click(target, screen, point);
+                }
+            }
+            PointerButton::Middle => self.view_dragging = false,
             PointerButton::Primary => {
-                if self.drag == Drag::Selection {
+                if self.link.is_some() {
+                    if !self.view_dragging && was_down {
+                        self.drop_link(target, screen, modifiers);
+                    }
+                } else if self.drag == Drag::Selection {
                     box_commit(&mut self.selected, &self.boxed, modifiers);
                     self.boxed.clear();
                 } else if self.drag == Drag::None
                     && let Some(pressed) = self.pressed
                 {
-                    // A plain click opens the node's editor, which is not ported yet.
                     if modifiers.alt {
                         self.selected.remove(&pressed.node);
-                    } else if modifiers.command && !self.selected.remove(&pressed.node) {
-                        self.selected.insert(pressed.node);
+                    } else if modifiers.command {
+                        if !self.selected.remove(&pressed.node) {
+                            self.selected.insert(pressed.node);
+                        }
+                    } else if !self.view_dragging {
+                        self.left_click(target, pressed.node, point);
                     }
                 }
                 self.drag = Drag::None;
                 self.pressed = None;
             }
             _ => {}
+        }
+    }
+
+    /// A plain click: the warning sign resolves its issues. (Elsewhere it opens the node's
+    /// editor, which is not ported yet.)
+    fn left_click(&mut self, target: &mut Target, node: NodeId, point: Point) {
+        let layouts = target.layouts();
+        let clicked = layouts.iter().find(|layout| layout.id == node);
+        if clicked.is_some_and(|layout| place(layout, point) == Place::Notice(node)) {
+            menu::auto_resolve(target.session, node);
+        }
+    }
+
+    fn right_click(&mut self, target: &mut Target, screen: Pos2, point: Point) {
+        if self.drag == Drag::Selection {
+            return;
+        }
+        let layouts = target.layouts();
+        let clicked = match node_at(&layouts, point) {
+            Some(node) if self.drag != Drag::Item => place(node, point),
+            None if self.drag == Drag::None => Place::Empty,
+            _ => return,
+        };
+        self.menu_request = Some(MenuRequest {
+            place: clicked,
+            screen,
+            point,
+        });
+    }
+
+    /// The menu for a right click; `None` if it has no entries.
+    pub fn open_menu(&self, session: &Session, request: MenuRequest, clipboard: &str) -> Option<Menu> {
+        let entries = menu::entries(session, request.place, &self.selected, clipboard);
+        (!entries.is_empty()).then_some(Menu {
+            entries,
+            screen: request.screen,
+            point: request.point,
+        })
+    }
+
+    /// A menu entry was clicked.
+    pub fn choose(&mut self, session: &mut Session, menu: &Menu, action: Action) -> Effect {
+        let at = (menu.screen, menu.point);
+        let effect = menu::perform(session, &mut self.selected, self.paste_options, action, at);
+        if let Effect::Choose(request) = effect {
+            self.chooser = Some(request);
+        }
+        effect
+    }
+
+    /// Ctrl+C and Ctrl+X: the clipboard text of the selection. `None` during a drag.
+    pub fn copy(&mut self, session: &mut Session, cut: bool) -> Option<String> {
+        if self.busy() {
+            return None;
+        }
+        let selected: Vec<NodeId> = self.selected.iter().copied().collect();
+        if cut {
+            self.selected.clear();
+            Some(session.cut(&selected, &[]))
+        } else {
+            Some(session.copy(&selected, &[]))
+        }
+    }
+
+    /// Ctrl+V: pastes centred on the pointer and selects the new nodes. `false` if nothing was
+    /// pasted.
+    pub fn paste(&mut self, target: &mut Target, text: &str) -> bool {
+        if self.busy() {
+            return false;
+        }
+        let origin = target.view.screen_to_graph(self.pointer);
+        match target.session.paste(text, origin, target.grid) {
+            Ok(pasted) => {
+                self.selected = pasted.nodes.into_iter().collect();
+                true
+            }
+            Err(error) => {
+                log::warn!("Non-Foreman paste or invalid clipboard JSON: {error}");
+                false
+            }
         }
     }
 
@@ -343,7 +557,7 @@ impl Controller {
 
     /// Whether Delete acts now.
     pub fn can_delete(&self) -> bool {
-        self.drag == Drag::None && !self.selected.is_empty()
+        self.drag == Drag::None && self.link.is_none() && !self.selected.is_empty()
     }
 
     pub fn delete_selected(&mut self, session: &mut Session) {

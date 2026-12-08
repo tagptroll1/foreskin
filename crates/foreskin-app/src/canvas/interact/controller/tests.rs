@@ -6,6 +6,7 @@ use foreskin_graph::graph::Graph;
 use foreskin_graph::quality::ItemQualityPair;
 
 use super::*;
+use crate::canvas::interact::drag::DragSettings;
 
 const NONE: Modifiers = Modifiers::NONE;
 const CTRL: Modifiers = Modifiers::COMMAND;
@@ -61,6 +62,7 @@ struct Fixture {
     controller: Controller,
     first: NodeId,
     second: NodeId,
+    smart_direction: bool,
 }
 
 impl Fixture {
@@ -85,6 +87,7 @@ impl Fixture {
             controller: Controller::default(),
             first,
             second,
+            smart_direction: true,
         }
     }
 
@@ -96,8 +99,16 @@ impl Fixture {
             major: 0,
             round_assemblers: false,
             detail: Detail::Medium,
+            links: DragSettings {
+                smart_direction: self.smart_direction,
+                icons_only: false,
+            },
         };
         act(&mut self.controller, &mut target);
+    }
+
+    fn release(&mut self, at: Pos2, button: PointerButton, modifiers: Modifiers) {
+        self.act(|controller, target| controller.mouse_up(target, at, button, modifiers));
     }
 
     fn drag(&mut self, from: (f32, f32), to: (f32, f32), button: PointerButton, modifiers: Modifiers) {
@@ -108,19 +119,35 @@ impl Fixture {
             controller.mouse_move(target, from + vec2(10.0, 0.0));
             controller.mouse_move(target, to);
         });
-        self.controller.mouse_up(button, modifiers);
+        self.release(to, button, modifiers);
     }
 
     fn click(&mut self, at: (f32, f32), modifiers: Modifiers) {
-        self.act(|controller, target| {
-            controller.mouse_down(target, pos2(at.0, at.1), LEFT, modifiers);
-        });
-        self.controller.mouse_up(LEFT, modifiers);
+        let at = pos2(at.0, at.1);
+        self.act(|controller, target| controller.mouse_down(target, at, LEFT, modifiers));
+        self.release(at, LEFT, modifiers);
     }
 
     fn location(&self, id: NodeId) -> Point {
         self.session.graph().node(id).unwrap().location
     }
+}
+
+mod interactions;
+
+/// `MouseDown_OnAlreadySelectedNode_PreservesMultiSelection` and
+/// `MouseDown_OnUnselectedNode_ClearsExistingSelection`.
+#[test]
+fn pressing_a_node_keeps_or_clears_the_selection() {
+    let mut f = Fixture::new();
+    let both = BTreeSet::from([f.first, f.second]);
+    f.controller.selected = both.clone();
+    f.act(|c, t| c.mouse_down(t, pos2(400.0, 300.0), LEFT, NONE));
+    assert_eq!(f.controller.selected, both);
+
+    f.controller.selected = BTreeSet::from([f.second]);
+    f.act(|c, t| c.mouse_down(t, pos2(400.0, 300.0), LEFT, NONE));
+    assert!(f.controller.selected.is_empty());
 }
 
 #[test]

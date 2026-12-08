@@ -5,7 +5,7 @@ use foreskin_graph::session::NodeView;
 
 use crate::canvas::Scene;
 use crate::canvas::layout::{NodeLayout, contains};
-use crate::canvas::tooltip::Tip;
+use crate::canvas::tooltips::Tip;
 
 pub fn draw(scene: &mut Scene, layout: &NodeLayout) {
     if layout.notice {
@@ -27,9 +27,11 @@ pub fn tip(view: &NodeView, layout: &NodeLayout, point: Point) -> Option<Tip> {
     if issues.is_empty() {
         return None;
     }
-    // C# also appends a click-to-autoresolve hint when an issue starts with '>'; it is left
-    // out until clicking the notice is ported (see docs/porting.md).
-    let text: String = issues.iter().map(|issue| format!("{issue}\n")).collect();
+    let mut text: String = issues.iter().map(|issue| format!("{issue}\n")).collect();
+    // '>' starts an issue that can be solved.
+    if issues.iter().any(|issue| issue.starts_with('>')) {
+        text.push_str("\nLeft click to autoresolve.\nRight click for options.");
+    }
     let anchor = Point::new(area.x + area.width / 2, area.y + area.height);
     Some(Tip::below(anchor, text.trim_end().to_string()))
 }

@@ -40,6 +40,7 @@ pub enum Action {
     ShowGridlines(bool),
     IconView(bool),
     AlignSelected,
+    Autoconnect,
 }
 
 impl Action {
@@ -154,6 +155,11 @@ impl MainWindow {
             Action::MajorGridlines(index) => self.settings.update(|s| s.major_gridlines = index),
             Action::ShowGridlines(show) => self.settings.update(|s| s.alt_gridlines = show),
             Action::IconView(on) => self.settings.update(|s| s.icons_only_view = on),
+            Action::Autoconnect => {
+                if let Some(document) = &mut self.document {
+                    self.canvas.autoconnect(document);
+                }
+            }
             Action::AlignSelected => {
                 if let Some(document) = &mut self.document {
                     self.canvas.align_selected(document, self.settings.get());

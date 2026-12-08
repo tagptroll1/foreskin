@@ -12,7 +12,7 @@ use crate::canvas::Scene;
 use crate::canvas::layout::rect;
 use crate::canvas::paint::points;
 use crate::canvas::style::Detail;
-use crate::canvas::tooltip::Tip;
+use crate::canvas::tooltips::Tip;
 
 const ICON_SIZE: i32 = 54;
 const MODULE_SIZE: i32 = 13;

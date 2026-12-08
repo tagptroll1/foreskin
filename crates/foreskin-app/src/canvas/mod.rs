@@ -1,10 +1,11 @@
 //! The graph view (`ProductionGraphViewer` and its `Elements`): drawn from the session's view
 //! models each frame. Geometry and input handling are plain code in `transform`, `layout`,
-//! `link` and `interaction`; one file draws each sort of element.
+//! `link` and `interact`; one file draws each sort of element.
 
 mod consumer;
 mod grid;
-pub mod interaction;
+pub mod guide_arrows;
+pub mod interact;
 pub mod layout;
 pub mod link;
 mod node;
@@ -16,7 +17,7 @@ mod spoil;
 pub mod style;
 mod supplier;
 mod tab;
-mod tooltip;
+mod tooltips;
 pub mod transform;
 
 use std::collections::HashMap;
@@ -33,7 +34,12 @@ use foreskin_graph::nodes::Point;
 use foreskin_graph::quality::ItemQualityPair;
 use foreskin_graph::session::{Grid, NodeViewKind, Session};
 
-use self::interaction::{Controller, Target};
+use self::guide_arrows::ArrowSettings;
+use self::interact::controller::{Controller, MenuRequest, Target};
+use self::interact::drag::DragSettings;
+use self::interact::menu::{Effect, Menu};
+use self::interact::menu_view;
+use self::interact::{ChooserRequest, PasteRequest};
 use self::layout::{NodeLayout, node_at, rect};
 use self::paint::Brush;
 use self::style::{Detail, Style};
@@ -61,6 +67,10 @@ struct Options {
     icons_size: i32,
     node_count_for_simple_view: i32,
     dark: bool,
+    smart_direction: bool,
+    recipe_tooltip: bool,
+    abbreviate_sci_packs: bool,
+    arrows: ArrowSettings,
 }
 
 impl Options {
@@ -77,6 +87,17 @@ impl Options {
             icons_size: settings.icons_size,
             node_count_for_simple_view: settings.node_count_for_simple_view,
             dark: settings.flag_dark_mode,
+            smart_direction: settings.smart_node_direction,
+            recipe_tooltip: settings.show_recipe_tool_tip,
+            abbreviate_sci_packs: settings.abbreviate_sci_packs,
+            arrows: ArrowSettings::new(settings),
+        }
+    }
+
+    fn links(&self) -> DragSettings {
+        DragSettings {
+            smart_direction: self.smart_direction,
+            icons_only: self.icons_only,
         }
     }
 }
@@ -140,6 +161,10 @@ pub struct Canvas {
     epoch: u32,
     /// Waiting for the answer to the delete question.
     confirm_delete: bool,
+    /// A right click waiting a frame for the clipboard text.
+    menu_request: Option<MenuRequest>,
+    paste_request: PasteRequest,
+    menu: Option<Menu>,
 }
 
 impl Canvas {
@@ -151,7 +176,20 @@ impl Canvas {
             size: None,
             epoch: 0,
             confirm_delete: false,
+            menu_request: None,
+            paste_request: PasteRequest::default(),
+            menu: None,
         }
+    }
+
+    /// What the choosers are to be opened for, if anything was asked since the last call.
+    pub fn take_chooser_request(&mut self) -> Option<ChooserRequest> {
+        self.controller.chooser.take()
+    }
+
+    /// The "Autoconnect" button.
+    pub fn autoconnect(&mut self, document: &mut Document) {
+        document.edit(|session| session.autoconnect());
     }
 
     /// "Align Selected".
@@ -168,6 +206,8 @@ impl Canvas {
         if self.epoch != document.session().epoch() {
             self.epoch = document.session().epoch();
             self.controller = Controller::default();
+            self.menu_request = None;
+            self.menu = None;
         }
         self.controller.prune(document.session());
 
@@ -193,10 +233,41 @@ impl Canvas {
 
         let pointer = response
             .hover_pos()
-            .filter(|_| enabled && !self.confirm_delete && !self.controller.busy())
+            .filter(|_| enabled && !self.confirm_delete && !self.controller.busy() && self.menu.is_none())
             .map(|pos| view.screen_to_graph(pos));
         self.draw(ui, document.session(), view, options, pointer);
+        self.show_menu(ui.ctx(), document);
         self.delete_question(ui.ctx(), document);
+    }
+
+    fn show_menu(&mut self, ctx: &egui::Context, document: &mut Document) {
+        let Some(menu) = &self.menu else {
+            return;
+        };
+        match menu_view::show(ctx, menu, &mut self.controller.paste_options) {
+            menu_view::Response::Open => {}
+            menu_view::Response::Closed => self.menu = None,
+            menu_view::Response::Chosen(action) => {
+                let effect = self.controller.choose(document.session_mut(), menu, action);
+                self.menu = None;
+                match effect {
+                    Effect::Copy(text) => ctx.copy_text(text),
+                    Effect::DeleteSelected => self.delete_selected(document.session_mut()),
+                    Effect::None | Effect::Choose(_) => {}
+                }
+                document.refresh_dirty();
+                ctx.request_repaint();
+            }
+        }
+    }
+
+    /// Deletes the selection, asking first if it is large.
+    fn delete_selected(&mut self, session: &mut Session) {
+        if self.controller.selected.len() > DELETE_WITHOUT_ASKING {
+            self.confirm_delete = true;
+        } else {
+            self.controller.delete_selected(session);
+        }
     }
 
     /// Whether anything that is saved may have changed.
@@ -208,7 +279,7 @@ impl Canvas {
         options: Options,
         hovered: bool,
     ) -> bool {
-        let (events, modifiers) = ctx.input(|i| (i.events.clone(), i.modifiers));
+        let (events, modifiers, now) = ctx.input(|i| (i.events.clone(), i.modifiers, i.time));
         let typing = ctx.memory(|m| m.focused().is_some());
         let mut changed = false;
         let mut delete = false;
@@ -219,11 +290,25 @@ impl Canvas {
             major: options.major,
             round_assemblers: options.round_assemblers,
             detail: options.detail,
+            links: options.links(),
         };
         let controller = &mut self.controller;
         controller.set_axis_lock(&mut target, modifiers.shift);
+        // The clipboard text asked for by a right click in the last frame.
+        let waiting = self.menu_request.take();
+        let mut clipboard = String::new();
         for event in events {
             match event {
+                // Too late for its menu, it is dropped.
+                Event::Paste(text) if self.paste_request.claim(now) => clipboard = text,
+                Event::Paste(text) if !typing => changed |= controller.paste(&mut target, &text),
+                Event::Copy | Event::Cut if !typing => {
+                    let cut = event == Event::Cut;
+                    if let Some(text) = controller.copy(target.session, cut) {
+                        ctx.copy_text(text);
+                        changed |= cut;
+                    }
+                }
                 Event::PointerButton {
                     pos,
                     button,
@@ -239,12 +324,12 @@ impl Canvas {
                     controller.mouse_down(&mut target, pos, button, modifiers);
                 }
                 Event::PointerButton {
+                    pos,
                     button,
                     pressed: false,
                     modifiers,
-                    ..
                 } => {
-                    controller.mouse_up(button, modifiers);
+                    controller.mouse_up(&mut target, pos, button, modifiers);
                     changed |= matches!(
                         button,
                         PointerButton::Primary | PointerButton::Middle | PointerButton::Secondary
@@ -286,13 +371,20 @@ impl Canvas {
                 _ => {}
             }
         }
+        controller.update_link(&mut target, modifiers.command);
+        if let Some(request) = waiting {
+            self.menu = controller.open_menu(target.session, request, &clipboard);
+        }
+        if let Some(request) = controller.menu_request.take() {
+            self.menu = None;
+            self.menu_request = Some(request);
+            self.paste_request.ask(now);
+            ctx.send_viewport_cmd(egui::ViewportCommand::RequestPaste);
+            ctx.request_repaint();
+        }
         if delete && controller.can_delete() {
-            if controller.selected.len() > DELETE_WITHOUT_ASKING {
-                self.confirm_delete = true;
-            } else {
-                controller.delete_selected(target.session);
-                changed = true;
-            }
+            self.delete_selected(document.session_mut());
+            changed = true;
         }
         changed
     }
@@ -394,20 +486,51 @@ impl Canvas {
             node::draw(&mut scene, node_view, layout, highlighted.contains(&layout.id), width);
         }
 
-        if let Some(zone) = self.controller.selection_zone() {
+        if let Some(link) = self.controller.link() {
+            for line in link.lines(session, &layouts, options.links()) {
+                let (_, segments) = link::curve(
+                    line.supplier,
+                    line.consumer,
+                    line.supplier_direction,
+                    line.consumer_direction,
+                );
+                let color = scene.item_color(line.item);
+                link::draw(&scene.brush, &segments, link::MIN_LINK_WIDTH, color, arrows);
+            }
+        }
+
+        let zone = self.controller.selection_zone();
+        if let Some(zone) = zone {
             let stroke = Stroke::new(2.0, Color32::from_rgb(100, 100, 200));
             painter.rect_stroke(scene.brush.rect(zone), 0.0, stroke, StrokeKind::Middle);
         }
-        let tip = pointer.and_then(|point| {
+        guide_arrows::draw(&painter, view, session, options.arrows);
+
+        if zone.is_some() {
+            let summary = tooltips::selection_summary(&nodes, self.controller.boxed());
+            tooltips::draw_hint(&scene.brush, &summary);
+        }
+        let hovered = pointer.and_then(|point| {
             let id = node_at(&layouts, point)?.id;
             let (node, layout) = nodes.iter().zip(&layouts).find(|(node, _)| node.id == id)?;
-            recipe::notice_tip(node, layout, point).or_else(|| match &node.kind {
+            Some((node, layout, point))
+        });
+        if let Some((node, layout, point)) = hovered {
+            if options.recipe_tooltip {
+                let right = Point::new(layout.center.x + layout.width / 2, layout.center.y);
+                let anchor = view.graph_to_screen(right.x as f32, right.y as f32);
+                tooltips::draw_recipe(&mut scene, node, anchor, options.abbreviate_sci_packs);
+            }
+            let hover = tooltips::hover(session, node, layout, point, || match &node.kind {
                 NodeViewKind::Recipe(shown) => recipe::building_tip(&scene, node, shown, layout, point),
                 _ => None,
-            })
-        });
-        if let Some(tip) = tip {
-            tooltip::draw(&scene.brush, &tip);
+            });
+            if let Some(tip) = hover.tip {
+                tooltips::draw(&scene.brush, &tip);
+            }
+            if let Some(hint) = hover.hint {
+                tooltips::draw_hint(&scene.brush, &hint);
+            }
         }
         if session.paused() {
             let stroke = Stroke::new(5.0, Color32::from_rgb(255, 80, 80));

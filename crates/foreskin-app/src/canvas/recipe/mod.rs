@@ -14,7 +14,7 @@ use foreskin_graph::session::{NodeView, RecipeView};
 use super::Scene;
 use super::layout::{NodeLayout, contains, rect};
 use super::style::Detail;
-use super::tooltip::Tip;
+use super::tooltips::Tip;
 
 pub use body::draw as draw_body;
 pub use error_notice::{draw as draw_notice, tip as notice_tip};

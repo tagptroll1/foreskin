@@ -45,7 +45,7 @@ const BUTTONS: [&[ButtonSpec]; 4] = [
         unported("Add Recipe"),
         wired("Help / Git repo", Action::Help),
     ],
-    &[wired("Load", Action::Load), unported("Autoconnect")],
+    &[wired("Load", Action::Load), wired("Autoconnect", Action::Autoconnect)],
 ];
 
 /// The entries of a gridline dropdown; "none" is spelled differently in the two.
@@ -200,10 +200,7 @@ mod tests {
             .filter(|b| b.action.is_none())
             .map(|b| b.label)
             .collect();
-        assert_eq!(
-            unported,
-            ["Settings", "Add Item", "Export Image", "Add Recipe", "Autoconnect"]
-        );
+        assert_eq!(unported, ["Settings", "Add Item", "Export Image", "Add Recipe"]);
     }
 
     #[test]

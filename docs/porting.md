@@ -15,8 +15,8 @@ C# (`reference/foreman2/Foreman/...`) -> Rust. Status: todo / wip / done.
 | `Models/Solver/*` (OR-Tools GLOP), `ProductionGraph.UpdateNodeValues` | `foreskin-graph::solver` (good_lp + HiGHS): `ProductionSolver` + `LpModel` (`GoogleSolver`, with the `Display` dump), `Graph::{optimize, update_node_values}` (pause flag respected there) | done (a component without optimal solution gets all zeros, is logged and comes back as a `SolveError`; the graph's power settings are base 10 exponents, see "Deviations from C#" for their defaults) |
 | `Serialization/*` (`.fjson` v7/v8), `ProductionGraphViewer.{ApplySaveUi,ImportNodesFromDocument}`, `ProductionGraphView/NodeCopyOptions.cs` | `foreskin-graph::save` | done (annotations are data only; grid alignment of imported nodes and the preset choice on load are left to the app) |
 | `Graph/*` (session, editor, autoconnect, view models), clipboard / align / add-node / selection logic of `ProductionGraphViewer` and `Elements/*`, `GridManager.AlignToGrid`, recipe module commands and fixes | `foreskin-graph::session` | done (view models are on-demand snapshots, events come from `Session::take_events`, node ids carry no epoch: `Session::epoch` changes on clear, no attach/detach) |
-| `ProductionGraphView/*` (canvas, elements, links, grid, annotations), `Controls/GraphicsStuff.cs` | `foreskin-app::canvas` | wip (done: view, grid, selection, moving, delete, node frame, tabs, links, supplier/consumer/passthrough/spoil/plant nodes, recipe nodes (`canvas/recipe`) with level of detail, simple and icon views, assembler/beacon/module/error-notice tooltips; todo: link dragging, node editing, menus (incl. the error notice's click-to-autoresolve and its hint text), clipboard, the other tooltips (node help, recipe, tabs), warning arrows, selection power summary, annotations) |
-| `Forms/MainForm*` (top bar, file flows), `UserMessages.cs`, `DataReloadForm*`, `DataCaching/ErrorLogging.cs`, `AppVersion.cs`, `Program.cs` | `foreskin-app::{main_window,document,loading,messages,logging,paths,icons}` | wip (Settings, Add Item, Add Recipe, Export Image, Show Graph Summary and Autoconnect are disabled) |
+| `ProductionGraphView/*` (canvas, elements, links, grid, annotations), `Controls/GraphicsStuff.cs` | `foreskin-app::canvas` | wip (done: view, grid, selection, moving, delete, node frame, tabs, links, supplier/consumer/passthrough/spoil/plant nodes, recipe nodes (`canvas/recipe`) with level of detail, simple and icon views, link dragging and context menus (`canvas/interact`), clipboard, autoconnect, tooltips and the selection summary (`canvas/tooltips`), `PointingArrowRenderer` (`canvas/guide_arrows`); todo: node editing, the choosers behind `ChooserRequest`, annotations) |
+| `Forms/MainForm*` (top bar, file flows), `UserMessages.cs`, `DataReloadForm*`, `DataCaching/ErrorLogging.cs`, `AppVersion.cs`, `Program.cs` | `foreskin-app::{main_window,document,loading,messages,logging,paths,icons}` | wip (Settings, Add Item, Add Recipe, Export Image and Show Graph Summary are disabled) |
 | `Controls/IRChooserPanel*`, `ChooserIconGrid`, `ChooserLayout` | `foreskin-app::chooser` | todo |
 | `Controls/EditRecipePanel*`, `EditFlowPanel*` | `foreskin-app::editors` | todo |
 | `Forms/SettingsForm*`, `SciencePacksLoadForm`, `SavefileLoadForm` | `foreskin-app::settings` | todo |
@@ -170,3 +170,8 @@ without GDI+.
 - The grid settings stay in the app settings, as in C#: a graph file only holds the view offset
   and scale.
 - Smooth (touchpad) scrolling zooms one step per 50 pixels.
+- A context menu opens a frame after the right click: the clipboard text is asked for first.
+- Ctrl+C and Ctrl+X follow the toolkit's copy and cut events.
+- Until the choosers are ported, "Add Item", "Add Recipe" and letting a link go over empty space
+  without Ctrl do nothing.
+- The recipe tooltip's title and item names are one line each, shrunk to fit (C# wraps them).

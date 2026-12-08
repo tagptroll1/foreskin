@@ -202,7 +202,45 @@ fn hovering_lists_modules_names_and_issues() {
     assert!(hover(-5, 30).has(&beacon));
     // The notice is on the top left corner of the 144x144 node.
     let drawn = hover(-72, -72);
-    assert!(drawn.has(&issues.join("\n")), "{:?}", drawn.texts);
+    // A solvable issue ('>') is followed by the click hint.
+    let issues_text = issues.join("\n");
+    assert!(
+        drawn.texts.iter().any(|t| t.starts_with(&issues_text)),
+        "{:?}",
+        drawn.texts
+    );
+}
+
+#[test]
+fn hovering_shows_the_hints_and_the_recipe_card() {
+    let settings = Settings::default();
+    let mut document = Document::new(space_age(), &settings, false);
+    document.edit(|session| {
+        let data = session.data();
+        let quality = data.default_quality();
+        let recipe = data.recipes().get("iron-gear-wheel").copied().unwrap();
+        session
+            .create_recipe_node(RecipeQualityPair::new(recipe, quality), Point::new(0, 0))
+            .unwrap();
+    });
+    let mut canvas = canvas();
+    // To the right of the assembler.
+    let drawn = draw(&mut canvas, &mut document, &settings, Some(Point::new(60, 0)));
+    assert!(drawn.has("Ingredients:") && drawn.has("Products:"), "{:?}", drawn.texts);
+    let hint = "Left click on this node to edit its assembler, modules, beacon, etc.\nRight click for options.";
+    assert!(drawn.has(hint), "{:?}", drawn.texts);
+
+    // Where the tabs are depends on the level of detail.
+    let detail = Options::new(&settings).detail;
+    let view = layout::node_views(document.session(), false, detail).remove(0);
+    let tab = NodeLayout::new(&view).inputs[0].center;
+    let drawn = draw(&mut canvas, &mut document, &settings, Some(tab));
+    assert!(
+        drawn.has("Drag to create a new connection.\nRight click for options."),
+        "{:?}",
+        drawn.texts
+    );
+    assert!(!drawn.has(hint));
 }
 
 #[test]

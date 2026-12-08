@@ -118,7 +118,7 @@ impl NodeLayout {
             direction: view.direction,
             inputs: row(&view.inputs, view.location, input_y),
             outputs: row(&view.outputs, view.location, output_y),
-            notice: view.state != NodeState::Clean,
+            notice: matches!(view.state, NodeState::Error | NodeState::Warning),
         }
     }
 
