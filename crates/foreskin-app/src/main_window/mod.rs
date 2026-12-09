@@ -27,6 +27,7 @@ use crate::presets::PresetEnv;
 use crate::presets::select::{Comparison, SelectWindow};
 use crate::settings::store::{SettingsStore, grid_unit};
 use crate::settings::{Outcome, SettingsOptions, SettingsWindow};
+use crate::summary::SummaryWindow;
 
 const REPOSITORY: &str = "https://github.com/tagptroll1/foreskin";
 
@@ -51,6 +52,7 @@ pub enum Action {
     AddItem,
     AddRecipe,
     Settings,
+    Summary,
 }
 
 impl Action {
@@ -79,6 +81,7 @@ pub struct MainWindow {
     choosers: Choosers,
     editors: Editors,
     settings_window: Option<SettingsWindow>,
+    summary: Option<SummaryWindow>,
     load: Option<(PresetLoad, Pending)>,
     /// A graph file being compared with the presets.
     comparison: Option<(Comparison, Pending)>,
@@ -103,6 +106,7 @@ impl MainWindow {
             choosers: Choosers::default(),
             editors: Editors::default(),
             settings_window: None,
+            summary: None,
             paths,
             settings,
             document: None,
@@ -126,6 +130,7 @@ impl MainWindow {
             || self.confirm.is_some()
             || !self.messages.is_empty()
             || self.settings_window.is_some()
+            || self.summary.is_some()
     }
 
     fn request(&mut self, ctx: &egui::Context, action: Action) {
@@ -197,6 +202,26 @@ impl MainWindow {
             Action::AddItem => self.add_node(ctx, true),
             Action::AddRecipe => self.add_node(ctx, false),
             Action::Settings => self.open_settings(),
+            Action::Summary => self.open_summary(),
+        }
+    }
+
+    /// `GraphSummaryButton_Click`.
+    fn open_summary(&mut self) {
+        if let Some(document) = &self.document {
+            let session = document.session();
+            self.summary = Some(SummaryWindow::open(session.graph(), session.data()));
+        }
+    }
+
+    /// Draws the open summary window.
+    fn show_summary(&mut self, ctx: &egui::Context) {
+        let (Some(window), Some(document)) = (&mut self.summary, &self.document) else {
+            return;
+        };
+        let textures = self.canvas.textures_mut();
+        if window.show(ctx, document.session().data(), textures) {
+            self.summary = None;
         }
     }
 
@@ -563,6 +588,7 @@ impl eframe::App for MainWindow {
         self.show_choosers(&ctx);
         self.show_editors(&ctx);
         self.show_settings(&ctx);
+        self.show_summary(&ctx);
         self.show_preset_choice(&ctx);
         self.show_modals(&ctx);
         self.update_title(&ctx);

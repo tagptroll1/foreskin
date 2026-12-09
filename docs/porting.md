@@ -16,7 +16,7 @@ C# (`reference/foreman2/Foreman/...`) -> Rust. Status: todo / wip / done.
 | `Serialization/*` (`.fjson` v7/v8), `ProductionGraphViewer.{ApplySaveUi,ImportNodesFromDocument}`, `ProductionGraphView/NodeCopyOptions.cs` | `foreskin-graph::save` | done (annotations are data only; grid alignment of imported nodes and the preset choice on load are left to the app) |
 | `Graph/*` (session, editor, autoconnect, view models), clipboard / align / add-node / selection logic of `ProductionGraphViewer` and `Elements/*`, `GridManager.AlignToGrid`, recipe module commands and fixes | `foreskin-graph::session` | done (view models are on-demand snapshots, events come from `Session::take_events`, node ids carry no epoch: `Session::epoch` changes on clear, no attach/detach) |
 | `ProductionGraphView/*` (canvas, elements, links, grid, annotations), `Controls/GraphicsStuff.cs` | `foreskin-app::canvas` | wip (done: view, grid, selection, moving, delete, node frame, tabs, links, supplier/consumer/passthrough/spoil/plant nodes, recipe nodes (`canvas/recipe`) with level of detail, simple and icon views, link dragging and context menus (`canvas/interact`), clipboard, autoconnect, tooltips and the selection summary (`canvas/tooltips`), `PointingArrowRenderer` (`canvas/guide_arrows`); todo: annotations) |
-| `Forms/MainForm*` (top bar, file flows), `UserMessages.cs`, `DataReloadForm*`, `DataCaching/ErrorLogging.cs`, `AppVersion.cs`, `Program.cs` | `foreskin-app::{main_window,document,loading,messages,logging,paths,icons}` | wip (Export Image and Show Graph Summary are disabled; Settings opens `settings::SettingsWindow`, a preset change goes through `Pending::Reload`) |
+| `Forms/MainForm*` (top bar, file flows), `UserMessages.cs`, `DataReloadForm*`, `DataCaching/ErrorLogging.cs`, `AppVersion.cs`, `Program.cs` | `foreskin-app::{main_window,document,loading,messages,logging,paths,icons}` | wip (Export Image is disabled; Show Graph Summary opens `summary::SummaryWindow`; Settings opens `settings::SettingsWindow`, a preset change goes through `Pending::Reload`) |
 | `Controls/IRChooserPanel*`, `ChooserIconGrid`, `ChooserLayout`, `RecipeToolTip`, `ProductionGraphViewer.{AddItem,AddNewNode}`, `EditPanelScreenLayout.GetChooserTopLeft` | `foreskin-app::chooser` | done (`RecipePanel` is not part of the chooser; the card is `canvas::tooltips::recipe_card`) |
 | `Controls/EditRecipePanel*`, `EditFlowPanel*`, `ProductionGraphViewer.{EditNode,EditRecipeNode}`, `EditPanelScreenLayout`, `EditPanelViewportLayout` | `foreskin-app::editors` | done |
 | `Forms/SettingsForm*`, `SciencePacksLoadForm`, `SavefileLoadForm` | `foreskin-app::settings::{options,window,presets_tab,enabled_tab,graph_tab,science}` | wip (presets, enabled objects with science pack selection and graph options are done. Import new preset and load enabled objects from a save file open `presets::{import,savefile}`; compare presets opens `presets::compare`. Not ported: deleting presets, multi-select check toggling in the object lists, the recipe tooltip on hover in the recipe list, "Enable Dark Mode" only switches the graph canvas) |
@@ -24,7 +24,7 @@ C# (`reference/foreman2/Foreman/...`) -> Rust. Status: todo / wip / done.
 | `Forms/PresetImportForm*` (dialog), `SavefileLoadForm*` (dialog), `DataReloadForm` (import progress) | `foreskin-app::presets::{import,savefile}` | done (name rules and checks, progress and cancel, overwrite and missing-icons questions) |
 | `PresetSelectionForm*`, `ProductionGraphViewer.ResolveChosenPresetAsync` | `foreskin-app::presets::select`, `main_window::preset_choice` | done (opening a graph compares the presets on a thread: the graph's own preset if it matches, else the selection window; `Reload` and `New` skip it) |
 | `Forms/PresetComparatorForm*` | `foreskin-data::compare` (diff, row colors, filters), `foreskin-app::presets::compare` (window) | done (new Qualities tab; the window is opened from the Presets tab of Settings with 2+ presets. Not ported: icons in the lists, the recipe tooltip drawing (a plain text hover shows both sides), the preset lists are the valid presets rather than `.pjson` + `.dat` files) |
-| `Forms/GraphSummaryForm*` | `foreskin-app::summary` | todo |
+| `Forms/GraphSummaryForm*` | `foreskin-graph::summary` (tables, rows, sorting, filters, CSV text; `summarize`), `foreskin-app::summary` (window) | done (buildings, items/fluids and key nodes tabs with the C# columns, texts, sorting and filters; "Export CSV" is "Copy as text" and copies the same CSV to the clipboard; the lists are `egui::Grid`s since `egui_extras` is not a dependency) |
 | `Forms/ImageExportForm*` | `foreskin-app::export` | todo |
 | `Properties/Settings*`, `Settings.cs` | `foreskin-app::settings::store` | done |
 
@@ -98,6 +98,10 @@ Ported as-is.
   beacon picked takes them; opening it caps a node's beacon values at 1000.
 - A chooser whose selected group is empty moves to the leftmost non-empty group before it, not
   the nearest, else to the rightmost one after it.
+
+- The summary's Key Nodes filter has no check box for spoil and plant nodes, so those key nodes
+  are never listed. Its beacon power is the quality-scaled consumption plus drain, not the
+  recipe node's energy production.
 
 ## Deviations from C#
 
@@ -198,5 +202,7 @@ without GDI+.
   required mods, so it goes negative when the preset has more mods than the graph (vanilla
   graph vs Space Age shows "-%200").
 - The preset selection list shows "NaN" for a share with nothing required (C# divides by zero).
+- The summary window lists numbers with a comma as thousands separator and a dot as decimal
+  point (C# follows the current culture) and orders names by code points.
 - With no preset loaded or no valid preset at all, opening a graph goes straight to the load,
   which reports the missing default preset.

@@ -13,6 +13,7 @@ pub mod save;
 pub mod selectors;
 pub mod session;
 pub mod solver;
+pub mod summary;
 
 #[cfg(test)]
 mod test_util;

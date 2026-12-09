@@ -118,6 +118,43 @@ pub fn double_to_string(value: f64) -> String {
     }
 }
 
+/// `GraphicsStuff.DoubleToEnergy`: `1.5 KW`, `20 W`.
+pub fn double_to_energy(value: f64, unit: &str) -> String {
+    let size = value.abs();
+    let (scaled, prefix) = if size >= 1e12 {
+        (value / 1e12, "P")
+    } else if size >= 1e9 {
+        (value / 1e9, "G")
+    } else if size >= 1e6 {
+        (value / 1e6, "M")
+    } else if size >= 1e3 {
+        (value / 1e3, "K")
+    } else {
+        (value, "")
+    };
+    format!("{} {prefix}{unit}", optional_decimals(scaled, 2))
+}
+
+/// A whole number of buildings as the summary lists show it: .NET `"N0"`, or `"0.##e0"` from ten
+/// million on. The thousands separator is a comma (C# follows the current culture).
+pub fn building_count_text(count: i64) -> String {
+    if count >= 10_000_000 {
+        return exponential(count as f64, true);
+    }
+    let digits = count.unsigned_abs().to_string();
+    let mut grouped = String::new();
+    for (index, digit) in digits.chars().enumerate() {
+        if index > 0 && (digits.len() - index).is_multiple_of(3) {
+            grouped.push(',');
+        }
+        grouped.push(digit);
+    }
+    if count < 0 {
+        return format!("-{grouped}");
+    }
+    grouped
+}
+
 /// `round_up`: the "round assembler count" setting.
 pub fn building_quantity_to_text(quantity: f64, round_up: bool) -> String {
     if quantity >= 10_000.0 {

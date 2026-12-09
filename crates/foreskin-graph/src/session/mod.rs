@@ -32,7 +32,7 @@ use crate::solver::SolveError;
 
 pub use clipboard::Pasted;
 pub use copy_options::{PasteAvailability, PasteSelection};
-pub use format::{building_quantity_to_text, double_to_string};
+pub use format::{building_count_text, building_quantity_to_text, double_to_energy, double_to_string};
 pub use grid::Grid;
 pub use new_node::{Connect, NewNode, linked_direction};
 pub use recipe_edit::{Fix, ModuleTarget};

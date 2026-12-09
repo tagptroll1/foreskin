@@ -141,7 +141,10 @@ fn graph_options(ui: &mut egui::Ui, settings: &Settings, paused: bool, action: &
                         }
                     });
             });
-            disabled_button(ui, "Show Graph Summary", vec2(180.0, 22.0));
+            let summary = egui::Button::new("Show Graph Summary").min_size(vec2(180.0, 22.0));
+            if ui.add(summary).clicked() {
+                *action = Some(Action::Summary);
+            }
             let mut icons = settings.icons_only_view;
             if ui.checkbox(&mut icons, "Icon View").changed() {
                 *action = Some(Action::IconView(icons));
