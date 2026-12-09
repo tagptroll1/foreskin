@@ -3,11 +3,12 @@
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::thread;
 
-use foreskin_data::load::{LoadOptions, Preset, load_preset, test_preset};
-use foreskin_data::model::{DataCache, NameMap, PresetErrorPackage};
+use foreskin_data::load::{LoadOptions, Preset, load_preset};
+use foreskin_data::model::{DataCache, PresetErrorPackage};
 use foreskin_graph::save::ViewerDocument;
 
 use crate::messages;
+use crate::presets::select::test_document;
 
 pub const DEFAULT_PRESET: &str = "Factorio 2.0 Vanilla";
 
@@ -52,22 +53,9 @@ pub fn mismatches(errors: &PresetErrorPackage) -> Vec<String> {
 }
 
 /// Logs how `preset` differs from what the graph file was saved with. Choosing another preset
-/// is the preset selection dialog's job.
+/// is the preset selection window's job.
 fn log_mismatches(preset: &Preset, saved: &ViewerDocument) {
-    let mut mods = NameMap::default();
-    for (name, version) in &saved.included_mods {
-        mods.insert(name.clone(), version.clone());
-    }
-    let qualities: Vec<String> = saved.graph.included_qualities.iter().map(|q| q.0.clone()).collect();
-    let result = test_preset(
-        preset,
-        &mods,
-        &saved.graph.included_items,
-        &qualities,
-        &saved.graph.included_recipes,
-        &saved.graph.included_plant_processes,
-    );
-    match result {
+    match test_document(preset, saved) {
         Ok(errors) => {
             for line in mismatches(&errors) {
                 log::warn!("Preset '{}' does not match the graph file, {line}", preset.name);

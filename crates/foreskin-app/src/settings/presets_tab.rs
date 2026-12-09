@@ -20,6 +20,8 @@ pub(super) struct PresetsState {
 pub(super) enum PresetsAction {
     /// Switch to this preset and confirm the form.
     Use(String),
+    /// Open the import window.
+    Import,
 }
 
 pub(super) fn difficulty(expensive: bool) -> &'static str {
@@ -48,6 +50,12 @@ impl PresetsState {
         };
         state.refresh_info();
         state
+    }
+
+    /// The presets after an import.
+    pub(super) fn set_presets(&mut self, presets: Vec<Preset>) {
+        self.presets = presets;
+        self.refresh_info();
     }
 
     fn shown(&self) -> Option<&Preset> {
@@ -119,9 +127,10 @@ impl PresetsState {
                     action = Some(PresetsAction::Use(name));
                 }
             });
-            // The importer and the comparison come with later tasks.
-            ui.add_enabled(false, egui::Button::new("Import New Preset From Factorio"))
-                .on_disabled_hover_text(NOT_YET);
+            if ui.button("Import New Preset From Factorio").clicked() {
+                action = Some(PresetsAction::Import);
+            }
+            // The comparison comes with a later task.
             ui.add_enabled(false, egui::Button::new("Compare Presets"))
                 .on_disabled_hover_text(NOT_YET);
         });

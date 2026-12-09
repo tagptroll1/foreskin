@@ -19,10 +19,11 @@ C# (`reference/foreman2/Foreman/...`) -> Rust. Status: todo / wip / done.
 | `Forms/MainForm*` (top bar, file flows), `UserMessages.cs`, `DataReloadForm*`, `DataCaching/ErrorLogging.cs`, `AppVersion.cs`, `Program.cs` | `foreskin-app::{main_window,document,loading,messages,logging,paths,icons}` | wip (Export Image and Show Graph Summary are disabled; Settings opens `settings::SettingsWindow`, a preset change goes through `Pending::Reload`) |
 | `Controls/IRChooserPanel*`, `ChooserIconGrid`, `ChooserLayout`, `RecipeToolTip`, `ProductionGraphViewer.{AddItem,AddNewNode}`, `EditPanelScreenLayout.GetChooserTopLeft` | `foreskin-app::chooser` | done (`RecipePanel` is not part of the chooser; the card is `canvas::tooltips::recipe_card`) |
 | `Controls/EditRecipePanel*`, `EditFlowPanel*`, `ProductionGraphViewer.{EditNode,EditRecipeNode}`, `EditPanelScreenLayout`, `EditPanelViewportLayout` | `foreskin-app::editors` | done |
-| `Forms/SettingsForm*`, `SciencePacksLoadForm`, `SavefileLoadForm` | `foreskin-app::settings::{options,window,presets_tab,enabled_tab,graph_tab,science}` | wip (presets, enabled objects with science pack selection and graph options are done. Disabled until [15]/[16]: import new preset, compare presets, load enabled objects from a save file. Not ported: deleting presets, multi-select check toggling in the object lists, the recipe tooltip on hover in the recipe list, "Enable Dark Mode" only switches the graph canvas) |
+| `Forms/SettingsForm*`, `SciencePacksLoadForm`, `SavefileLoadForm` | `foreskin-app::settings::{options,window,presets_tab,enabled_tab,graph_tab,science}` | wip (presets, enabled objects with science pack selection and graph options are done. Import new preset and load enabled objects from a save file open `presets::{import,savefile}`; compare presets is disabled until [16]. Not ported: deleting presets, multi-select check toggling in the object lists, the recipe tooltip on hover in the recipe list, "Enable Dark Mode" only switches the graph canvas) |
 | `DataCaching/{FactorioPathsProcessor,FactorioInstallValidator,Factorio*Helper,FactorioBenchmarkRunner,IconCacheProcessor}.cs`, logic of `Forms/{PresetImportForm,SavefileLoadForm}.cs`, `Mods/*` (Lua in `assets/mods`) | `foreskin-data::import` | done |
-| `Forms/PresetImportForm*` (dialog) | `foreskin-app::preset_import` | todo |
-| `Forms/PresetComparatorForm*`, `PresetSelectionForm*` | `foreskin-app::presets` | todo (loading a graph uses the current preset and logs mismatches) |
+| `Forms/PresetImportForm*` (dialog), `SavefileLoadForm*` (dialog), `DataReloadForm` (import progress) | `foreskin-app::presets::{import,savefile}` | done (name rules and checks, progress and cancel, overwrite and missing-icons questions) |
+| `PresetSelectionForm*`, `ProductionGraphViewer.ResolveChosenPresetAsync` | `foreskin-app::presets::select`, `main_window::preset_choice` | done (opening a graph compares the presets on a thread: the graph's own preset if it matches, else the selection window; `Reload` and `New` skip it) |
+| `Forms/PresetComparatorForm*` | `foreskin-app::presets` | todo |
 | `Forms/GraphSummaryForm*` | `foreskin-app::summary` | todo |
 | `Forms/ImageExportForm*` | `foreskin-app::export` | todo |
 | `Properties/Settings*`, `Settings.cs` | `foreskin-app::settings::store` | done |
@@ -184,3 +185,12 @@ without GDI+.
 - The node editors are laid out by egui, numbers are drag inputs, and Escape closes them. The
   neighbour and extra productivity inputs follow the selected assembler (C# only ever hides
   them while the panel is open).
+- The import window has no difficulty choice (Factorio 2.0 has none); the Factorio location
+  list is a "Detected" drop-down next to the text box. The import work folder is `<data dir>/work`.
+- Cancelling an import waits for Factorio to be killed and the cleanup to finish, then closes.
+- C# quirk, ported: the selection list's Mods (%) column ignores that added mods are not
+  required mods, so it goes negative when the preset has more mods than the graph (vanilla
+  graph vs Space Age shows "-%200").
+- The preset selection list shows "NaN" for a share with nothing required (C# divides by zero).
+- With no preset loaded or no valid preset at all, opening a graph goes straight to the load,
+  which reports the missing default preset.

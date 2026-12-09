@@ -2,6 +2,7 @@
 //! windows.
 
 mod modals;
+mod preset_choice;
 mod top_bar;
 
 use std::collections::VecDeque;
@@ -22,6 +23,8 @@ use crate::editors::Editors;
 use crate::loading::{DEFAULT_PRESET, PresetLoad, choose_preset};
 use crate::messages::{self, Message};
 use crate::paths::AppPaths;
+use crate::presets::PresetEnv;
+use crate::presets::select::{Comparison, SelectWindow};
 use crate::settings::store::{SettingsStore, grid_unit};
 use crate::settings::{Outcome, SettingsOptions, SettingsWindow};
 
@@ -77,6 +80,10 @@ pub struct MainWindow {
     editors: Editors,
     settings_window: Option<SettingsWindow>,
     load: Option<(PresetLoad, Pending)>,
+    /// A graph file being compared with the presets.
+    comparison: Option<(Comparison, Pending)>,
+    /// No preset matches the graph file: the user chooses.
+    selection: Option<(SelectWindow, Pending)>,
     messages: VecDeque<Message>,
     confirm: Option<(SavePrompt, Action)>,
     paused: bool,
@@ -100,6 +107,8 @@ impl MainWindow {
             settings,
             document: None,
             load: None,
+            comparison: None,
+            selection: None,
             messages: VecDeque::new(),
             confirm: None,
             paused: false,
@@ -111,7 +120,12 @@ impl MainWindow {
     }
 
     fn blocked(&self) -> bool {
-        self.load.is_some() || self.confirm.is_some() || !self.messages.is_empty() || self.settings_window.is_some()
+        self.load.is_some()
+            || self.comparison.is_some()
+            || self.selection.is_some()
+            || self.confirm.is_some()
+            || !self.messages.is_empty()
+            || self.settings_window.is_some()
     }
 
     fn request(&mut self, ctx: &egui::Context, action: Action) {
@@ -193,7 +207,8 @@ impl MainWindow {
         };
         let (settings, session) = (self.settings.get(), document.session());
         let presets = self.paths.presets();
-        let window = SettingsWindow::open(settings, session.graph(), session.data(), presets);
+        let env = PresetEnv::new(&self.paths, &settings.last_save_file_location);
+        let window = SettingsWindow::open(settings, session.graph(), session.data(), presets, env);
         self.settings_window = Some(window);
     }
 
@@ -203,7 +218,11 @@ impl MainWindow {
             return;
         };
         let textures = self.canvas.textures_mut();
-        let Some(outcome) = window.show(ctx, document.session().data(), textures) else {
+        let outcome = window.show(ctx, document.session().data(), textures);
+        if let Some(directory) = window.take_save_directory() {
+            self.settings.update(|s| s.last_save_file_location = directory);
+        }
+        let Some(outcome) = outcome else {
             return;
         };
         self.settings_window = None;
@@ -349,7 +368,7 @@ impl MainWindow {
             .map_err(anyhow::Error::from)
             .and_then(|json| Ok(read_viewer(&json)?));
         match saved {
-            Ok(saved) => self.start_load(ctx, Pending::Open(path, Box::new(saved))),
+            Ok(saved) => self.start_comparison(ctx, Pending::Open(path, Box::new(saved))),
             Err(error) => {
                 log::error!("Error loading file '{}': {error:#}", path.display());
                 self.messages.push_back(Message::new(messages::LOAD_FAILED));
@@ -524,6 +543,7 @@ impl eframe::App for MainWindow {
             self.started = true;
             self.start_load(&ctx, Pending::New);
         }
+        self.poll_comparison(&ctx);
         self.poll_load(&ctx);
         self.handle_close(&ctx);
         self.keyboard(&ctx);
@@ -543,6 +563,7 @@ impl eframe::App for MainWindow {
         self.show_choosers(&ctx);
         self.show_editors(&ctx);
         self.show_settings(&ctx);
+        self.show_preset_choice(&ctx);
         self.show_modals(&ctx);
         self.update_title(&ctx);
     }

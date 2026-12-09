@@ -12,4 +12,5 @@ pub mod logging;
 pub mod main_window;
 pub mod messages;
 pub mod paths;
+pub mod presets;
 pub mod settings;

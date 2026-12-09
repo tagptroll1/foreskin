@@ -8,7 +8,6 @@ use crate::icons::IconTextures;
 
 const ICON: f32 = 24.0;
 const UNAVAILABLE: Color32 = Color32::from_rgb(255, 192, 203);
-const NOT_YET: &str = "Not ported yet";
 
 const LISTS: [(ObjectList, &str); 7] = [
     (ObjectList::Assemblers, "Assemblers"),
@@ -24,6 +23,8 @@ const LISTS: [(ObjectList, &str); 7] = [
 pub(super) enum EnabledAction {
     /// Open the science pack selection.
     SciencePacks,
+    /// Read a save file.
+    LoadFromSave,
 }
 
 pub(super) struct EnabledState {
@@ -69,9 +70,9 @@ impl EnabledState {
             if ui.button("Assign based on science packs").clicked() {
                 action = Some(EnabledAction::SciencePacks);
             }
-            // Reading a save file comes with a later task.
-            ui.add_enabled(false, egui::Button::new("Load from save"))
-                .on_disabled_hover_text(NOT_YET);
+            if ui.button("Load from save").clicked() {
+                action = Some(EnabledAction::LoadFromSave);
+            }
         });
         ui.horizontal(|ui| {
             ui.label("Filter:");
