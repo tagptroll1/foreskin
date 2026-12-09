@@ -23,6 +23,7 @@ use crate::loading::{DEFAULT_PRESET, PresetLoad, choose_preset};
 use crate::messages::{self, Message};
 use crate::paths::AppPaths;
 use crate::settings::store::{SettingsStore, grid_unit};
+use crate::settings::{Outcome, SettingsOptions, SettingsWindow};
 
 const REPOSITORY: &str = "https://github.com/tagptroll1/foreskin";
 
@@ -46,6 +47,7 @@ pub enum Action {
     Autoconnect,
     AddItem,
     AddRecipe,
+    Settings,
 }
 
 impl Action {
@@ -60,6 +62,8 @@ impl Action {
 enum Pending {
     New,
     Open(PathBuf, Box<ViewerDocument>),
+    /// The open graph on the data of another preset.
+    Reload(Box<ViewerDocument>),
 }
 
 pub struct MainWindow {
@@ -71,6 +75,7 @@ pub struct MainWindow {
     canvas: Canvas,
     choosers: Choosers,
     editors: Editors,
+    settings_window: Option<SettingsWindow>,
     load: Option<(PresetLoad, Pending)>,
     messages: VecDeque<Message>,
     confirm: Option<(SavePrompt, Action)>,
@@ -90,6 +95,7 @@ impl MainWindow {
             canvas,
             choosers: Choosers::default(),
             editors: Editors::default(),
+            settings_window: None,
             paths,
             settings,
             document: None,
@@ -105,7 +111,7 @@ impl MainWindow {
     }
 
     fn blocked(&self) -> bool {
-        self.load.is_some() || self.confirm.is_some() || !self.messages.is_empty()
+        self.load.is_some() || self.confirm.is_some() || !self.messages.is_empty() || self.settings_window.is_some()
     }
 
     fn request(&mut self, ctx: &egui::Context, action: Action) {
@@ -176,7 +182,50 @@ impl MainWindow {
             }
             Action::AddItem => self.add_node(ctx, true),
             Action::AddRecipe => self.add_node(ctx, false),
+            Action::Settings => self.open_settings(),
         }
+    }
+
+    /// `SettingsButton_Click`: the form with the values the app has now.
+    fn open_settings(&mut self) {
+        let Some(document) = &self.document else {
+            return;
+        };
+        let (settings, session) = (self.settings.get(), document.session());
+        let presets = self.paths.presets();
+        let window = SettingsWindow::open(settings, session.graph(), session.data(), presets);
+        self.settings_window = Some(window);
+    }
+
+    /// Draws the open settings window and applies it once confirmed.
+    fn show_settings(&mut self, ctx: &egui::Context) {
+        let (Some(window), Some(document)) = (&mut self.settings_window, &self.document) else {
+            return;
+        };
+        let textures = self.canvas.textures_mut();
+        let Some(outcome) = window.show(ctx, document.session().data(), textures) else {
+            return;
+        };
+        self.settings_window = None;
+        if let Outcome::Confirm(options) = outcome {
+            self.confirm_settings(ctx, &options);
+        }
+    }
+
+    /// `ApplySettingsDialogChanges`; a changed preset reloads the graph on its data.
+    fn confirm_settings(&mut self, ctx: &egui::Context, options: &SettingsOptions) {
+        let Some(document) = &mut self.document else {
+            return;
+        };
+        let session = document.session_mut();
+        let mut reload = false;
+        self.settings.update(|s| reload = options.apply(s, session));
+        document.refresh_dirty();
+        if reload {
+            let saved = Box::new(document.viewer_document());
+            self.start_load(ctx, Pending::Reload(saved));
+        }
+        ctx.request_repaint();
     }
 
     /// The "Add Item" (`item`) and "Add Recipe" buttons.
@@ -339,7 +388,7 @@ impl MainWindow {
                 self.settings.update(|s| s.current_preset_name = name);
                 let saved = match &pending {
                     Pending::New => None,
-                    Pending::Open(_, saved) => Some((**saved).clone()),
+                    Pending::Open(_, saved) | Pending::Reload(saved) => Some((**saved).clone()),
                 };
                 let ctx = ctx.clone();
                 let filter = self.settings.get().use_recipe_bw_filters;
@@ -391,6 +440,7 @@ impl MainWindow {
         match pending {
             Pending::New => self.document = Some(Document::new(data, self.settings.get(), self.paused)),
             Pending::Open(path, saved) => self.open_document(data, path, &saved),
+            Pending::Reload(saved) => self.reload_document(data, &saved),
         }
         if outdated {
             self.messages
@@ -398,6 +448,19 @@ impl MainWindow {
         }
         if let Some(error) = icon_error {
             self.messages.push_back(Message::new(error));
+        }
+    }
+
+    fn reload_document(&mut self, data: DataCache, saved: &ViewerDocument) {
+        let Some(old) = &self.document else {
+            return;
+        };
+        match Document::reload(data, self.settings.get(), self.paused, old, saved) {
+            Ok(document) => self.document = Some(document),
+            Err(error) => {
+                log::error!("Error reloading the graph: {error:#}");
+                self.messages.push_back(Message::new(messages::LOAD_FAILED));
+            }
         }
     }
 
@@ -479,6 +542,7 @@ impl eframe::App for MainWindow {
 
         self.show_choosers(&ctx);
         self.show_editors(&ctx);
+        self.show_settings(&ctx);
         self.show_modals(&ctx);
         self.update_title(&ctx);
     }

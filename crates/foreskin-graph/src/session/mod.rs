@@ -166,13 +166,19 @@ impl Session {
 
     /// Replaces the graph with that of a graph file, applying its settings.
     pub fn open(&mut self, document: &ViewerDocument) -> Result<(), SessionError> {
+        self.open_with(document, true)
+    }
+
+    /// Like [`Self::open`]; without `set_enables` the data keeps its own enabled objects
+    /// (`LoadFromSaveDocument(.., setEnablesFromJson: false)`).
+    pub fn open_with(&mut self, document: &ViewerDocument, set_enables: bool) -> Result<(), SessionError> {
         if Arc::get_mut(&mut self.data).is_none() {
             return Err(SessionError::DataShared);
         }
         self.clear();
         let data = Arc::get_mut(&mut self.data).ok_or(SessionError::DataShared)?;
         if let Some(ui) = &document.ui {
-            apply_viewer_settings(&mut self.graph, data, ui, true);
+            apply_viewer_settings(&mut self.graph, data, ui, set_enables);
         }
         let result = load_graph(&mut self.graph, data, &document.graph, true);
         self.recalculate();

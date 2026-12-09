@@ -33,7 +33,7 @@ const BUTTONS: [&[ButtonSpec]; 4] = [
     &[
         wired("New Graph", Action::New),
         wired("Import Graph", Action::Import),
-        unported("Settings"),
+        wired("Settings", Action::Settings),
     ],
     &[
         wired("Save", Action::Save),
@@ -200,7 +200,7 @@ mod tests {
             .filter(|b| b.action.is_none())
             .map(|b| b.label)
             .collect();
-        assert_eq!(unported, ["Settings", "Export Image"]);
+        assert_eq!(unported, ["Export Image"]);
     }
 
     #[test]

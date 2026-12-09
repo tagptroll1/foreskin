@@ -1,3 +1,15 @@
-//! User settings. The settings dialog (`SettingsForm`) is a later task.
+//! User settings and the settings window (`Properties/Settings`, `SettingsForm`).
 
+mod enabled_tab;
+mod graph_tab;
+pub mod options;
+mod presets_tab;
+mod science;
 pub mod store;
+mod window;
+
+#[cfg(test)]
+mod tests;
+
+pub use options::SettingsOptions;
+pub use window::{Outcome, SettingsWindow};

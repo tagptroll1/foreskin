@@ -104,17 +104,49 @@ impl Document {
         path: PathBuf,
         saved: &ViewerDocument,
     ) -> anyhow::Result<Self> {
+        let mut document = Self::restored(data, settings, paused, saved, true)?;
+        document.path = Some(path);
+        document.baseline = Some(document.to_json());
+        Ok(document)
+    }
+
+    /// The graph of `old` on freshly loaded data (`ReloadGraphForCurrentPreset`). The file and
+    /// the saved state stay those of `old`, so changes made since it was saved stay unsaved.
+    pub fn reload(
+        data: DataCache,
+        settings: &Settings,
+        paused: bool,
+        old: &Document,
+        saved: &ViewerDocument,
+    ) -> anyhow::Result<Self> {
+        let mut document = Self::restored(data, settings, paused, saved, false)?;
+        document.path = old.path.clone();
+        document.baseline = old.baseline.clone();
+        document.refresh_dirty();
+        Ok(document)
+    }
+
+    fn restored(
+        data: DataCache,
+        settings: &Settings,
+        paused: bool,
+        saved: &ViewerDocument,
+        set_enables: bool,
+    ) -> anyhow::Result<Self> {
         let mut document = Self::new(data, settings, paused);
-        document.session.open(saved)?;
+        document.session.open_with(saved, set_enables)?;
         if let Some(ui) = &saved.ui {
             document.view.view_offset = ui.view_offset;
             document.view.view_scale = ui.view_scale;
         }
         document.view.annotations = saved.annotations.clone();
         document.view.annotation_dpi = saved.annotation_dpi;
-        document.path = Some(path);
-        document.baseline = Some(document.to_json());
         Ok(document)
+    }
+
+    /// The graph as saved to a file, to carry it over to another preset.
+    pub fn viewer_document(&self) -> ViewerDocument {
+        build_viewer(self.session.graph(), self.session.data(), self.view.clone())
     }
 
     pub fn session(&self) -> &Session {
