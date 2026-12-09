@@ -14,6 +14,7 @@ use super::science::{self, ScienceOutcome};
 use super::store::Settings;
 use crate::icons::IconTextures;
 use crate::presets::PresetEnv;
+use crate::presets::compare::CompareWindow;
 use crate::presets::import::{AfterImport, ImportOutcome, ImportWindow, SWITCH_QUESTION, after_import, listed_name};
 use crate::presets::savefile::{SaveOutcome, SaveReadWindow};
 
@@ -48,6 +49,7 @@ pub struct SettingsWindow {
     current_preset: String,
     import: Option<ImportWindow>,
     save: Option<SaveReadWindow>,
+    compare: Option<CompareWindow>,
     /// The folder of the last save read, for the main window to remember.
     save_directory: Option<String>,
     /// A freshly imported preset the user may switch to.
@@ -70,6 +72,7 @@ impl SettingsWindow {
             current_preset: settings.current_preset_name.clone(),
             import: None,
             save: None,
+            compare: None,
             save_directory: None,
             switch_to: None,
             notice: None,
@@ -141,6 +144,11 @@ impl SettingsWindow {
                 None => {}
             }
         }
+        if let Some(window) = &mut self.compare
+            && window.show(ctx)
+        {
+            self.compare = None;
+        }
         if let Some(text) = &self.notice {
             let ok = egui::Modal::new(egui::Id::unique("settings-notice")).show(ctx, |ui| {
                 ui.set_max_width(420.0);
@@ -155,7 +163,11 @@ impl SettingsWindow {
     }
 
     fn subwindow_open(&self) -> bool {
-        self.import.is_some() || self.save.is_some() || self.switch_to.is_some() || self.notice.is_some()
+        self.import.is_some()
+            || self.save.is_some()
+            || self.compare.is_some()
+            || self.switch_to.is_some()
+            || self.notice.is_some()
     }
 
     pub fn show(&mut self, ctx: &egui::Context, data: &DataCache, textures: &mut IconTextures) -> Option<Outcome> {
@@ -220,6 +232,7 @@ impl SettingsWindow {
                 Some(PresetsAction::Import) => {
                     self.import = Some(ImportWindow::new(self.env.clone(), &self.env.presets()));
                 }
+                Some(PresetsAction::Compare) => self.compare = CompareWindow::open(self.env.presets()),
                 None => {}
             },
             Tab::EnabledObjects => {

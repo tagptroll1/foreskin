@@ -2,6 +2,7 @@
 //! saved with another, and enabling objects from a Factorio save file (`PresetImportForm`,
 //! `PresetSelectionForm`, `SavefileLoadForm`).
 
+pub mod compare;
 pub mod import;
 pub mod savefile;
 pub mod select;

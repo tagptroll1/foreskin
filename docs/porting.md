@@ -19,11 +19,11 @@ C# (`reference/foreman2/Foreman/...`) -> Rust. Status: todo / wip / done.
 | `Forms/MainForm*` (top bar, file flows), `UserMessages.cs`, `DataReloadForm*`, `DataCaching/ErrorLogging.cs`, `AppVersion.cs`, `Program.cs` | `foreskin-app::{main_window,document,loading,messages,logging,paths,icons}` | wip (Export Image and Show Graph Summary are disabled; Settings opens `settings::SettingsWindow`, a preset change goes through `Pending::Reload`) |
 | `Controls/IRChooserPanel*`, `ChooserIconGrid`, `ChooserLayout`, `RecipeToolTip`, `ProductionGraphViewer.{AddItem,AddNewNode}`, `EditPanelScreenLayout.GetChooserTopLeft` | `foreskin-app::chooser` | done (`RecipePanel` is not part of the chooser; the card is `canvas::tooltips::recipe_card`) |
 | `Controls/EditRecipePanel*`, `EditFlowPanel*`, `ProductionGraphViewer.{EditNode,EditRecipeNode}`, `EditPanelScreenLayout`, `EditPanelViewportLayout` | `foreskin-app::editors` | done |
-| `Forms/SettingsForm*`, `SciencePacksLoadForm`, `SavefileLoadForm` | `foreskin-app::settings::{options,window,presets_tab,enabled_tab,graph_tab,science}` | wip (presets, enabled objects with science pack selection and graph options are done. Import new preset and load enabled objects from a save file open `presets::{import,savefile}`; compare presets is disabled until [16]. Not ported: deleting presets, multi-select check toggling in the object lists, the recipe tooltip on hover in the recipe list, "Enable Dark Mode" only switches the graph canvas) |
+| `Forms/SettingsForm*`, `SciencePacksLoadForm`, `SavefileLoadForm` | `foreskin-app::settings::{options,window,presets_tab,enabled_tab,graph_tab,science}` | wip (presets, enabled objects with science pack selection and graph options are done. Import new preset and load enabled objects from a save file open `presets::{import,savefile}`; compare presets opens `presets::compare`. Not ported: deleting presets, multi-select check toggling in the object lists, the recipe tooltip on hover in the recipe list, "Enable Dark Mode" only switches the graph canvas) |
 | `DataCaching/{FactorioPathsProcessor,FactorioInstallValidator,Factorio*Helper,FactorioBenchmarkRunner,IconCacheProcessor}.cs`, logic of `Forms/{PresetImportForm,SavefileLoadForm}.cs`, `Mods/*` (Lua in `assets/mods`) | `foreskin-data::import` | done |
 | `Forms/PresetImportForm*` (dialog), `SavefileLoadForm*` (dialog), `DataReloadForm` (import progress) | `foreskin-app::presets::{import,savefile}` | done (name rules and checks, progress and cancel, overwrite and missing-icons questions) |
 | `PresetSelectionForm*`, `ProductionGraphViewer.ResolveChosenPresetAsync` | `foreskin-app::presets::select`, `main_window::preset_choice` | done (opening a graph compares the presets on a thread: the graph's own preset if it matches, else the selection window; `Reload` and `New` skip it) |
-| `Forms/PresetComparatorForm*` | `foreskin-app::presets` | todo |
+| `Forms/PresetComparatorForm*` | `foreskin-data::compare` (diff, row colors, filters), `foreskin-app::presets::compare` (window) | done (new Qualities tab; the window is opened from the Presets tab of Settings with 2+ presets. Not ported: icons in the lists, the recipe tooltip drawing (a plain text hover shows both sides), the preset lists are the valid presets rather than `.pjson` + `.dat` files) |
 | `Forms/GraphSummaryForm*` | `foreskin-app::summary` | todo |
 | `Forms/ImageExportForm*` | `foreskin-app::export` | todo |
 | `Properties/Settings*`, `Settings.cs` | `foreskin-app::settings::store` | done |
@@ -31,6 +31,12 @@ C# (`reference/foreman2/Foreman/...`) -> Rust. Status: todo / wip / done.
 ## Known C# quirks
 
 Ported as-is.
+
+- The preset comparer's module hover text has no line break between the pollution and quality
+  lines, its module comparison tests the speed bonus twice and never the pollution bonus, and
+  machines (assemblers, miners, power) are always "alike inside" so only their names color them.
+  Two zero crafting times or zero amounts divide to NaN in C# and never match; Rust treats equal
+  values as matching so a preset compared with itself is empty.
 
 - `RecipeShort.Equals(IRecipe)` returns true when name or ingredient/product count differ; only
   same-shaped recipes are compared in detail.

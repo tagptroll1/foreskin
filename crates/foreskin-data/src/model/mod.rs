@@ -20,7 +20,7 @@ mod short;
 mod technology;
 
 #[cfg(test)]
-mod test_support;
+pub(crate) mod test_support;
 
 pub use cache::{DataCache, HelperIds, ImportError};
 pub use collections::{IdSet, NameMap};

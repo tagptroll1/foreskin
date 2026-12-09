@@ -2,6 +2,7 @@
 //! the enabled-object rules and preset import from Factorio. Port of
 //! `reference/foreman2/Foreman/DataCaching`.
 
+pub mod compare;
 pub mod enabled;
 pub mod icons;
 pub mod import;

@@ -5,7 +5,9 @@ use eframe::egui;
 use foreskin_data::load::{Preset, read_preset_info};
 use foreskin_data::model::PresetInfo;
 
-const NOT_YET: &str = "Not ported yet";
+use crate::presets::compare::can_compare;
+
+const NEEDS_TWO: &str = "There need to be at least two presets to compare";
 
 pub(super) struct PresetsState {
     /// Every valid preset; the current one is shown above the list instead of in it.
@@ -22,6 +24,8 @@ pub(super) enum PresetsAction {
     Use(String),
     /// Open the import window.
     Import,
+    /// Open the preset comparer with the valid presets.
+    Compare,
 }
 
 pub(super) fn difficulty(expensive: bool) -> &'static str {
@@ -130,9 +134,11 @@ impl PresetsState {
             if ui.button("Import New Preset From Factorio").clicked() {
                 action = Some(PresetsAction::Import);
             }
-            // The comparison comes with a later task.
-            ui.add_enabled(false, egui::Button::new("Compare Presets"))
-                .on_disabled_hover_text(NOT_YET);
+            let enabled = can_compare(&self.presets);
+            let button = ui.add_enabled(enabled, egui::Button::new("Compare Presets"));
+            if button.on_disabled_hover_text(NEEDS_TWO).clicked() {
+                action = Some(PresetsAction::Compare);
+            }
         });
         action
     }
