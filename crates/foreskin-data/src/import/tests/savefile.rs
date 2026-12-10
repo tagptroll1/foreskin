@@ -3,7 +3,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use super::{TempDir, assets, fake_install};
+use super::{TempDir, assets, factorio_version_of, fake_install};
 use crate::import::savefile::*;
 use crate::import::task::spawn_save_read;
 use crate::import::{CancelToken, FactorioRunner, RunResult, SystemPaths};
@@ -17,13 +17,15 @@ struct SaveReader {
 
 impl FactorioRunner for SaveReader {
     fn run(&self, exe: &Path, args: &[OsString], _: &Path, _: &CancelToken) -> io::Result<RunResult> {
-        assert!(exe.ends_with("game/bin/x64/factorio"));
+        assert!(exe.ends_with("game/bin/x64_/factorio"));
+        assert!(!exe.components().any(|c| c == std::path::Component::ParentDir));
         assert_eq!(args, crate::import::runner::save_read_args("my save.zip".as_ref()));
         assert!(
             self.mods
                 .join("foremansavereader_2.0.0/instrument-control.lua")
                 .is_file()
         );
+        assert_eq!(factorio_version_of(&self.mods.join("foremansavereader_2.0.0")), "2.1");
         let list = fs::read_to_string(self.mods.join("mod-list.json"))?;
         assert!(list.contains("foremansavereader"));
         Ok(self.result.clone())
@@ -37,10 +39,12 @@ fn output(newline: &str) -> String {
 
 fn setup(tag: &str) -> (TempDir, PathBuf, SaveReadContext) {
     let tree = TempDir::new(tag);
-    let install = fake_install(&tree, "game", "2.0.28");
+    let install = fake_install(&tree, "game", "2.1.25");
+    // Linux 2.1: the `bin/x64` launcher script starts `bin/x64_/factorio`, which the log names.
+    tree.write("game/bin/x64_/factorio", "");
     let log = format!(
-        "   0.000 2026-01-01 Factorio 2.0.28\n   0.001 Program arguments: \"{}\" \"--x\"\n",
-        install.join("bin/x64/factorio").display()
+        "   0.000 2026-01-01 Factorio 2.1.25\n   0.001 Program arguments: \"{}\" \"--x\"\n",
+        install.join("bin/x64/../x64_/factorio").display()
     );
     tree.write("user/factorio-current.log", log);
     let save = tree.write("user/saves/my save.zip", "zip");
@@ -120,6 +124,11 @@ fn user_data_is_found_from_the_save_and_the_log() {
     let log = "1 program Arguments: \"C:\\F\\factorio.exe\" \"x\"\n2 other \"y\"";
     assert_eq!(executable_from_log(log), Some(PathBuf::from("C:\\F\\factorio.exe")));
     assert_eq!(executable_from_log("Program arguments: none"), None);
+    let linux = "Program arguments: \"/s/Factorio/bin/x64/../x64_/factorio\" \"--x\"";
+    assert_eq!(
+        executable_from_log(linux),
+        Some(PathBuf::from("/s/Factorio/bin/x64_/factorio"))
+    );
 }
 
 #[test]

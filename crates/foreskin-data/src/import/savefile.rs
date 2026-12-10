@@ -4,14 +4,14 @@
 
 use std::fs;
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use serde_json::Value;
 
 use super::ImportError;
 use super::export::section;
 use super::mods::{self, SAVE_READER_FILES, SAVE_READER_MOD};
-use super::paths::{self, SystemPaths};
+use super::paths::{self, FactorioVersion, SystemPaths};
 use super::runner::{self, CancelToken, FactorioRunner, ProcessRunner};
 use crate::load::json;
 use crate::model::{NameMap, SaveFileInfo};
@@ -78,6 +78,8 @@ pub fn user_data_of_save(save: &Path) -> Option<&Path> {
 }
 
 /// The executable of the last run, from the `Program arguments` line of `factorio-current.log`.
+/// `..` is resolved: Linux Factorio 2.1 logs `<root>/bin/x64/../x64_/factorio` (the `bin/x64`
+/// launcher script starts the real binary), and the install root is three levels up.
 pub fn executable_from_log(log: &str) -> Option<PathBuf> {
     let quoted = |line: &str| {
         if !line.to_ascii_lowercase().contains("program arguments") {
@@ -86,7 +88,24 @@ pub fn executable_from_log(log: &str) -> Option<PathBuf> {
         let rest = &line[line.find('"')? + 1..];
         Some(PathBuf::from(&rest[..rest.find('"')?]))
     };
-    log.lines().filter_map(quoted).next_back()
+    log.lines()
+        .filter_map(quoted)
+        .next_back()
+        .map(|exe| without_parent_steps(&exe))
+}
+
+/// Lexical: no symlinks are followed, so the path need not exist.
+fn without_parent_steps(path: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for part in path.components() {
+        match part {
+            Component::ParentDir if matches!(out.components().next_back(), Some(Component::Normal(_))) => {
+                out.pop();
+            }
+            _ => out.push(part),
+        }
+    }
+    out
 }
 
 /// The folder the save dialog opens in: the remembered one while its user data still has a
@@ -101,13 +120,13 @@ pub fn default_save_location(system: &SystemPaths, last: Option<&Path>) -> Optio
     Some(user.join("saves"))
 }
 
-/// The install root of an executable `<root>/bin/x64/factorio`, validated.
-fn validate_executable(context: &SaveReadContext, exe: &Path) -> Result<(), SaveReadError> {
+/// The version of the install of an executable `<root>/bin/x64/factorio`, validated.
+fn validate_executable(context: &SaveReadContext, exe: &Path) -> Result<FactorioVersion, SaveReadError> {
     let missing = "Could not find factorio.exe. Please select a valid Factorio install location.";
     let root = exe.ancestors().nth(3).filter(|_| exe.is_file());
     let root = root.ok_or_else(|| SaveReadError::UnsupportedVersion(missing.into()))?;
     match paths::validate_install(context.system.platform, root) {
-        Ok(_) => Ok(()),
+        Ok(version) => Ok(version),
         Err(ImportError::UnsupportedVersion(message)) => Err(SaveReadError::UnsupportedVersion(message)),
         Err(error) => Err(failed(error)),
     }
@@ -196,7 +215,7 @@ fn run_reader(
     let user = user_data_of_save(save).ok_or_else(|| failed("the save is not below a \"saves\" folder"))?;
     let log = fs::read(user.join("factorio-current.log")).map_err(failed)?;
     let exe = executable_from_log(&String::from_utf8_lossy(&log)).unwrap_or_default();
-    validate_executable(context, &exe)?;
+    let version = validate_executable(context, &exe)?;
     let file_name = save.file_name().ok_or_else(|| failed("the save has no file name"))?;
 
     let mods_dir = user.join("mods");
@@ -205,6 +224,7 @@ fn run_reader(
     let _remove = RemoveMod(&mods_dir);
     mods::copy_bundled_mod(&context.assets_dir, SAVE_READER_FOLDER, &mods_dir, &SAVE_READER_FILES)
         .map_err(SaveReadError::CopyMod)?;
+    mods::set_factorio_version(&mods_dir.join(SAVE_READER_FOLDER), version).map_err(SaveReadError::CopyMod)?;
     mods::set_mod_state(&mods_dir, SAVE_READER_MOD, true, false).map_err(failed)?;
 
     let args = runner::save_read_args(file_name);

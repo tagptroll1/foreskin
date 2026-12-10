@@ -7,6 +7,7 @@ use std::path::Path;
 
 use serde_json::{Value, json};
 
+use super::paths::FactorioVersion;
 use crate::load::json::string;
 
 pub const EXPORT_MOD: &str = "foremanexport";
@@ -25,6 +26,19 @@ pub fn copy_bundled_mod(assets: &Path, folder: &str, mods: &Path, files: &[&str]
         fs::write(destination.join(file), fs::read(source.join(file))?)?;
     }
     Ok(())
+}
+
+/// Marks a copied mod for the installed Factorio. Factorio loads no mod made for another minor
+/// version (2.1 refuses `"factorio_version": "2.0"`), and the bundled mods serve all of 2.x.
+pub fn set_factorio_version(mod_dir: &Path, version: FactorioVersion) -> io::Result<()> {
+    let path = mod_dir.join("info.json");
+    let mut info: Value = serde_json::from_str(&fs::read_to_string(&path)?)?;
+    let invalid = || io::Error::new(io::ErrorKind::InvalidData, "info.json is not a JSON object");
+    let target = format!("{}.{}", version.major, version.minor);
+    info.as_object_mut()
+        .ok_or_else(invalid)?
+        .insert("factorio_version".into(), Value::String(target));
+    fs::write(path, serde_json::to_string_pretty(&info)?)
 }
 
 /// Removes `<mods>/<folder>` if it is there.

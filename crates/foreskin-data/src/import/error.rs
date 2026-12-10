@@ -63,26 +63,26 @@ pub enum ImportError {
     ModsFolderNotFound,
     #[error(
         "Insufficient access to the factorio mods folder. Please ensure factorio mods are in an accessible \
-         folder, or launch Foreman with Administrator privileges."
+         folder, or launch Foreskin with Administrator privileges."
     )]
     ModsFolderDenied(#[source] io::Error),
     #[error("Unknown error trying to access factorio mods folder. Sorry")]
     ModsFolder(#[source] io::Error),
     #[error(
         "Insufficient access to copy foreman export mod files (Mods/{name}/) to the factorio mods folder. \
-         Please ensure factorio mods are in an accessible folder, or launch Foreman with Administrator privileges."
+         Please ensure factorio mods are in an accessible folder, or launch Foreskin with Administrator privileges."
     )]
     CopyModDenied { name: String, source: io::Error },
     #[error("could not copy foreman export mod files (Mods/{name}/) to the factorio mods folder. Reinstall foreman?")]
     CopyMod { name: String, source: io::Error },
     #[error(
-        "Foreman export could not be completed because this instance of Factorio is currently running. Please \
+        "Foreskin export could not be completed because this instance of Factorio is currently running. Please \
          stop expanding the factory for just a brief moment and let the export commence in peace!"
     )]
     AnotherInstance,
     #[error(
         "Factorio crashed while {phase}.\n\nThis is usually caused by a bug in one of your enabled mods, not by \
-         Foreman. Open factorio-current.log in your Factorio user data folder for details, then try disabling \
+         Foreskin. Open factorio-current.log in your Factorio user data folder for details, then try disabling \
          mods until Factorio can start a new game with the same mod list."
     )]
     Crashed { phase: Phase, exit_code: i32 },
@@ -93,16 +93,16 @@ pub enum ImportError {
     )]
     NoTestSave { exit_code: i32 },
     #[error(
-        "Foreman export could not finish because Factorio could not load the test save (temp-save.zip). The save \
+        "Foreskin export could not finish because Factorio could not load the test save (temp-save.zip). The save \
          may not have been created in the previous step; check factorio-current.log for crashes or errors."
     )]
     TestSaveNotLoaded,
     #[error(
-        "Foreman export could not be completed - possible mod conflict detected. Please run Factorio and ensure \
+        "Foreskin export could not be completed - possible mod conflict detected. Please run Factorio and ensure \
          it can successfully load to menu before retrying."
     )]
     ModConflict,
-    #[error("Foreman export could not be completed - unknown json parsing error.\nSorry")]
+    #[error("Foreskin export could not be completed - unknown json parsing error.\nSorry")]
     Parse(String),
     #[error("Mod inconsistency detected. Try to see if launching Factorio gives an error?")]
     ModInconsistency,

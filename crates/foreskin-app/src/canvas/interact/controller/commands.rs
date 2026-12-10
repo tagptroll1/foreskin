@@ -42,7 +42,7 @@ impl Controller {
                 true
             }
             Err(error) => {
-                log::warn!("Non-Foreman paste or invalid clipboard JSON: {error}");
+                log::warn!("Non-Foreskin paste or invalid clipboard JSON: {error}");
                 false
             }
         }

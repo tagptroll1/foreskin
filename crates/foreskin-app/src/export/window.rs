@@ -11,7 +11,7 @@ use super::{
 use crate::document::Document;
 use crate::settings::store::Settings;
 
-const FILE_NAME: &str = "Foreman Production Flowchart.png";
+const FILE_NAME: &str = "Foreskin Production Flowchart.png";
 const WIDTH: f32 = 340.0;
 
 /// What a frame of the window led to.

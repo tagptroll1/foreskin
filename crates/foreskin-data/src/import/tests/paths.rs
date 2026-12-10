@@ -89,6 +89,42 @@ fn steam_library_paths_are_unescaped() {
     assert_eq!(steam_libraries(tree.path()), [PathBuf::from(r"D:\SteamLibrary")]);
 }
 
+#[cfg(unix)]
+#[test]
+fn linux_finds_libraries_from_config_capitalised_steamapps_and_drives() {
+    let tree = TempDir::new("libraries");
+    let home = tree.join("home");
+    let steam = tree.join("home/.local/share/Steam");
+    let listed = tree.join("mnt/bigboi/SteamLibrary");
+    // Current Steam: the list in `config`, its copy in a capitalised `Steamapps`.
+    tree.write(
+        "home/.local/share/Steam/config/libraryfolders.vdf",
+        vdf(&[&steam, &listed]),
+    );
+    tree.write(
+        "home/.local/share/Steam/Steamapps/libraryfolders.vdf",
+        vdf(&[&steam, &listed]),
+    );
+    fake_install(&tree, "mnt/bigboi/SteamLibrary/steamapps/common/Factorio", "2.1.25");
+    // Not listed by Steam: a library on another drive, with a lower-case folder.
+    fake_install(&tree, "mnt/games/SteamLibrary/steamapps/common/factorio", "2.0.28");
+    fake_install(&tree, "media/usb/steamapps/common/Factorio", "2.0.28");
+
+    let system = SystemPaths {
+        mount_roots: vec![tree.join("mnt"), tree.join("media")],
+        ..SystemPaths::linux(Some(home))
+    };
+    assert_eq!(steam_libraries(&steam), [steam.clone(), listed.clone()]);
+    assert_eq!(
+        system.install_locations(),
+        [
+            listed.join("steamapps/common/Factorio"),
+            tree.join("mnt/games/SteamLibrary/steamapps/common/factorio"),
+            tree.join("media/usb/steamapps/common/Factorio"),
+        ]
+    );
+}
+
 #[test]
 fn registry_output_gives_the_steam_path() {
     let output = "\r\nHKEY_CURRENT_USER\\SOFTWARE\\Valve\\Steam\r\n    SteamPath    REG_SZ    c:/program files (x86)/steam\r\n\r\n";

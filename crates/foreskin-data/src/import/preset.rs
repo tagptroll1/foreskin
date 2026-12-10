@@ -126,7 +126,7 @@ pub fn import_preset(
     run.check(&create, Phase::CreateSave)?;
     if !cleanup.temp_save.is_file() {
         log::error!(
-            "Foreman preset export: temp-save.zip missing after --create (exit code {}).",
+            "Foreskin preset export: temp-save.zip missing after --create (exit code {}).",
             create.exit_code
         );
         run.write_failure_log(&create.output);
@@ -136,14 +136,16 @@ pub fn import_preset(
     }
 
     mods::set_mod_state(&mods, EXPORT_MOD, true, false).map_err(mods_error)?;
-    mods::copy_bundled_mod(&request.assets_dir, &mod_folder, &mods, &EXPORT_MOD_FILES).map_err(|source| {
-        let name = mod_folder.clone();
-        if source.kind() == io::ErrorKind::PermissionDenied {
-            ImportError::CopyModDenied { name, source }
-        } else {
-            ImportError::CopyMod { name, source }
-        }
-    })?;
+    mods::copy_bundled_mod(&request.assets_dir, &mod_folder, &mods, &EXPORT_MOD_FILES)
+        .and_then(|()| mods::set_factorio_version(&mods.join(&mod_folder), version))
+        .map_err(|source| {
+            let name = mod_folder.clone();
+            if source.kind() == io::ErrorKind::PermissionDenied {
+                ImportError::CopyModDenied { name, source }
+            } else {
+                ImportError::CopyMod { name, source }
+            }
+        })?;
 
     observer.progress(20, "Running Factorio - foreman export scripts.");
     let export = run.factorio(&runner::export_args(&mods))?;
@@ -151,7 +153,7 @@ pub fn import_preset(
 
     observer.progress(25, "Processing mod files.");
     let parsed = parse_export(&export.output).inspect_err(|error| {
-        log::error!("Foreman export failed partway: {error:?}. Consult {FAILURE_LOG} for the full output.");
+        log::error!("Foreskin export failed partway: {error:?}. Consult {FAILURE_LOG} for the full output.");
         run.write_failure_log(&export.output);
     })?;
 
@@ -189,7 +191,7 @@ impl Run<'_> {
         }
         if result.crashed {
             log::error!(
-                "Foreman preset export: Factorio crash during {phase} (exit code {}).",
+                "Foreskin preset export: Factorio crash during {phase} (exit code {}).",
                 result.exit_code
             );
             self.write_failure_log(&result.output);

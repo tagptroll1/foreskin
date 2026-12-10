@@ -40,6 +40,10 @@ pub struct SystemPaths {
     pub program_files: Option<PathBuf>,
     /// Steam installations (each with a `steamapps` directory).
     pub steam_roots: Vec<PathBuf>,
+    /// Linux: directories whose subdirectories are drives (`/mnt`, `/media`, ...). Each drive
+    /// is searched for a Steam library at its root or in `SteamLibrary`, for libraries Steam
+    /// does not list (another OS's, or a removed one).
+    pub mount_roots: Vec<PathBuf>,
 }
 
 const REGISTRY_KEYS: [&str; 2] = [r"HKLM\SOFTWARE\Valve\Steam", r"HKCU\SOFTWARE\Valve\Steam"];
@@ -52,7 +56,17 @@ impl SystemPaths {
                 let steam = REGISTRY_KEYS.iter().find_map(|key| registry_steam_path(key));
                 Self::windows(var("APPDATA"), Some(PathBuf::from(r"c:\Program Files")), steam)
             }
-            Platform::Linux => Self::linux(var("HOME")),
+            Platform::Linux => {
+                let mut mount_roots = vec![PathBuf::from("/mnt"), PathBuf::from("/media")];
+                if let Some(user) = var("USER") {
+                    mount_roots.push(Path::new("/media").join(&user));
+                    mount_roots.push(Path::new("/run/media").join(&user));
+                }
+                Self {
+                    mount_roots,
+                    ..Self::linux(var("HOME"))
+                }
+            }
         }
     }
 
@@ -63,6 +77,7 @@ impl SystemPaths {
         Self {
             platform: Platform::Linux,
             steam_roots: steam_roots.collect(),
+            mount_roots: Vec::new(),
             home,
             app_data: None,
             program_files: None,
@@ -76,6 +91,7 @@ impl SystemPaths {
             app_data,
             program_files,
             steam_roots: steam.into_iter().collect(),
+            mount_roots: Vec::new(),
         }
     }
 
@@ -111,17 +127,29 @@ impl SystemPaths {
             if self.platform == Platform::Linux {
                 libraries.insert(0, root.clone());
             }
-            let installs = libraries.iter().map(|l| l.join("steamapps/common/Factorio"));
-            found.extend(installs.filter(|dir| self.is_install(dir)));
+            found.extend(libraries.iter().filter_map(|l| self.steam_install(l)));
         }
         if self.platform == Platform::Linux {
             let standalone = self.system_write_data().filter(|dir| self.is_install(dir));
             found.extend(standalone);
+            for drive in self.mount_roots.iter().flat_map(|root| subdirectories(root)) {
+                let libraries = [drive.join("SteamLibrary"), drive];
+                found.extend(libraries.iter().filter_map(|l| self.steam_install(l)));
+            }
             // `~/.steam/steam` is usually a link to `~/.local/share/Steam`.
             let mut seen = HashSet::new();
             found.retain(|dir| seen.insert(fs::canonicalize(dir).unwrap_or_else(|_| dir.clone())));
         }
         found
+    }
+
+    /// `<library>/steamapps/common/Factorio`. Case-insensitive: Steam created `Steamapps` or a
+    /// lower-case `factorio` on some Linux setups.
+    fn steam_install(&self, library: &Path) -> Option<PathBuf> {
+        ["steamapps", "Steamapps"]
+            .iter()
+            .flat_map(|apps| subdirectories(&library.join(apps).join("common")))
+            .find(|dir| dir.file_name().is_some_and(|n| n.eq_ignore_ascii_case("factorio")) && self.is_install(dir))
     }
 
     fn is_install(&self, dir: &Path) -> bool {
@@ -148,9 +176,38 @@ pub fn parse_registry_value(output: &str, name: &str) -> Option<String> {
     })
 }
 
-/// The `"path"` entries of `steamapps/libraryfolders.vdf`.
+/// Subdirectories of `dir`, sorted; none if it cannot be read.
+fn subdirectories(dir: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut dirs: Vec<PathBuf> = entries.flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect();
+    dirs.sort();
+    dirs
+}
+
+/// Library list locations: current Steam keeps it in `config`, older ones in `steamapps`
+/// (`Steamapps` on some Linux installs).
+const LIBRARY_LISTS: [&str; 3] = [
+    "config/libraryfolders.vdf",
+    "steamapps/libraryfolders.vdf",
+    "Steamapps/libraryfolders.vdf",
+];
+
+/// The `"path"` entries of Steam's `libraryfolders.vdf` files, without repeats.
 pub fn steam_libraries(steam_root: &Path) -> Vec<PathBuf> {
-    let file = steam_root.join("steamapps/libraryfolders.vdf");
+    let mut libraries = Vec::new();
+    for list in LIBRARY_LISTS {
+        for library in library_list(&steam_root.join(list)) {
+            if !libraries.contains(&library) {
+                libraries.push(library);
+            }
+        }
+    }
+    libraries
+}
+
+fn library_list(file: &Path) -> Vec<PathBuf> {
     let Ok(text) = fs::read_to_string(file) else {
         return Vec::new();
     };
@@ -263,7 +320,7 @@ pub fn validate_install(platform: Platform, install: &Path) -> Result<FactorioVe
             "Factorio version 0.x or 1.x instead of 2.x - use Foreman dev.13 or below for these factorio installs. ({text})"
         );
         return fail(
-            "Factorio Version below 2.0 can not be used with this version of Foreman. Please use Factorio 2.0 or \
+            "Factorio Version below 2.0 can not be used with this version of Foreskin. Please use Factorio 2.0 or \
              newer. Alternatively download dev.13 or under of foreman 2.0 for pre factorio 2.0."
                 .into(),
         );
@@ -271,7 +328,7 @@ pub fn validate_install(platform: Platform, install: &Path) -> Result<FactorioVe
     if version.major > 2 {
         log::error!("Factorio version 3.x+ isnt supported. ({text})");
         return fail(
-            "Factorio Version 3.x+ can not be used with this version of Foreman. Sit tight and wait for \
+            "Factorio Version 3.x+ can not be used with this version of Foreskin. Sit tight and wait for \
              update...\nYou can also try to msg me on discord (u\\DanielKotes) if for some reason I am not already \
              aware of this."
                 .into(),
@@ -280,7 +337,7 @@ pub fn validate_install(platform: Platform, install: &Path) -> Result<FactorioVe
     if version.minor == 0 && version.patch < 7 {
         log::error!("Factorio version was too old. {text} instead of 2.0.7+");
         return fail(format!(
-            "Factorio version ({text}) can not be used with Foreman. Please use Factorio 2.0.7 or newer."
+            "Factorio version ({text}) can not be used with Foreskin. Please use Factorio 2.0.7 or newer."
         ));
     }
     Ok(version)

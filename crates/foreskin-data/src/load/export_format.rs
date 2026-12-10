@@ -10,7 +10,7 @@ pub const CURRENT_VERSION: i32 = 1;
 
 pub const OUTDATED_TITLE: &str = "Preset update recommended";
 
-pub const OUTDATED_MESSAGE: &str = "Your preset was exported with an older version of Foreman. \
+pub const OUTDATED_MESSAGE: &str = "Your preset was exported with an older version of Foreskin. \
 We recommend you regenerate it in the Settings menu to ensure you benefit from our improvements and fixes.";
 
 /// 0 without a cache or for exports that carry no version.

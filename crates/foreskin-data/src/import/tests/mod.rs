@@ -48,6 +48,13 @@ impl Drop for TempDir {
     }
 }
 
+/// `factorio_version` of a copied mod's `info.json`.
+fn factorio_version_of(mod_dir: &Path) -> String {
+    let text = fs::read_to_string(mod_dir.join("info.json")).unwrap();
+    let info: serde_json::Value = serde_json::from_str(&text).unwrap();
+    info["factorio_version"].as_str().unwrap().to_string()
+}
+
 fn assets() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets")
 }

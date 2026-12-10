@@ -16,7 +16,7 @@ use foreskin_graph::session::{Grid, Session};
 use crate::settings::store::Settings;
 
 pub const EXTENSION: &str = "fjson";
-pub const FILTER_NAME: &str = "Foreman graph (*.fjson)";
+pub const FILTER_NAME: &str = "Foreskin graph (*.fjson)";
 
 /// "Foreskin - <file name>[*]".
 pub fn title(path: Option<&Path>, dirty: bool) -> String {

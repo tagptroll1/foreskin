@@ -8,7 +8,7 @@ use std::sync::Mutex;
 
 use serde_json::{Value, json};
 
-use super::{TempDir, assets, fake_install, png, solid};
+use super::{TempDir, assets, factorio_version_of, fake_install, png, solid};
 use crate::icons::read_foic;
 use crate::import::export::{localised_names, section};
 use crate::import::preset::{FAILURE_LOG, ImportObserver};
@@ -52,7 +52,8 @@ impl FactorioRunner for FakeFactorio {
                     .join("foremanexport_2.0.0/instrument-after-data.lua")
                     .is_file()
             );
-            assert!(self.mods.join("foremanexport_2.0.0/info.json").is_file());
+            // Marked for the installed 2.1, which refuses mods made for 2.0.
+            assert_eq!(factorio_version_of(&self.mods.join("foremanexport_2.0.0")), "2.1");
             assert_eq!(mod_entry(&self.mods, "foremanexport"), Some(true));
         }
         Ok(match if creating { &self.create } else { &self.export } {
@@ -117,7 +118,7 @@ struct Setup {
 impl Setup {
     fn new(tag: &str) -> Self {
         let tree = TempDir::new(tag);
-        let install = fake_install(&tree, "game", "2.0.28");
+        let install = fake_install(&tree, "game", "2.1.25");
         tree.write(
             "game/mods/mod-list.json",
             r#"{"mods": [{"name": "base", "enabled": true}]}"#,

@@ -9,7 +9,7 @@ pub const LOAD_FAILED: &str = "This save file is too old or corrupt. Try opening
      release and saving it again, then open the new file here.";
 pub const IMPORT_FAILED: &str = "Could not import this file. See log for more details.";
 pub const DEFAULT_PRESET_REMOVED: &str =
-    "The default preset (Factorio 2.0 Vanilla) has been removed. Please re-install / re-download Foreman";
+    "The default preset (Factorio 2.0 Vanilla) has been removed. Please re-install / re-download Foreskin";
 
 pub fn preset_removed(name: &str) -> String {
     format!("The current preset ({name}) has been removed. Switching to the default preset (Factorio 2.0 Vanilla)")
