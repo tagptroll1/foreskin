@@ -55,7 +55,7 @@ fn frame(scene: &mut Scene, view: &NodeView, layout: &NodeLayout, highlighted: b
         scene.brush.flag(flag, 7.0, Color32::from_rgb(255, 127, 80));
     }
 
-    if scene.style == Style::Regular {
+    if scene.style.detailed() {
         match view.kind {
             NodeViewKind::Supplier(_) => supplier::draw(scene, view, layout),
             NodeViewKind::Consumer(_) => consumer::draw(scene, view, layout),
@@ -119,7 +119,7 @@ pub fn draw(scene: &mut Scene, view: &NodeView, layout: &NodeLayout, highlighted
         tab::draw(scene, tab_view, area, view.direction);
     }
     if let NodeViewKind::Recipe(shown) = &view.kind
-        && scene.style == Style::Regular
+        && scene.style.detailed()
     {
         recipe::draw_buildings(scene, view, shown, layout);
     }

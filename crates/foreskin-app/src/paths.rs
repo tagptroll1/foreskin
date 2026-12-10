@@ -31,6 +31,8 @@ pub struct UserPaths {
     pub settings: PathBuf,
     pub presets: PathBuf,
     pub saves: PathBuf,
+    /// Where "Export Image" starts.
+    pub exports: PathBuf,
     pub log: PathBuf,
 }
 
@@ -40,6 +42,7 @@ impl UserPaths {
             settings: config_dir.join("settings.json"),
             presets: data_dir.join("presets"),
             saves: data_dir.join("Saved Graphs"),
+            exports: data_dir.join("Exported Graphs"),
             log: data_dir.join("foreskin.log"),
         }
     }

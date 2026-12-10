@@ -7,6 +7,7 @@ pub mod canvas;
 pub mod chooser;
 pub mod document;
 pub mod editors;
+pub mod export;
 pub mod icons;
 pub mod loading;
 pub mod logging;

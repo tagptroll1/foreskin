@@ -1308,6 +1308,7 @@ dependencies = [
  "eframe",
  "foreskin-data",
  "foreskin-graph",
+ "image",
  "log",
  "rfd",
  "serde",

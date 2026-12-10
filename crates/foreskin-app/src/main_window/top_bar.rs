@@ -6,26 +6,18 @@ use foreskin_graph::graph::RateUnit;
 use super::Action;
 use crate::settings::store::Settings;
 
-const NOT_PORTED: &str = "Not ported yet";
 const VERSION: &str = concat!("v", env!("CARGO_PKG_VERSION"));
 const BUTTON_SIZE: egui::Vec2 = vec2(110.0, 24.0);
 
-/// A button of the grid; without an action it is not ported yet.
+/// A button of the grid.
 #[derive(Debug, Clone, Copy)]
 struct ButtonSpec {
     label: &'static str,
-    action: Option<Action>,
+    action: Action,
 }
 
 const fn wired(label: &'static str, action: Action) -> ButtonSpec {
-    ButtonSpec {
-        label,
-        action: Some(action),
-    }
-}
-
-const fn unported(label: &'static str) -> ButtonSpec {
-    ButtonSpec { label, action: None }
+    ButtonSpec { label, action }
 }
 
 /// Rows of the button grid.
@@ -38,7 +30,7 @@ const BUTTONS: [&[ButtonSpec]; 4] = [
     &[
         wired("Save", Action::Save),
         wired("Add Item", Action::AddItem),
-        unported("Export Image"),
+        wired("Export Image", Action::ExportImage),
     ],
     &[
         wired("Save As", Action::SaveAs),
@@ -56,22 +48,12 @@ fn gridline_label(index: i32, none: &str) -> String {
     }
 }
 
-fn disabled_button(ui: &mut egui::Ui, label: &str, size: egui::Vec2) {
-    ui.add_enabled(false, egui::Button::new(label).min_size(size))
-        .on_disabled_hover_text(NOT_PORTED);
-}
-
 fn buttons(ui: &mut egui::Ui, action: &mut Option<Action>) {
     egui::Grid::new("buttons").show(ui, |ui| {
         for row in BUTTONS {
             for spec in row {
-                match spec.action {
-                    Some(wanted) => {
-                        if ui.add(egui::Button::new(spec.label).min_size(BUTTON_SIZE)).clicked() {
-                            *action = Some(wanted);
-                        }
-                    }
-                    None => disabled_button(ui, spec.label, BUTTON_SIZE),
+                if ui.add(egui::Button::new(spec.label).min_size(BUTTON_SIZE)).clicked() {
+                    *action = Some(spec.action);
                 }
             }
             ui.end_row();
@@ -197,13 +179,8 @@ mod tests {
                 vec!["Load", "Autoconnect"],
             ]
         );
-        let unported: Vec<&str> = BUTTONS
-            .iter()
-            .flat_map(|row| row.iter())
-            .filter(|b| b.action.is_none())
-            .map(|b| b.label)
-            .collect();
-        assert_eq!(unported, ["Export Image"]);
+        let export = BUTTONS[1][2];
+        assert_eq!((export.label, export.action), ("Export Image", Action::ExportImage));
     }
 
     #[test]

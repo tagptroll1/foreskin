@@ -34,12 +34,21 @@ impl Detail {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Style {
     Regular,
+    /// `PrintStyle`, of exported images: regular without the passthrough circles.
+    Print,
     /// Frames, tabs and links only.
     Simple,
     /// One icon per node, `size` graph units wide.
     IconsOnly {
         size: i32,
     },
+}
+
+impl Style {
+    /// Whether nodes show their texts and icons.
+    pub fn detailed(self) -> bool {
+        matches!(self, Self::Regular | Self::Print)
+    }
 }
 
 /// Whether the node counts as on screen; item tabs stick out above and below it.

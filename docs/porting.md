@@ -18,7 +18,7 @@ C# (`reference/foreman2/Foreman/...`) -> Rust. Status: todo / wip / done.
 | `Serialization/*` (`.fjson` v7/v8), `ProductionGraphViewer.{ApplySaveUi,ImportNodesFromDocument}`, `ProductionGraphView/NodeCopyOptions.cs` | `foreskin-graph::save` | done (grid alignment of imported nodes and the preset choice on load are left to the app) |
 | `Graph/*` (session, editor, autoconnect, view models), clipboard / align / add-node / selection logic of `ProductionGraphViewer` and `Elements/*`, `GridManager.AlignToGrid`, recipe module commands and fixes | `foreskin-graph::session` | done (view models are on-demand snapshots, events come from `Session::take_events`, node ids carry no epoch: `Session::epoch` changes on clear, no attach/detach) |
 | `ProductionGraphView/*` (canvas, elements, links, grid, annotations), `Controls/GraphicsStuff.cs` | `foreskin-app::canvas` | wip (done: view, grid, selection, moving, delete, node frame, tabs, links, supplier/consumer/passthrough/spoil/plant nodes, recipe nodes (`canvas/recipe`) with level of detail, simple and icon views, link dragging and context menus (`canvas/interact`), clipboard, autoconnect, tooltips and the selection summary (`canvas/tooltips`), `PointingArrowRenderer` (`canvas/guide_arrows`), annotations (`canvas/annotations`)) |
-| `Forms/MainForm*` (top bar, file flows), `UserMessages.cs`, `DataReloadForm*`, `DataCaching/ErrorLogging.cs`, `AppVersion.cs`, `Program.cs` | `foreskin-app::{main_window,document,loading,messages,logging,paths,icons}` | wip (Export Image is disabled; Show Graph Summary opens `summary::SummaryWindow`; Settings opens `settings::SettingsWindow`, a preset change goes through `Pending::Reload`) |
+| `Forms/MainForm*` (top bar, file flows), `UserMessages.cs`, `DataReloadForm*`, `DataCaching/ErrorLogging.cs`, `AppVersion.cs`, `Program.cs` | `foreskin-app::{main_window,document,loading,messages,logging,paths,icons}` | wip (Export Image opens `export::ExportWindow`; Show Graph Summary opens `summary::SummaryWindow`; Settings opens `settings::SettingsWindow`, a preset change goes through `Pending::Reload`) |
 | `Controls/IRChooserPanel*`, `ChooserIconGrid`, `ChooserLayout`, `RecipeToolTip`, `ProductionGraphViewer.{AddItem,AddNewNode}`, `EditPanelScreenLayout.GetChooserTopLeft` | `foreskin-app::chooser` | done (`RecipePanel` is not part of the chooser; the card is `canvas::tooltips::recipe_card`) |
 | `Controls/EditRecipePanel*`, `EditFlowPanel*`, `ProductionGraphViewer.{EditNode,EditRecipeNode}`, `EditPanelScreenLayout`, `EditPanelViewportLayout` | `foreskin-app::editors` | done |
 | `Forms/SettingsForm*`, `SciencePacksLoadForm`, `SavefileLoadForm` | `foreskin-app::settings::{options,window,presets_tab,enabled_tab,graph_tab,science}` | wip (presets, enabled objects with science pack selection and graph options are done. Import new preset and load enabled objects from a save file open `presets::{import,savefile}`; compare presets opens `presets::compare`. Not ported: deleting presets, multi-select check toggling in the object lists, the recipe tooltip on hover in the recipe list, "Enable Dark Mode" only switches the graph canvas) |
@@ -27,12 +27,30 @@ C# (`reference/foreman2/Foreman/...`) -> Rust. Status: todo / wip / done.
 | `PresetSelectionForm*`, `ProductionGraphViewer.ResolveChosenPresetAsync` | `foreskin-app::presets::select`, `main_window::preset_choice` | done (opening a graph compares the presets on a thread: the graph's own preset if it matches, else the selection window; `Reload` and `New` skip it) |
 | `Forms/PresetComparatorForm*` | `foreskin-data::compare` (diff, row colors, filters), `foreskin-app::presets::compare` (window) | done (new Qualities tab; the window is opened from the Presets tab of Settings with 2+ presets. Not ported: icons in the lists, the recipe tooltip drawing (a plain text hover shows both sides), the preset lists are the valid presets rather than `.pjson` + `.dat` files) |
 | `Forms/GraphSummaryForm*` | `foreskin-graph::summary` (tables, rows, sorting, filters, CSV text; `summarize`), `foreskin-app::summary` (window) | done (buildings, items/fluids and key nodes tabs with the C# columns, texts, sorting and filters; "Export CSV" is "Copy as text" and copies the same CSV to the clipboard; the lists are `egui::Grid`s since `egui_extras` is not a dependency) |
-| `Forms/ImageExportForm*` | `foreskin-app::export` | todo |
+| `Forms/ImageExportForm*`, the `FullGraph` mode of `ProductionGraphViewer.Paint` | `foreskin-app::export` (form, offscreen render, see "Image export"), `canvas::graph` (drawing shared with the canvas) | done |
 | `Properties/Settings*`, `Settings.cs` | `foreskin-app::settings::store` | done |
+
+## Image export
+
+The image is drawn by the canvas's own code (`canvas::graph::paint_full`) into egui shapes of
+a headless `egui::Context`, tessellated, and rasterized on the CPU (`export::raster`:
+premultiplied alpha, bilinear textures, anti-aliasing from egui's feathering). The context is
+new for each export, so all the textures it uses (font atlas and icons) come back in its
+output. This needs no GPU or window (the tests run headless), no extra dependency and no tie
+to eframe's backend, and the image size is not limited by a maximum texture size; a wgpu or
+glow read-back would be. The price is that large images take a while on the UI thread, and
+images over 2 GiB are refused with the save error.
+
+As in C# the image has the print style (regular nodes whatever the zoom or icon view, no
+passthrough circles), the chosen level of detail and no grid, selection, tooltips or arrows
+to off screen nodes. The background is the canvas's.
 
 ## Known C# quirks
 
 Ported as-is.
+
+- "Limit to View" applies the chosen scale before the view offset and the half view size,
+  which are not scaled, so at scales other than the view's the image is shifted.
 
 - The preset comparer's module hover text has no line break between the pollution and quality
   lines, its module comparison tests the speed bonus twice and never the pollution bonus, and
@@ -183,6 +201,7 @@ without GDI+.
 - "Help / Git repo" opens the Foreskin repository.
 - File dialogs start in the folder of `LastSaveFileLocation`, else `<data dir>/Saved Graphs`, and
   only list `.fjson` (no old `.json` files).
+- "Export Image" starts in `<data dir>/Exported Graphs` (C#: next to the executable).
 - The top bar is always dark, whatever `FlagDarkMode` says.
 - The log is `<data dir>/foreskin.log`, with UTC times.
 - Gridline settings out of the dropdown's range are clamped (C# throws).

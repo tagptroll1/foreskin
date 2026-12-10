@@ -5,7 +5,8 @@
 pub mod annotations;
 mod consumer;
 mod dialogs;
-mod grid;
+pub mod graph;
+pub mod grid;
 pub mod guide_arrows;
 pub mod interact;
 pub mod layout;
@@ -32,7 +33,6 @@ use foreskin_data::icons::IconEntry;
 use foreskin_data::model::{DataCache, DataObject, FRange, Icon};
 use foreskin_graph::annotations::AnnotationId;
 use foreskin_graph::graph::Bounds;
-use foreskin_graph::links::LinkType;
 use foreskin_graph::nodes::{NodeId, Point};
 use foreskin_graph::quality::ItemQualityPair;
 use foreskin_graph::session::{Connect, Grid, NodeViewKind};
@@ -214,6 +214,12 @@ impl Canvas {
     pub fn select_only(&mut self, id: AnnotationId) {
         self.controller.selected.clear();
         self.controller.annotations.selected = [id].into();
+    }
+
+    /// `ClearSelection`: nothing stays selected.
+    pub fn clear_selection(&mut self) {
+        self.controller.selected.clear();
+        self.controller.annotations.selected.clear();
     }
 
     /// The chooser is gone: stops drawing the link that asked for it.
@@ -497,45 +503,9 @@ impl Canvas {
             data: session.data(),
             textures: &mut self.textures,
         };
-        let by_id: HashMap<_, _> = layouts.iter().map(|node| (node.id, node)).collect();
-        let links = session.link_views();
-        let widths = link::link_widths(session, &links, options.dynamic_link_width);
-
-        let icons_only = matches!(style, Style::IconsOnly { .. });
-        let arrows = options.arrows_on_links && !options.dynamic_link_width && !icons_only;
-        let mut widest: HashMap<_, f32> = HashMap::new();
-        for (link, &width) in links.iter().zip(&widths) {
-            for id in [link.supplier, link.consumer] {
-                let entry = widest.entry(id).or_default();
-                *entry = entry.max(width);
-            }
-            let (Some(supplier), Some(consumer)) = (by_id.get(&link.supplier), by_id.get(&link.consumer)) else {
-                continue;
-            };
-            let from = supplier.tab(LinkType::Output, link.item);
-            let to = consumer.tab(LinkType::Input, link.item);
-            let (Some(from), Some(to)) = (from, to) else {
-                continue;
-            };
-            // The icon view joins the icons.
-            let (start, end) = if icons_only {
-                (supplier.center, consumer.center)
-            } else {
-                (
-                    from.connection_point(link.supplier_direction),
-                    to.connection_point(link.consumer_direction),
-                )
-            };
-            let (_, segments) = link::curve(start, end, link.supplier_direction, link.consumer_direction);
-            let color = scene.item_color(link.item);
-            link::draw(&scene.brush, &segments, width, color, arrows);
-        }
-
         let highlighted = self.controller.highlighted(modifiers);
-        for (node_view, layout) in nodes.iter().zip(&layouts) {
-            let width = widest.get(&layout.id).copied().unwrap_or(0.0);
-            node::draw(&mut scene, node_view, layout, highlighted.contains(&layout.id), width);
-        }
+        graph::draw(&mut scene, session, &nodes, &layouts, &highlighted);
+        let arrows = graph::link_arrows(&scene);
 
         if let Some(link) = self.controller.link().or(self.controller.held_link.as_ref()) {
             for line in link.lines(session, &layouts, options.links()) {

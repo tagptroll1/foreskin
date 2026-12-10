@@ -1,6 +1,7 @@
 //! The main window (`MainForm`): the top bar, the graph canvas, the file flows and the modal
 //! windows.
 
+mod export;
 mod modals;
 mod panels;
 mod preset_choice;
@@ -21,6 +22,7 @@ use crate::canvas::Canvas;
 use crate::chooser::Choosers;
 use crate::document::{self, Answer, Decision, Document, SavePrompt};
 use crate::editors::Editors;
+use crate::export::ExportWindow;
 use crate::loading::{DEFAULT_PRESET, PresetLoad, choose_preset};
 use crate::messages::{self, Message};
 use crate::paths::AppPaths;
@@ -54,6 +56,7 @@ pub enum Action {
     AddRecipe,
     Settings,
     Summary,
+    ExportImage,
 }
 
 impl Action {
@@ -84,6 +87,7 @@ pub struct MainWindow {
     properties: PropertiesWindow,
     settings_window: Option<SettingsWindow>,
     summary: Option<SummaryWindow>,
+    export: Option<ExportWindow>,
     load: Option<(PresetLoad, Pending)>,
     /// A graph file being compared with the presets.
     comparison: Option<(Comparison, Pending)>,
@@ -110,6 +114,7 @@ impl MainWindow {
             properties: PropertiesWindow::default(),
             settings_window: None,
             summary: None,
+            export: None,
             paths,
             settings,
             document: None,
@@ -134,6 +139,7 @@ impl MainWindow {
             || !self.messages.is_empty()
             || self.settings_window.is_some()
             || self.summary.is_some()
+            || self.export.is_some()
             || self.properties.is_open()
     }
 
@@ -207,6 +213,7 @@ impl MainWindow {
             Action::AddRecipe => self.add_node(ctx, false),
             Action::Settings => self.open_settings(),
             Action::Summary => self.open_summary(),
+            Action::ExportImage => self.open_export(),
         }
     }
 
@@ -538,6 +545,7 @@ impl eframe::App for MainWindow {
         self.show_properties(&ctx);
         self.show_settings(&ctx);
         self.show_summary(&ctx);
+        self.show_export(&ctx);
         self.show_preset_choice(&ctx);
         self.show_modals(&ctx);
         self.update_title(&ctx);
