@@ -13,6 +13,7 @@ pub struct GridColors {
     pub background: Color32,
     /// Shown instead of minor lines too close to draw.
     pub fill: Color32,
+    pub minor: Color32,
     pub major: Color32,
 }
 
@@ -22,13 +23,16 @@ impl GridColors {
         if dark {
             Self {
                 background: Color32::from_rgb(23, 23, 23),
-                fill: Color32::from_rgb(23, 23, 23),
-                major: Color32::from_rgb(124, 124, 124),
+                // About as bright as the minor lines and gaps average out to.
+                fill: Color32::from_rgb(28, 28, 28),
+                minor: Color32::from_rgb(40, 40, 40),
+                major: Color32::from_rgb(65, 65, 65),
             }
         } else {
             Self {
                 background: Color32::WHITE,
                 fill: Color32::from_rgb(240, 240, 240),
+                minor: Color32::from_rgb(230, 230, 230),
                 major: Color32::from_rgb(200, 200, 200),
             }
         }
@@ -77,7 +81,7 @@ pub fn draw(brush: &Brush, minor: i32, major: i32, colors: GridColors) {
     let scale = brush.view.scale;
     if minor > 0 {
         if drawn(width, scale, minor) {
-            draw_lines(brush, minor, Color32::from_rgb(230, 230, 230));
+            draw_lines(brush, minor, colors.minor);
         } else {
             brush.painter.rect_filled(brush.view.rect, 0.0, colors.fill);
         }
@@ -93,7 +97,88 @@ pub fn draw_locked_axis(brush: &Brush, at: Point) {
 
 #[cfg(test)]
 mod tests {
+    use eframe::egui::{self, Rect, Shape, pos2, vec2};
+
     use super::*;
+    use crate::canvas::transform::Viewport;
+
+    /// The colors of the lines and fills `draw` paints at `scale`.
+    fn painted(scale: f32, colors: GridColors) -> (Vec<Color32>, Vec<Color32>) {
+        let ctx = egui::Context::default();
+        let area = Rect::from_min_size(pos2(0.0, 0.0), vec2(800.0, 600.0));
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let painter = egui::Painter::new(ui.ctx().clone(), egui::LayerId::background(), area);
+            let brush = Brush {
+                painter: &painter,
+                view: Viewport {
+                    offset: Point { x: 0, y: 0 },
+                    scale,
+                    rect: area,
+                },
+            };
+            draw(&brush, 12, 60, colors);
+        });
+        // There is no painter to hand the font textures to.
+        output.textures_delta.clear();
+        let mut lines = Vec::new();
+        let mut fills = Vec::new();
+        for clipped in output.shapes {
+            match clipped.shape {
+                Shape::LineSegment { stroke, .. } => lines.push(stroke.color),
+                Shape::Rect(rect) => fills.push(rect.fill),
+                _ => {}
+            }
+        }
+        lines.sort_by_key(Color32::r);
+        lines.dedup();
+        (lines, fills)
+    }
+
+    #[test]
+    fn draw_takes_its_colors_from_the_theme() {
+        for dark in [false, true] {
+            let colors = GridColors::new(dark);
+            // Distinct from any real theme, so a hardcoded color would show.
+            let marked = GridColors {
+                minor: Color32::from_rgb(1, 2, 3),
+                major: Color32::from_rgb(4, 5, 6),
+                ..colors
+            };
+            assert_eq!(painted(1.0, marked).0, [marked.minor, marked.major]);
+            assert_eq!(painted(0.4, marked), (vec![marked.major], vec![marked.fill]));
+        }
+    }
+
+    #[test]
+    fn light_colors_are_foremans() {
+        let colors = GridColors::new(false);
+        assert_eq!(colors.background, Color32::WHITE);
+        assert_eq!(colors.fill, Color32::from_gray(240));
+        assert_eq!(colors.minor, Color32::from_gray(230));
+        assert_eq!(colors.major, Color32::from_gray(200));
+    }
+
+    #[test]
+    fn dark_lines_are_dim_but_distinct() {
+        let colors = GridColors::new(true);
+        for color in [colors.background, colors.minor, colors.major] {
+            assert_eq!(color, Color32::from_gray(color.r()), "not gray");
+        }
+        assert_eq!(colors.background, Color32::from_gray(23));
+        assert!(colors.minor.r() <= 50 && colors.major.r() <= 80);
+        assert!(colors.minor.r() >= colors.background.r() + 12);
+        assert!(colors.major.r() >= colors.minor.r() + 20);
+    }
+
+    #[test]
+    fn dark_fill_matches_the_lines_it_replaces() {
+        let colors = GridColors::new(true);
+        // The share of the area one pixel lines cover when `MIN_SPACING` apart.
+        let covered = 1.0 - (1.0 - 1.0 / MIN_SPACING).powi(2);
+        let background = f32::from(colors.background.r());
+        let average = background + covered * (f32::from(colors.minor.r()) - background);
+        assert!((f32::from(colors.fill.r()) - average).abs() <= 2.0);
+    }
 
     #[test]
     fn lines_are_multiples_of_the_unit() {
