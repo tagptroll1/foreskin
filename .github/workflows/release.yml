@@ -1,9 +1,12 @@
 name: Release
 
-# Push a tag like v0.2.0 -> builds Linux + Windows, attaches zips to a draft release.
+# Builds the Linux tarball, the Windows zip and the Windows installer.
+# Push a tag like v0.2.0 to attach them to a draft release, or run the workflow by hand
+# and download them from the run's artifacts.
 on:
   push:
     tags: ['v*']
+  workflow_dispatch:
 
 env:
   CARGO_TERM_COLOR: always
@@ -18,10 +21,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-latest
+          # The oldest hosted Ubuntu: the binary needs at least the glibc it was built with.
+          - os: ubuntu-22.04
+            system: linux
             target: x86_64-unknown-linux-gnu
             exe: foreskin
           - os: windows-latest
+            system: windows
             target: x86_64-pc-windows-msvc
             exe: foreskin.exe
     runs-on: ${{ matrix.os }}
@@ -29,30 +35,51 @@ jobs:
       - uses: actions/checkout@v7
       - name: Linux build deps (winit/xkb)
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libwayland-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev
+        run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libwayland-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev imagemagick
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --workspace --locked --release
       - run: cargo build --release --locked --target ${{ matrix.target }} -p foreskin-app
-      - name: Package
+      - name: Version
         shell: bash
         run: |
-          name=foreskin-${GITHUB_REF_NAME}-${{ matrix.target }}
-          mkdir -p "dist/$name"
-          cp "target/${{ matrix.target }}/release/${{ matrix.exe }}" "dist/$name/"
-          cp -r assets/. "dist/$name/"
-          cp LICENSE.md README.md "dist/$name/"
-          cd dist
-          if [ "$RUNNER_OS" = "Windows" ]; then 7z a "$name.zip" "$name"; else zip -r "$name.zip" "$name"; fi
+          if [ "$GITHUB_REF_TYPE" = tag ]; then version=${GITHUB_REF_NAME#v}; else version=dev-${GITHUB_SHA::7}; fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      - name: Bundle
+        shell: bash
+        run: |
+          name=foreskin-$VERSION-${{ matrix.system }}-x86_64
+          mkdir -p dist
+          bash packaging/bundle.sh ${{ matrix.system }} "target/${{ matrix.target }}/release/${{ matrix.exe }}" "stage/$name"
+          if [ "$RUNNER_OS" = Windows ]; then
+            # The MSVC runtime, so that a fresh Windows needs no redistributable.
+            for dll in msvcp140 vcruntime140 vcruntime140_1; do
+              cp "/c/Windows/System32/$dll.dll" "stage/$name/"
+            done
+            (cd stage && 7z a "../dist/$name.zip" "$name")
+          else
+            convert 'assets/Foreman2.ico[1]' "stage/$name/foreskin.png"
+            tar -C stage -czf "dist/$name.tar.gz" "$name"
+          fi
+          echo "BUNDLE=$name" >> "$GITHUB_ENV"
+      - name: Windows installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          choco install innosetup --version=6.4.3 --allow-downgrade -y --no-progress
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$env:VERSION" "/DSourceDir=$PWD\stage\$env:BUNDLE" "/O$PWD\dist" packaging\windows\foreskin.iss
       - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.target }}
-          path: dist/*.zip
+          path: dist/*
+          if-no-files-found: error
 
   release:
     needs: build
+    if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v8
@@ -61,5 +88,5 @@ jobs:
           merge-multiple: true
       - uses: softprops/action-gh-release@v3
         with:
-          files: dist/*.zip
+          files: dist/*
           draft: true

@@ -15,10 +15,18 @@ What differs from Foreman, including what is still missing, is listed in
 
 ## Install
 
-Download the zip for your system from the Releases page, unpack it and run `foreskin`
-(`foreskin.exe` on Windows). Keep the files next to the binary: they hold the bundled presets,
-graphics and export mods. With nix, `nix build` builds the app. To build by hand see
-[Build](#build).
+Download the file for your system from the Releases page.
+
+- **Windows**: run `foreskin-<version>-windows-x86_64-setup.exe`, or unpack the `.zip` and run
+  `foreskin.exe`. The files are not signed, so SmartScreen may ask: **More info**, **Run anyway**.
+- **Linux** (x86_64, glibc 2.35 or newer, e.g. Ubuntu 22.04, Debian 12, Fedora 36, Arch): unpack
+  the `.tar.gz` and run `./foreskin`, or `./install.sh` to add it to the application menu
+  (`./install.sh --uninstall` removes it). File dialogs need an XDG desktop portal, which common
+  desktops include.
+- **NixOS / nix**: the Linux download does not run on NixOS; use `nix build`.
+
+Keep the files next to the binary: they hold the bundled presets, graphics and export mods. To
+build by hand see [Build](#build).
 
 The Factorio 2.0 Vanilla and Space Age presets are included. Vanilla loads by default. For a
 modded game, [import a preset](#presets).
@@ -221,8 +229,10 @@ Test: `cargo test --workspace`. Lint: `cargo clippy --workspace --all-targets --
 
 ## Releases
 
-Push a `vX.Y.Z` tag: GitHub Actions builds Linux and Windows zips and attaches them to a draft
-release.
+Push a `vX.Y.Z` tag: GitHub Actions builds the Linux `.tar.gz`, the Windows `.zip` and the Windows
+installer and attaches them to a draft release. To get the files without a release, run the
+**Release** workflow by hand (Actions tab, or `gh workflow run release.yml`) and download its
+artifacts; they can be shared directly. `packaging/` holds the bundle script and installers.
 
 ## License
 
