@@ -41,7 +41,8 @@ jobs:
           targets: ${{ matrix.target }}
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --workspace --locked --release
-      - run: cargo build --release --locked --target ${{ matrix.target }} -p foreskin-app
+      # No --target: the runner's host is the target, and target/release reuses the test build.
+      - run: cargo build --release --locked -p foreskin-app
       - name: Version
         shell: bash
         run: |
@@ -52,7 +53,7 @@ jobs:
         run: |
           name=foreskin-$VERSION-${{ matrix.system }}-x86_64
           mkdir -p dist
-          bash packaging/bundle.sh ${{ matrix.system }} "target/${{ matrix.target }}/release/${{ matrix.exe }}" "stage/$name"
+          bash packaging/bundle.sh ${{ matrix.system }} "target/release/${{ matrix.exe }}" "stage/$name"
           if [ "$RUNNER_OS" = Windows ]; then
             (cd stage && 7z a "../dist/$name.zip" "$name")
           else
