@@ -99,14 +99,15 @@ impl FactorioRunner for ProcessRunner {
         if cancel.is_cancelled() {
             return Ok(RunResult::cancelled());
         }
-        let mut command = Command::new(exe);
+        let launch = Launch::for_exe(exe, is_nixos());
+        let mut command = launch.command(exe);
         command
             .args(args)
             .current_dir(work_dir)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped());
         hide_window(&mut command);
-        let mut child = command.spawn()?;
+        let mut child = command.spawn().map_err(|error| launch.explain(error))?;
 
         let mut stdout = child.stdout.take();
         // Drained on its own thread so that a full pipe cannot stall Factorio.
@@ -141,6 +142,59 @@ impl FactorioRunner for ProcessRunner {
         let output = String::from_utf8_lossy(&bytes).into_owned();
         Ok(RunResult::finished(output, status.code().unwrap_or(-1)))
     }
+}
+
+/// Runs generic-Linux programs on NixOS (from the `programs.steam` FHS env).
+pub const STEAM_RUN: &str = "steam-run";
+
+/// How Factorio is started.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Launch {
+    Direct,
+    /// NixOS has no `/bin/bash` (Steam's `bin/x64/factorio` is a bash script) and no generic
+    /// dynamic loader (the real binary), so both only run inside steam-run's FHS env.
+    SteamRun,
+}
+
+impl Launch {
+    /// Store paths are built for NixOS (e.g. nixpkgs' `factorio`) and run as they are.
+    pub fn for_exe(exe: &Path, nixos: bool) -> Self {
+        let resolved = exe.canonicalize().unwrap_or_else(|_| exe.to_path_buf());
+        if nixos && !resolved.starts_with("/nix/store") {
+            Self::SteamRun
+        } else {
+            Self::Direct
+        }
+    }
+
+    pub fn command(self, exe: &Path) -> Command {
+        match self {
+            Self::Direct => Command::new(exe),
+            Self::SteamRun => {
+                let mut command = Command::new(STEAM_RUN);
+                command.arg(exe);
+                command
+            }
+        }
+    }
+
+    /// A missing steam-run would otherwise read as a missing Factorio.
+    pub fn explain(self, error: io::Error) -> io::Error {
+        match (self, error.kind()) {
+            (Self::SteamRun, io::ErrorKind::NotFound) => io::Error::new(
+                io::ErrorKind::NotFound,
+                format!(
+                    "NixOS runs Factorio through {STEAM_RUN}, which is not on PATH \
+                     (enable programs.steam or install steam-run)"
+                ),
+            ),
+            _ => error,
+        }
+    }
+}
+
+fn is_nixos() -> bool {
+    cfg!(target_os = "linux") && Path::new("/etc/NIXOS").exists()
 }
 
 /// Keeps Windows from opening a console window for the child.

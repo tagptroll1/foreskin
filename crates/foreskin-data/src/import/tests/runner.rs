@@ -77,6 +77,28 @@ fn a_cancelled_token_starts_nothing() {
     assert_eq!(result.unwrap(), RunResult::cancelled());
 }
 
+#[test]
+fn nixos_runs_generic_linux_factorio_through_steam_run() {
+    let steam = Path::new("/home/u/.steam/steam/steamapps/common/Factorio/bin/x64/factorio");
+    assert_eq!(Launch::for_exe(steam, true), Launch::SteamRun);
+    assert_eq!(Launch::for_exe(steam, false), Launch::Direct);
+    // nixpkgs' factorio is patched for NixOS.
+    let packaged = Path::new("/nix/store/abc-factorio-2.0/bin/factorio");
+    assert_eq!(Launch::for_exe(packaged, true), Launch::Direct);
+
+    let command = Launch::SteamRun.command(steam);
+    assert_eq!(command.get_program(), STEAM_RUN);
+    assert_eq!(command.get_args().collect::<Vec<_>>(), [steam.as_os_str()]);
+    assert_eq!(Launch::Direct.command(steam).get_program(), steam.as_os_str());
+}
+
+#[test]
+fn a_missing_steam_run_is_named_in_the_error() {
+    let missing = || std::io::Error::from(std::io::ErrorKind::NotFound);
+    assert!(Launch::SteamRun.explain(missing()).to_string().contains(STEAM_RUN));
+    assert!(!Launch::Direct.explain(missing()).to_string().contains(STEAM_RUN));
+}
+
 #[cfg(unix)]
 mod process {
     use std::time::{Duration, Instant};
