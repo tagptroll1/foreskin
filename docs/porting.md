@@ -1,12 +1,14 @@
 # Porting map
 
-C# (`reference/foreman2/Foreman/...`) -> Rust. Status: todo / wip / done.
+Upstream: <https://github.com/DanielKote/Foreman2> at rev
+`f3dcc54805b3a49a7248a18ec3299a5235889d5d`. C# paths below are relative to its `Foreman/`
+directory (tests: `ForemanTest/`). Status: todo / wip / done.
 
 | C# area | Rust | Status |
 |---|---|---|
 | `DataCaching/DataTypes/*` (items, recipes, entities, quality, tech) | `foreskin-data::model` | done |
 | `DataCaching/DataCache.cs`, `InfoPackageClasses.cs`, `Loading/DataCache{Store,Bootstrap,ImportHandlers,FluidLimits,RecipeFilters}.cs` | `foreskin-data::model` (`LoadAllData` belongs to `load`) | done |
-| `DataCaching/ForemanIconCacheFile.cs`, `IconCache.cs` (FOIC `.dat`) | `foreskin-data::icons` | wip (`CombineIcons` not ported) |
+| `DataCaching/ForemanIconCacheFile.cs`, `IconCache.cs` (FOIC `.dat`) | `foreskin-data::icons` | wip (missing M11) |
 | `DataCaching/Loading/{PresetDataLoader,EntityDataLoader,PresetLoadSession,PresetCraftingCompatibility,BaselineQualities}.cs`, `PresetProcessor.cs`, `PresetJson.cs`, `PresetExportFormat.cs`, `DataCache.LoadAllData` | `foreskin-data::load` | done |
 | `DataCaching/Loading/{DataCachePostLoadProcessor,ItemAvailabilityFixpoint}.cs` | `foreskin-data::load::post` | done |
 | Enabled-object logic of `Forms/{SettingsForm,SciencePacksLoadForm,SavefileLoadForm,EnabledObjectsIconIndex}.cs`, `MainForm.SettingsButton_Click`, `ProductionGraphViewer.ApplySaveUi` | `foreskin-data::enabled` | done |
@@ -17,11 +19,11 @@ C# (`reference/foreman2/Foreman/...`) -> Rust. Status: todo / wip / done.
 | `Forms/{TextPropertiesForm,ShapePropertiesForm}*` | `foreskin-app::annotations` | done (`FontDialog` is a size input and style check boxes: the font family is kept from the file or the settings, not chosen, and all text is drawn in egui's font) |
 | `Serialization/*` (`.fjson` v7/v8), `ProductionGraphViewer.{ApplySaveUi,ImportNodesFromDocument}`, `ProductionGraphView/NodeCopyOptions.cs` | `foreskin-graph::save` | done (grid alignment of imported nodes and the preset choice on load are left to the app) |
 | `Graph/*` (session, editor, autoconnect, view models), clipboard / align / add-node / selection logic of `ProductionGraphViewer` and `Elements/*`, `GridManager.AlignToGrid`, recipe module commands and fixes | `foreskin-graph::session` | done (view models are on-demand snapshots, events come from `Session::take_events`, node ids carry no epoch: `Session::epoch` changes on clear, no attach/detach) |
-| `ProductionGraphView/*` (canvas, elements, links, grid, annotations), `Controls/GraphicsStuff.cs` | `foreskin-app::canvas` | wip (done: view, grid, selection, moving, delete, node frame, tabs, links, supplier/consumer/passthrough/spoil/plant nodes, recipe nodes (`canvas/recipe`) with level of detail, simple and icon views, link dragging and context menus (`canvas/interact`), clipboard, autoconnect, tooltips and the selection summary (`canvas/tooltips`), `PointingArrowRenderer` (`canvas/guide_arrows`), annotations (`canvas/annotations`)) |
-| `Forms/MainForm*` (top bar, file flows), `UserMessages.cs`, `DataReloadForm*`, `DataCaching/ErrorLogging.cs`, `AppVersion.cs`, `Program.cs` | `foreskin-app::{main_window,document,loading,messages,logging,paths,icons}` | wip (Export Image opens `export::ExportWindow`; Show Graph Summary opens `summary::SummaryWindow`; Settings opens `settings::SettingsWindow`, a preset change goes through `Pending::Reload`) |
+| `ProductionGraphView/*` (canvas, elements, links, grid, annotations), `Controls/GraphicsStuff.cs` | `foreskin-app::canvas` | done (view, grid, selection, moving, delete, node frame, tabs, links, supplier/consumer/passthrough/spoil/plant nodes, recipe nodes (`canvas/recipe`) with level of detail, simple and icon views, link dragging and context menus (`canvas/interact`), clipboard, autoconnect, tooltips and the selection summary (`canvas/tooltips`), `PointingArrowRenderer` (`canvas/guide_arrows`), annotations (`canvas/annotations`)) |
+| `Forms/MainForm*` (top bar, file flows), `UserMessages.cs`, `DataReloadForm*`, `DataCaching/ErrorLogging.cs`, `AppVersion.cs`, `Program.cs` | `foreskin-app::{main_window,document,loading,messages,logging,paths,icons}` | wip (missing M1, M2; Export Image opens `export::ExportWindow`; Show Graph Summary opens `summary::SummaryWindow`; Settings opens `settings::SettingsWindow`, a preset change goes through `Pending::Reload`) |
 | `Controls/IRChooserPanel*`, `ChooserIconGrid`, `ChooserLayout`, `RecipeToolTip`, `ProductionGraphViewer.{AddItem,AddNewNode}`, `EditPanelScreenLayout.GetChooserTopLeft` | `foreskin-app::chooser` | done (`RecipePanel` is not part of the chooser; the card is `canvas::tooltips::recipe_card`) |
 | `Controls/EditRecipePanel*`, `EditFlowPanel*`, `ProductionGraphViewer.{EditNode,EditRecipeNode}`, `EditPanelScreenLayout`, `EditPanelViewportLayout` | `foreskin-app::editors` | done |
-| `Forms/SettingsForm*`, `SciencePacksLoadForm`, `SavefileLoadForm` | `foreskin-app::settings::{options,window,presets_tab,enabled_tab,graph_tab,science}` | wip (presets, enabled objects with science pack selection and graph options are done. Import new preset and load enabled objects from a save file open `presets::{import,savefile}`; compare presets opens `presets::compare`. Not ported: deleting presets, multi-select check toggling in the object lists, the recipe tooltip on hover in the recipe list, "Enable Dark Mode" only switches the graph canvas) |
+| `Forms/SettingsForm*`, `SciencePacksLoadForm`, `SavefileLoadForm` | `foreskin-app::settings::{options,window,presets_tab,enabled_tab,graph_tab,science}` | wip (presets, enabled objects with science pack selection and graph options are done. Import new preset and load enabled objects from a save file open `presets::{import,savefile}`; compare presets opens `presets::compare`. Missing M4-M8, M12) |
 | `DataCaching/{FactorioPathsProcessor,FactorioInstallValidator,Factorio*Helper,FactorioBenchmarkRunner,IconCacheProcessor}.cs`, logic of `Forms/{PresetImportForm,SavefileLoadForm}.cs`, `Mods/*` (Lua in `assets/mods`) | `foreskin-data::import` | done |
 | `Forms/PresetImportForm*` (dialog), `SavefileLoadForm*` (dialog), `DataReloadForm` (import progress) | `foreskin-app::presets::{import,savefile}` | done (name rules and checks, progress and cancel, overwrite and missing-icons questions) |
 | `PresetSelectionForm*`, `ProductionGraphViewer.ResolveChosenPresetAsync` | `foreskin-app::presets::select`, `main_window::preset_choice` | done (opening a graph compares the presets on a thread: the graph's own preset if it matches, else the selection window; `Reload` and `New` skip it) |
@@ -29,6 +31,116 @@ C# (`reference/foreman2/Foreman/...`) -> Rust. Status: todo / wip / done.
 | `Forms/GraphSummaryForm*` | `foreskin-graph::summary` (tables, rows, sorting, filters, CSV text; `summarize`), `foreskin-app::summary` (window) | done (buildings, items/fluids and key nodes tabs with the C# columns, texts, sorting and filters; "Export CSV" is "Copy as text" and copies the same CSV to the clipboard; the lists are `egui::Grid`s since `egui_extras` is not a dependency) |
 | `Forms/ImageExportForm*`, the `FullGraph` mode of `ProductionGraphViewer.Paint` | `foreskin-app::export` (form, offscreen render, see "Image export"), `canvas::graph` (drawing shared with the canvas) | done |
 | `Properties/Settings*`, `Settings.cs` | `foreskin-app::settings::store` | done |
+
+## Parity audit
+
+Every form, control, menu, shortcut and README section of Foreman, marked `ported` or
+`missing`. "Deviations from C#" below lists ported items that behave differently on purpose.
+
+### Missing
+
+| # | C# | Missing in Foreskin |
+|---|---|---|
+| M1 | `DataReloadForm` close | the "Preset load interrupted" warning when closing during a load |
+| M2 | `DataReloadForm`, `CustomProgressBar` | the "Preparing Foreman: x" title and the "(n%) text" drawn in the bar (a "Loading preset" window with a bar and status line instead) |
+| M3 | `GraphSummaryForm` "Export CSV" (3 buttons) | saving a CSV file ("Copy as text" puts the same CSV on the clipboard) |
+| M4 | `SettingsForm` preset "Delete" and "Confirm Delete" | deleting presets |
+| M5 | `SettingsForm` `PresetMenuStrip` | the right click menu on the preset list (selecting is ported as buttons and double click) |
+| M6 | `SettingsForm.ListView_KeyDown` | Ctrl+A in the enabled object lists |
+| M7 | `SettingsForm` list click handlers | multi-select, and click or double click toggling all selected rows |
+| M8 | `SettingsForm` recipe list hover | the recipe tooltip in the enabled "Recipes" list |
+| M9 | `PresetComparatorForm` | icons in the lists and the drawn recipe tooltip (plain text hover instead) |
+| M10 | `TextPropertiesForm` `FontDialog` | choosing a font family (size and style are ported) |
+| M11 | `IconCache.CombineIcons` | combined boiler and generator recipe icons (only the first icon is drawn) |
+| M12 | "Enable Dark Mode" | applying it beyond the graph canvas |
+| M13 | `IRChooserPanel` focus leave | closing the chooser when focus leaves it (a click outside or Escape closes it) |
+
+### Main window (`MainForm`)
+
+| Control / shortcut | Status |
+|---|---|
+| New Graph, Load, Save, Save As, Import Graph | ported |
+| Add Item, Add Recipe, Autoconnect, Settings, Export Image, Help / Git repo | ported |
+| Show Gridlines, Minor / Major Gridlines, Align Selected | ported |
+| Base Time, Icon View, Pause all calculations, Show Graph Summary, version label | ported |
+| Ctrl+S save, Space toggle gridlines | ported |
+| Unsaved changes prompt on close / new / load, maximized start | ported |
+
+### Dialogs
+
+| Form: controls | Status |
+|---|---|
+| `DataReloadForm`: loading window with progress | ported |
+| `DataReloadForm`: interrupted warning, title, bar text | missing (M1, M2) |
+| `GraphSummaryForm`: Buildings (Assemblers, Miners, Power, Beacons), Items/Fluids and Key Nodes tabs, filters, check boxes, column sorting, building / beacon / power totals, Net Power, Close | ported |
+| `GraphSummaryForm`: "Export CSV" to a file | missing (M3) |
+| `ImageExportForm`: path and Browse, Scale, Transparent Background, Limit to View, Image Size, Export, messages | ported |
+| `PresetImportForm`: Factorio location and Browse, mod folder and Browse, preset name (rules), notes, Import, Cancel, progress, overwrite and missing icon prompts | ported |
+| `PresetSelectionForm`: columns, compatibility, hover details, double click, load / don't load buttons | ported |
+| `PresetComparatorForm`: preset drop-downs, Read / Select, tabs, Hide Equal / Similar, Show Unavailables, Filter, three synced lists, Close | ported |
+| `PresetComparatorForm`: list icons, recipe tooltip | missing (M9) |
+| `SavefileLoadForm`: save file dialog, wait and Cancel, mod mismatch prompt, errors | ported |
+| `SciencePacksLoadForm`: pack buttons, prerequisite toggling, Confirm, Cancel | ported |
+| `SettingsForm` Presets tab: current preset, list, use (button, double click), Import New Preset, Compare Presets, mods and difficulty, switch prompt | ported |
+| `SettingsForm` Presets tab: Delete, context menu | missing (M4, M5) |
+| `SettingsForm` Enabled Objects tab: seven lists, Filter, Show Unavailables, check boxes, Enable All, Assign based on science packs, Load from save | ported |
+| `SettingsForm` Enabled Objects tab: Ctrl+A, multi-select toggling, recipe tooltip | missing (M6, M7, M8) |
+| `SettingsForm` Graph Options tab: quality steps, level of detail, simple view limit, icon size, link arrows and width, science abbreviation, recipe tooltip, rounding, editor lock, over/under flags, guide arrows, defaults (assemblers, modules, direction, smart direction, simple passthrough), advanced and solver options | ported |
+| `SettingsForm` "Enable Dark Mode" check box | ported |
+| `SettingsForm` dark mode outside the canvas | missing (M12) |
+| `SettingsForm` Confirm, Cancel | ported |
+| `TextPropertiesForm`: text, alignment, text and background color, transparent, size and style, preview, OK, Cancel | ported |
+| `TextPropertiesForm`: font family | missing (M10) |
+| `ShapePropertiesForm`: type, fill color, No fill, opacity, border color and width, OK, Cancel | ported |
+
+### Canvas (`ProductionGraphViewer`, `Elements/*`)
+
+| Interaction | Status |
+|---|---|
+| Ctrl+C, Ctrl+X, Ctrl+V; Delete (confirm over 10 nodes) | ported |
+| Arrow keys move (Shift: major grid); W/A/S/D pan (Shift: x5); Escape cancels Add Shape | ported |
+| Shift locks a drag to one axis | ported |
+| Middle / right drag pans, wheel zooms about the cursor | ported |
+| Left click node (editor), left click warning sign (auto resolve), double click annotation | ported |
+| Rubber band selection; Ctrl adds / toggles, Alt removes | ported |
+| Drag from item tab to link; Ctrl drop makes a passthrough; Ctrl drag over passthroughs makes a bus; right click cancels | ported |
+| Add shape by dragging; annotation move, resize, cursors | ported |
+| Background menu: Add Item, Add Recipe, Add Text, Add Shape | ported |
+| Node menu: delete, flip, clear selection, auto-connect inputs / outputs, copy / paste key node status, passthrough simple draw | ported |
+| Recipe node menu: default assemblers / modules, remove modules / beacons, copy options, checkable paste options | ported |
+| Item tab menu (Delete connections), warning sign menu (fixes), annotation menu (Properties, Delete) | ported |
+| Node, tab, warning, assembler, beacon and module tooltips; top left hints; selection summary; recipe card | ported |
+| Grid, guide arrows, link arrows and dynamic width, level of detail, simple and icon views | ported |
+
+### Chooser and editors (`Controls/*`)
+
+| Control / interaction | Status |
+|---|---|
+| Chooser: groups, scroll, filter, Recipe Only, Ignore Assembler, Show Disabled, Ingredient / Product / Fuel, quality, saved flags | ported |
+| Chooser: click picks (Shift keeps open), right click toggles a recipe, source / passthrough / output / spoil / plant buttons, tooltips, click outside closes | ported |
+| Chooser: close on focus leave | missing (M13) |
+| `EditRecipePanel`: quality, assembler, fuel, Auto / Fixed, modules (right click fills / removes all), beacons and counts, neighbours, extra productivity, Key Node and title, Low Priority, tooltips | ported |
+| `EditFlowPanel`: Auto / Fixed, value, simple throughput node, Key Node, title | ported |
+| `RecipePanel` (card next to the editor), `RecipeToolTip` | ported |
+| `SyncListView` (comparator lists scroll together) | ported |
+| `DataObjectCheckedListBox` (unused by any C# form) | ported (nothing to port) |
+
+### Foreman README sections
+
+| Section | Status |
+|---|---|
+| Download, Releases | ported (release zips, README "Install") |
+| Usage: first nodes, dragging, passthrough bus, panning, selection, moving, clipboard, hints | ported |
+| Menu: add buttons, gridlines, time unit, summary, pause, save / load / import, clear (New Graph) | ported |
+| Item / Recipe Selection (1) to (5) | ported |
+| Nodes: four kinds, tab and border colors, flags, simple passthrough, warning sign, menus, editors | ported |
+| Recipe Node Options: assembler, modules, beacons, fuel, fixed count, neighbours, beacon values | ported |
+| Settings: Presets (import, compare) | ported; delete missing (M4); import has no difficulty choice |
+| Settings: Enabled Objects (manual, save file, science packs, unavailable, right click in chooser) | ported |
+| Settings: Graph Options (all entries) | ported |
+| Exporting the graph | ported |
+| Major changes from Foreman 1.0 | ported (features described above) |
+| Troubleshooting, Contributing | nothing to port (Windows runtime and Foreman project notes) |
 
 ## Image export
 
@@ -235,3 +347,208 @@ without GDI+.
   point (C# follows the current culture) and orders names by code points.
 - With no preset loaded or no valid preset at all, opening a graph goes straight to the load,
   which reports the missing default preset.
+
+## Ported tests
+
+C# test (`ForemanTest/`) -> Rust test. `data/`, `graph/` and `app/` are
+`crates/foreskin-{data,graph,app}/src/`. Setup hooks (`[TestInitialize]` etc.) are not listed.
+
+| C# test | Rust test |
+|---|---|
+| **`DataCacheTests`** | `data/load/tests/data_cache.rs` unless named |
+| `VanillaPreset_FilesExist` | `vanilla_preset_files_exist` |
+| `IconCacheFiles_BundledPresets_AreValidFoic` | `icon_caches_of_bundled_presets_are_valid_foic` |
+| `ReadPresetInfo_Vanilla_IncludesBaseMod` | `read_preset_info_vanilla_includes_base_mod` |
+| `PrepPreset_Vanilla_ContainsIronPlateItem`, `..._ModCountMatchesReadPresetInfo` | `prep_preset_vanilla_contains_iron_plate_and_all_mods` |
+| `TestPreset_Vanilla_ReturnsComparableErrorPackage` | `test_preset_vanilla_returns_comparable_error_package` |
+| `TestPreset_Vanilla_KnownRecipeNotReportedMissing`, `..._BoilerPseudoRecipeMatchesDataCacheAmounts` | `test_preset_vanilla_knows_recipes_and_matches_the_boiler_amounts` |
+| `ProcessImportedItemsSet_AddsMissingItemPlaceholder` | `process_imported_items_adds_missing_item_placeholder` (`data/model/cache/tests.rs`) |
+| `ProcessImportedItemsSet_SkipsExistingAndDuplicateNames` | `process_imported_items_skips_existing_and_duplicate_names` (`data/model/cache/tests.rs`) |
+| `ProcessImported{Assemblers,Modules,Beacons}Set_AddsMissing*` | `process_imported_entities_and_modules_add_placeholders` (`data/model/cache/tests.rs`) |
+| `ProcessImportedQualitiesSet_MapsKnownQualityByLevel`, `..._CreatesMissingQualityWhenUnknown` | `imported_qualities_map_by_level_or_become_missing` |
+| `ProcessImportedRecipesSet_LinksExistingRecipeByNameAndIo` | `imported_recipe_links_to_the_loaded_one` |
+| `ProcessImportedRecipesSet_CreatesMissingRecipeWithKnownAndMissingItems`, `..._ReusesExistingMissingRecipeEntry` | `imported_unknown_recipe_becomes_missing_once` |
+| `ProcessImportedPlantProcessesSet_CreatesMissingWhenUnknown` | `process_imported_plant_processes_creates_missing_when_unknown` (`data/model/cache/tests.rs`) |
+| `Clear_KeepsForemanHelperObjects` | `clear_keeps_foreman_helper_objects` (`data/model/cache/tests.rs`) |
+| `Clear_AfterLoad_RemovesQualitiesSciencePacksAndMissingSets`, `LoadAllData_Vanilla_ReloadOnFreshCacheReplacesPresetName` | `clear_after_load_removes_everything_and_reload_restores_it` |
+| `LoadAllData_Vanilla_{LoadsCoreItemsWithoutIcons,IronPlateRecipeHasExpectedIoAndAssemblers,SteamFluidAndWaterExist,CollectionsHaveExpectedScale}` | `vanilla_core_items_recipes_and_helpers` |
+| `LoadAllData_Vanilla_NuclearReactorAndSteamTurbineEnergyValues` | `vanilla_reactor_and_turbine_energy_values` |
+| `LoadAllData_Vanilla_SciencePacksPopulatedAfterPostLoad` | `vanilla_science_packs_are_populated_and_ordered` (`data/load/tests/availability.rs`) |
+| `LoadAllData_Vanilla_AvailableRecipesAreSubsetOfAllRecipes` | `vanilla_available_recipes_are_a_proper_subset` (`data/load/tests/availability.rs`) |
+| `LoadAllData_Vanilla_BarrelRecipesFilteredWhenRecipeListsEnabled` | `vanilla_barrel_recipes_are_filtered_with_recipe_lists` (`data/load/tests/availability.rs`) |
+| `LoadAllData_WithoutRecipeFilter_BarrelRecipeStaysAvailable` | `barrel_recipes_stay_available_without_recipe_lists` |
+| `LoadAllData_Vanilla_DefaultQualityIsNormal`, `..._DefaultQualityDisplaysAsNormal` | `vanilla_default_quality_is_normal` |
+| `LoadAllData_Vanilla_PlayerAssemblerRegisteredAfterEntityLoad` | `vanilla_player_and_rocket_assemblers_are_registered` |
+| `LoadAllData_Vanilla_RocketLaunchRecipeUsesRocketAssembler`, `..._SatelliteRocketLaunchProductsAndIngredients` | `vanilla_satellite_rocket_launch` |
+| `LoadAllData_Vanilla_ProductivityModuleLinkedToCraftingRecipes` | `vanilla_productivity_module_is_linked_to_crafting_recipes` |
+| **`DataCacheAvailabilityFixpointTests`** | `data/load/post/fixpoint.rs` |
+| `ItemAvailabilityFixpoint_SpoilResultStaysAvailable_WithoutCycling` | `spoil_result_stays_available_without_cycling` |
+| `ItemAvailabilityFixpoint_ShouldRemainAvailable_IncludesSpoilAndPlantOrigins` | `should_remain_available_includes_spoil_and_plant_origins` |
+| `PresetDataLoader_PostProcessQuality_CyclicNextQuality_DoesNotHang` | `cyclic_quality_chain_does_not_hang` |
+| `DataLoadForm_OnFormClosing_WarnsWhenLoadStillInProgress` | not ported: the warning is missing (M1) |
+| **`BaselineQualitiesTests`, `PresetCraftingCompatibilityTests`, `PresetExportFormatTests`, `PresetMissingSubgroupTests`** | `data/load/tests/rules.rs` |
+| `GetDisplayName_returns_fixed_labels_for_baseline_tiers` | `baseline_tiers_have_fixed_labels` |
+| `CollectRecipeCraftingCategories_{MergesExportedCategoryArrays,IncludesPrimaryAndAdditionalWhenNoCraftingCategoriesArray}` | `crafting_categories_merge_exported_arrays` |
+| `ReadVersion_MissingProperty_ReturnsZero`, `ShowOutdatedWarningIfNeeded_OldVersion_RaisesMessage` | `export_without_version_is_outdated` |
+| `ReadVersion_CurrentVersion_IsNotOutdated`, `ShowOutdatedWarningIfNeeded_CurrentVersion_DoesNotRaiseMessage` | `current_version_is_not_outdated` |
+| `PresetDataLoader_ItemWithoutSubgroup_UsesMissingSubgroup` | `item_without_subgroup_uses_the_missing_subgroup` |
+| `PresetDataLoader_RecipeWithoutSubgroup_UsesMissingSubgroup` | `recipe_without_subgroup_uses_the_missing_subgroup` |
+| **`FactorioBenchmarkRunnerTests`** | `data/import/tests/runner.rs` |
+| `IsCrashOutput_DetectsSigSegvAndCrashHandler` | `is_crash_output_detects_sig_segv_and_crash_handler` |
+| `IsCrashOutput_NormalExportOutput_IsFalse` | `is_crash_output_normal_export_output_is_false` |
+| **`FluidMiningExportTests`, `PyanodonBoilerExportTests`, `SEKrastorioSatelliteTelemetryTests`** | `data/load/tests/exports.rs` |
+| `VanillaPreset_UraniumOre_RequiredFluidIsExportedAsString` | `vanilla_uranium_ore_exports_required_fluid_as_string` |
+| `Vanilla_UraniumExtraction_{IncludesFluidIngredient,IsAvailableForNodeSelection,IsLinkedToAMiner}` | `vanilla_uranium_extraction_has_fluid_unlocks_and_miners` |
+| `PyanodonPreset_{JsonListsResourcesWithRequiredFluid,AllRequiredFluidNamesAreJsonStrings}` | `pyanodon_has_fluid_mining_resources_with_string_fluid_names` |
+| `Pyanodon_AllFluidMiningExtractions_{HaveFluidIngredients,AreAvailableForNodeSelection,AreLinkedToMiners}` | `pyanodon_fluid_mining_extractions_have_fluid_unlocks_and_miners` |
+| `Pyanodon_OilBoiler_ExportsWaterToSteam_InPresetJson` | `pyanodon_oil_boiler_exports_water_to_steam` |
+| `Pyanodon_OilBoiler_AndBoiler_LinkedToWaterSteam250` | `pyanodon_boilers_share_the_water_to_steam_250_recipe` |
+| `LoadAllData_SEKrastorio_SatelliteLaunchProducesTelemetry` | `se_krastorio_satellite_launch_produces_telemetry` |
+| `SEKrastorio_SatelliteTelemetrySink_SolvesNonZeroRates` | not ported |
+| **`PyanodonPresetIntegrityTests`, `PyanodonPresetCoverageAuditTests`** | `data/load/tests/pyanodon.rs` |
+| `Pyanodon_Audit_WritePresetVsCacheReport` | `audit_preset_against_cache` |
+| `Pyanodon_AllExportedCraftingRecipes_AreLoadedOrNeverCraftableInGame` | `craftable_exported_recipes_are_loaded_and_only_uncraftable_ones_omitted` |
+| `Pyanodon_CraftableExportedRecipes_HaveAssemblers` | `craftable_exported_recipes_have_assemblers` |
+| `Pyanodon_HiddenExportedRecipes_WithMachines_AreInCache_DisabledByDefault` | `hidden_recipes_with_machines_are_cached_and_disabled` |
+| `Pyanodon_AllExported{ItemsAndFluids,Technologies}_AreInCache` | `all_exported_items_fluids_and_technologies_are_cached` |
+| `Pyanodon_HideFromPlayerCrafting_RecipesExcludePlayerAssembler` | `machine_only_recipes_exclude_the_player_assembler` |
+| `Pyanodon_AllResources_HaveExtractionRecipesInCache` | `all_resources_have_extraction_recipes` |
+| **`SettingsFormEnabledObjectsTests`** | `data/enabled/tests.rs` |
+| `EnabledObjectsIconIndex_ReusesSameBitmapReference` | `icon_index_reuses_the_same_icon` |
+| `SettingsForm_LoadUnfilteredLists_DeduplicatesSharedRecipeIcons` | `recipes_sharing_an_icon_share_one_image` |
+| `SettingsForm_UpdateEnabledStatus_QualityVirtualListSizeDoesNotAccumulate` | not ported: WinForms virtual list |
+| **`SolverTest`** | `graph/solver/tests.rs` |
+| `TestBasicSolve` | `basic_solve` |
+| `TestBasicRecipe` | `basic_recipe` |
+| `TestRecipeThatReducesItems` | `recipe_that_reduces_items` |
+| `TestRecipeThatMultipliesItems` | `recipe_that_multiplies_items` |
+| `TestRecipeWithUnevenInputOutputRatio` | `recipe_with_uneven_input_output_ratio` |
+| `TestMultipleInput` | `multiple_input` |
+| `TestMultipleOutput` | `multiple_output` |
+| `TestFixedSupply` | `fixed_supply` |
+| `TestFixedRecipe` | `fixed_recipe` |
+| `TestPartialGraph` | `partial_graph` |
+| `TestSingleFixedRecipe` | `single_fixed_recipe` |
+| `TestDisjointGraph` | `disjoint_graph` |
+| `TestRecipeLinkedToSelf` | `recipe_linked_to_self` |
+| `TestCycle` | `cycle` |
+| `TestNoInputRecipe` | `no_input_recipe` |
+| `TestRecipeWithEfficiencyBonus` | `recipe_with_efficiency_bonus` |
+| `TestRecipeCanBeOverSupplied` | `recipe_can_be_over_supplied` |
+| `TestMinimizeOverSupply` | `minimize_over_supply` |
+| `TestOverProduction` | `over_production` |
+| `TestUnderProduction` | `under_production` |
+| `TestPreferUseOfOverSupplyThanFromSuppliers` | `prefer_use_of_over_supply_than_from_suppliers` |
+| `TestPassThroughDoesNotAlterSolve` | `passthrough_does_not_alter_solve` |
+| **`FlowchartLoadTests`** | `graph/save/tests/flowchart.rs` |
+| `Flowchart_Load_EndToEnd_MatchesPresetAndImportsAllNodes` | `flowchart_matches_the_preset_and_imports_every_node` |
+| **`GraphSaveSerializerTests`** | `graph/save/tests/mod.rs` unless named |
+| `SerializeProductionGraph_ProducesExpectedDocumentShape` | `serialized_graph_has_the_expected_shape` |
+| `GraphSaveCodec_BuildProductionGraph_MatchesJsonRoundTrip`, `GraphSaveCodec_ReadProductionGraph_MatchesSerializedChain` | `reading_matches_the_built_document` |
+| `GraphSaveCodec_ReadProductionGraph_InvalidObject_ReturnsNull` | `another_object_is_not_a_graph` |
+| `GraphSaveCodec_Annotations_RoundTripThroughViewerDocument` | `annotations_round_trip_through_a_viewer_document` |
+| `GraphSaveCodec_ReadGraphPayload_AcceptsViewerSaveFile` | `a_graph_payload_may_be_a_viewer_file` |
+| `GraphSaveLoader_LoadFromDocument_MatchesInsertNodesFromFragment` | `loads_from_a_document_and_from_its_json` |
+| `SerializeProductionGraph_SecondSerializeMatchesFirst` | `serializing_twice_gives_the_same_text` |
+| `Flowchart_LoadedGraphSerialize_IsStableAndDiffersFromRawFile` | `flowchart_graph_is_written_with_the_same_values` (`graph/save/tests/flowchart.rs`) |
+| `SerializeProductionGraph_RoundTrip_RestoresNodesLinksAndSolverSettings` | `round_trip_restores_nodes_links_and_solver_settings` |
+| `SerializeProductionGraph_SubsetHonorsSerializeNodeIdSet` | `only_the_chosen_nodes_are_saved` |
+| `GraphSaveCodec_ReadNodeCopyOptions_MatchesSerializedPayload` | `node_copy_options_are_read_back` |
+| `SerializeNodeCopyOptions_RoundTrip_RestoresAssemblerAndModules` | `node_copy_options_restore_the_setup` |
+| `SerializeKeyNodeClipboard_ParsesLegacyTupleKeys` | `key_node_clipboard_uses_the_tuple_keys` |
+| `ReadViewer_LegacySaveVersion_ReturnsNull` | `a_legacy_save_version_is_rejected` |
+| **`ItemQualityNodeDiagnosticsTests`** | `graph/nodes/{item_quality,passthrough,spoil}.rs` |
+| `SupplierAndConsumer_SameErrorState_WhenQualityNotAvailable` | `supplier_and_consumer_same_error_state_when_quality_not_available` |
+| `SupplierAndConsumer_SameWarningState_WhenItemDisabled` | `supplier_and_consumer_same_warning_state_when_item_disabled` |
+| `ItemQualityNodeMessages_ItemDisabled_UsesItemFriendlyName` | `item_disabled_message_uses_item_friendly_name` |
+| `Passthrough_ToString_DescribesPassthroughNode` | `describe_names_passthrough_node` |
+| `Passthrough_NewNode_UsesGraphDefaultSimpleDraw` | `new_node_uses_graph_default_simple_draw` |
+| `Spoil_ToString_IncludesInputOutputAndQualities` | `to_string_includes_input_output_and_qualities` |
+| `Spoil_InvalidSpoilResult_MessageDescribesMismatch` | `invalid_spoil_result_message_describes_mismatch` |
+| **`Graph/LinkCheckerTests`** | `graph/links/checker/tests.rs` |
+| `IsPossibleConnection_ValidItemFlow_ReturnsTrue` | `valid_item_flow_is_possible` |
+| `IsPossibleConnection_WrongItem_ReturnsFalse` | `wrong_item_is_not_possible` |
+| `IsPossibleConnection_IncompatibleFluidTemperatures_ReturnsFalse` | `incompatible_fluid_temperatures_are_not_possible` |
+| `IsPossibleConnection_CompatibleFluidTemperatures_ReturnsTrue` | `compatible_fluid_temperatures_are_possible` |
+| `CreateLink_InvalidTemperature_MarksLinkInvalid` | `creating_a_link_with_wrong_temperature_marks_it_invalid` |
+| `{IsPossibleConnection,GetTemperatureRange}_ViewModelOverload_*` | not ported: no view model overloads |
+| `KeyNode_PropertyChanged_*`, `KeyNodeTitle_PropertyChanged_*` | not ported: no controllers or change notifications |
+| **`Graph/GraphAutoconnectTests`** | `graph/session/tests/autoconnect.rs` |
+| `ConnectDisconnectedInputs_LinksSupplierToConsumer` | `links_a_supplier_to_a_consumer` |
+| `ConnectDisconnectedInputs_DoesNotSelfConnectPassthrough` | `does_not_connect_a_passthrough_to_itself` |
+| `ConnectDisconnectedInputs_PrefersNearestSupplier` | `prefers_the_nearest_supplier` |
+| **`Graph/ProductionGraphSession{,Bridge,Coverage}Tests`, `Graph/NodeViewModelDiagnosticsTests`** | `graph/session/tests/session.rs` unless named |
+| `CreateSupplierNode_RegistersViewModelWithMatchingEpoch` | `create_supplier_node_has_a_view_model` |
+| `CreateLink_RegistersLinkViewModelBetweenNodes`, `TryGetDomainLink_RoundTripsLinkFromViewModel` | `create_link_has_a_view_model_between_the_nodes` |
+| `DeleteNode_RemovesViewModelFromSession`, `DeleteNode_RemovesConnectedLinkViewModels` | `delete_node_removes_its_view_model_and_links` |
+| `ClearGraph_ResetsSessionViewModels`, `ClearGraph_InvalidatesPriorNodeIdsAndUsesNewEpoch` | `clear_resets_views_and_starts_a_new_epoch` |
+| `NodeValuesUpdated_NotifiesViewModelListeners`, `SessionEvents_FireOnCreateAndDelete`, `NodeStateChanged_FiresWhenLinkCompletesConsumer` | `events_follow_creation_deletion_and_recalculation` |
+| `Session_TryGetDomain_ResolvesEveryViewModel`, `ViewModel_GetErrorsAndWarnings_MatchDomainNodes_ForSimpleChain`, `{Recipe,Supplier}NodeViewModel_GetErrorsAndWarnings_*` | `view_errors_and_warnings_are_the_nodes` |
+| `RecipeNodeViewModel_CalculationMethods_MatchDomainRecipeNode`, `TryGetDomainNode_RoundTripsRecipeNodeFromViewModel` | `recipe_view_matches_the_node` |
+| `LinkViewModel_Throughput_MatchesDomainLinkAfterSolve` | `solved_views_show_rates_and_link_throughput` |
+| `Attach_BackfillsExistingDomainNodesAndLinks` | `a_session_over_an_existing_graph_shows_all_of_it` |
+| `LoadProductionGraphDocument_WithAttachedSession_RegistersAllViewModels` | `a_loaded_document_has_view_models_for_everything` |
+| `CreateNodeViewModels_AllPrimaryNodeTypes_UseTypedViewModels`, `Create{Spoil,Plant}Node_Registers*ViewModel` | `every_node_kind_has_its_own_view` |
+| `Editor_SetLocation_UpdatesViewModelLocation`, `Editor_SetDirection_UpdatesViewModelDirection` | `location_and_direction_reach_the_view` |
+| `DeleteLink_RemovesLinkViewModelAndClearsEndpointLinkLists` | `delete_link_empties_the_tabs_of_both_ends` |
+| `Flowchart_Load_WithAttachedSession_BackfillsAllViewModels` | `flowchart_loads_and_solves_without_errors` (`graph/session/tests/flowchart.rs`) |
+| `Editor_RequestNodeController_ReturnsControllersForCreatedNodes` | not ported: no node controllers |
+| `RecipeNodeViewModel_BuildingTotals_MatchDomainAggregation` | not ported |
+| `Attach_IsIdempotent_*`, `Detach_StopsSynchronizingNewDomainNodes` | not ported: no attach / detach |
+| **`Annotations/*`** | `graph/annotations/tests.rs` unless named |
+| `ReadAnnotations_RoundTripsWirePayload` | `read_annotations_round_trips_the_wire_payload` |
+| `ReadAnnotations_MissingArray_ReturnsNull` | `read_annotations_without_an_array_is_none` |
+| `MergeAnnotationsIntoFragment_AddsAnnotationsArray` | `merging_adds_the_annotations_array` |
+| `MergeAnnotationsIntoFragment_InvalidJson_ReturnsOriginal` | `merging_into_invalid_json_returns_it_unchanged` |
+| `SerializeDeserialize_TextAnnotation_RoundTrips` | `text_annotation_round_trips` (`graph/save/tests/annotations.rs`) |
+| `SerializeDeserialize_ShapeAnnotation_RoundTrips` | `shape_annotation_round_trips` (`graph/save/tests/annotations.rs`) |
+| `DeserializeListFromRoot_UnknownType_SkipsEntry` | `an_unknown_type_is_skipped` (`graph/save/tests/annotations.rs`) |
+| `Compute_EmptyGraphAndNoAnnotations_ReturnsEmpty` | `export_bounds_of_nothing_are_empty` |
+| `Compute_GraphOnly_ReturnsGraphBounds` | `export_bounds_of_a_graph_are_its_own` |
+| `Compute_AnnotationsOnly_IncludesPadding` | `export_bounds_of_annotations_only_are_padded` |
+| `Compute_AnnotationOutsideGraph_ExpandsBounds` | `an_annotation_outside_the_graph_grows_the_bounds` |
+| `ScaledDimensions_NeverReturnZero` | `scaled_dimensions_are_never_zero` |
+| `FullGraphExport_AnnotationsOnly_DoesNotThrow` | `a_layer_of_annotations_only_can_be_exported` |
+| `FitBoxToTextAtCenter_PreservesCenter` | `fit_box_to_text_preserves_the_center` (`app/canvas/annotations/tests.rs`) |
+| `SetFontSizeInPoints_GrowsBoxWhenFitted` | `a_larger_font_grows_the_fitted_box` (`app/canvas/annotations/tests.rs`) |
+| `MeasureBoxForText_EmptyText_ReturnsMinimumSize` | `measure_box_for_empty_text_is_the_minimum` |
+| `MeasureBoxForText_LabelText_IsLargerThanMinimum` | `measure_box_for_label_text_is_larger_than_the_minimum` (`app/canvas/annotations/tests.rs`) |
+| `ComputeResizeFontSize_DoublesBox_DoublesFont` | `doubling_the_box_doubles_the_font` |
+| `ComputeResizeFontSize_InvalidStartSize_ReturnsStartFont` | `an_invalid_start_size_keeps_the_font` |
+| `ComputeResizeFontSize_ClampsToMaximum` | `the_font_is_clamped_to_the_maximum` |
+| `NearlyEqualFontSize_WithinTolerance_ReturnsTrue` | `nearly_equal_font_sizes` |
+| **`ChooserLayoutTests`** | `app/chooser/layout/tests.rs` |
+| `GroupIconSizeForCell_MatchesDesignRatioAtFullCell` | `group_icon_size_matches_design_ratio_at_full_cell` |
+| `GroupIconSizeForCell_ScalesDownWithCell` | `group_icon_size_scales_down_with_cell` |
+| `GroupIconSizeForCell_ClampsToMinimum` | `group_icon_size_clamps_to_minimum` |
+| `GroupIconSizeForCell_DoesNotExceedDesignGroup` | `group_icon_size_does_not_exceed_design_group` |
+| `FooterButtonHeightForCell_MatchesDesignRatioAtFullCell` | `footer_button_height_matches_design_ratio_at_full_cell` |
+| `FooterButtonHeightForCell_ScalesDownWithCell` | `footer_button_height_scales_down_with_cell` |
+| `FooterButtonHeightForCell_ClampsToMinimum` | `footer_button_height_clamps_to_minimum` |
+| `FooterButtonHeightForCell_DoesNotExceedDesignHeight` | `footer_button_height_does_not_exceed_design_height` |
+| `FooterButtonFontSizeForCell_MatchesDesignRatioAtFullCell` | `footer_font_matches_design_ratio_at_full_cell` |
+| `FooterButtonFontSizeForCell_ScalesDownWithCell` | `footer_font_scales_down_with_cell` |
+| `FooterButtonFontSizeForCell_ClampsToMinimum` | `footer_font_clamps_to_minimum` |
+| `ChooserIconGrid_ScrollBarWidth_MatchesSystemVerticalScrollbarWidth` | `the_grid_reserves_exactly_the_scrollbar_beside_the_cells` |
+| `ItemChooser_HeightFitsShortViewer` | `the_item_chooser_fits_a_short_viewer` |
+| `ItemChooser_NoRightDeadSpaceWhenViewerShrinks` | `no_dead_space_beside_the_content_when_the_viewer_shrinks` |
+| `ChooserIconGrid_ApplyLayout_SizesGridToCellCount` | `the_grid_is_sized_to_the_cell_count` |
+| `ChooserIconGrid_ApplyLayout_RoundsUpToMinOuterWidth` | `the_grid_rounds_up_to_the_minimum_outer_width` |
+| `ChooserIconGrid_ApplyLayout_ShrinksWhenHeightLimited` | `the_grid_shrinks_when_the_height_is_limited` |
+| `ChooserIconGrid_ScrollBarWidth_UnchangedWhenParentFlowPanelIsWider`, `ItemChooser_ScrollBarWidth_MatchesSystemWidthAfterShow` | not ported: live WinForms layout |
+| **`EditPanelScreenLayoutTests`** | `app/editors/layout.rs` |
+| `ClampRectToViewer_KeepsBoundsInsideViewer` | `clamp_rect_to_viewer_keeps_bounds_inside_viewer` |
+| `ClampRectToViewer_ShiftsUpWhenPanelExtendsBelowViewer` | `clamp_rect_to_viewer_shifts_up_when_panel_extends_below_viewer` |
+| `ClampRectToViewer_ShiftsDownWhenPanelExtendsAboveViewer` | `clamp_rect_to_viewer_shifts_down_when_panel_extends_above_viewer` |
+| `GetShiftToFit_UnionOfTwoPanels_UsesSingleDeltaForBoth` | `get_shift_to_fit_union_of_two_panels_uses_single_delta_for_both` |
+| `FitsViewer_ReturnsTrueForBoundsAlreadyInside` | `fits_viewer_returns_true_for_bounds_already_inside` |
+| **`ProductionGraphViewerEditTests`, `BeaconElementDrawTests`** | files named |
+| `AddDisconnectedRecipe_CreatesRecipeNode_WithoutBaseItem` | `a_disconnected_recipe_needs_no_base_item` (`graph/session/tests/commands.rs`) |
+| `ItemChooser_StaysFullyVisibleWhenOpenedNearViewerEdge` | `the_panel_opens_up_and_left_of_the_anchor_inside_the_viewer` (`app/chooser/layout/tests.rs`) |
+| `MouseDown_OnAlreadySelectedNode_PreservesMultiSelection`, `MouseDown_OnUnselectedNode_ClearsExistingSelection` | `pressing_a_node_keeps_or_clears_the_selection` (`app/canvas/interact/controller/tests.rs`) |
+| `BeaconElement_Draw_WithMoreThanSixBeaconModules_DoesNotThrow` | `recipe_nodes_with_more_than_six_modules_are_drawn` (`app/canvas/tests.rs`) |
+| `Edit{,Recipe}Node_DoesNotChangeViewOffset_WhenPanelsWouldClip`, `ItemChooser_ClosesOnGraphClick_AndSelectsWithoutException` | not ported |
+| `RecipeChooser_*`, `EditRecipePanel_*`, `EditFlowPanel_*`, `ItemChooser_SizeMatchesContentAfterShow`, `FloatingTooltipControl_*` | not ported: live WinForms control layout |
+| **`UserMessagesTests`, `ErrorLoggingTests`** | none |
+| `Show_*`, `UseHandler_NestedScopesRestoreInOrder` | not ported: no replaceable message handler |
+| `LogException_AndLogLine_DoNotThrow` | not ported |

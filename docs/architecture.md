@@ -5,9 +5,13 @@ effect of a task.
 
 ## Goal
 
-Same calculations, systems, UI and file formats as Foreman 2.0 (`reference/foreman2/`), as a
-native Rust app on Linux and Windows. Where the C# has a bug that changes results, port the
-behavior as-is and note it in `docs/porting.md` (the user decides on fixes later).
+Same calculations, systems, UI and file formats as Foreman 2.0, as a native Rust app on Linux
+and Windows. Where the C# has a bug that changes results, port the behavior as-is and note it
+in `docs/porting.md` (the user decides on fixes later).
+
+The C# source is upstream: <https://github.com/DanielKote/Foreman2> at rev
+`f3dcc54805b3a49a7248a18ec3299a5235889d5d`. C# paths in the docs and code comments are in its
+`Foreman/` and `ForemanTest/` directories.
 
 ## Crates
 
@@ -32,8 +36,7 @@ Logic that does not need egui lives in data/graph so it is unit-tested there.
 ## File formats (hard compat)
 
 - `.fjson` graph saves: read save versions 7 and 8, write version 8, same JSON property names and
-  structure as `reference/foreman2/Foreman/Serialization`. A file saved by Foreskin opens in Foreman
-  and back.
+  structure as `Foreman/Serialization`. A file saved by Foreskin opens in Foreman and back.
 - Presets: `<name>.json` (custom overrides), `<name>.pjson` (export data), `<name>.dat` (FOIC v1
   icon cache, zstd). Same reader/writer layout as `ForemanIconCacheFile.cs`.
 - Factorio export uses the unchanged Lua mods in `assets/mods`.
@@ -78,6 +81,6 @@ say why in the task report.
 
 ## Tests
 
-Port the matching C# tests from `reference/foreman2/ForemanTest` with each task (same inputs,
-same expected numbers). Fixtures: `tests/fixtures/`, `assets/presets/`. Integration tests that
-need a full preset load the bundled Vanilla / Space Age preset.
+Ported C# tests (same inputs, same expected numbers) are listed in `docs/porting.md`.
+Fixtures: `tests/fixtures/`, `assets/presets/`. Integration tests that need a full preset load
+the bundled Vanilla / Space Age preset.

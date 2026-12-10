@@ -5,8 +5,9 @@ calculations, systems, UI and file formats, native egui app on Linux + Windows.
 
 ## Port rules
 
-- Source of truth: `reference/foreman2/` (C# at the rev in `SOURCE_REV`). Read the C# file before
-  porting it. Never edit `reference/`.
+- Source of truth: upstream Foreman 2.0, <https://github.com/DanielKote/Foreman2> at rev
+  `f3dcc54805b3a49a7248a18ec3299a5235889d5d`. Read the C# file there before changing ported
+  behavior.
 - Same behavior, idiomatic Rust: keep formulas, solver model, defaults, UI text and colors; do not
   copy C# class hierarchies 1:1 (enums + structs, ids + arenas instead of object graphs).
 - File compat is a hard requirement: `.fjson` saves (read v7+, write v8), preset `.json` / `.pjson`,
