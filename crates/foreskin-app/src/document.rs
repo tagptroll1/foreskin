@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use anyhow::Context;
 use foreskin_data::model::DataCache;
+use foreskin_graph::annotations::{AnnotationLayer, DPI};
 use foreskin_graph::graph::Graph;
 use foreskin_graph::nodes::Point;
 use foreskin_graph::save::{ViewState, ViewerDocument, build_viewer, read_graph_payload, write_viewer};
@@ -74,7 +75,9 @@ pub struct Document {
     path: Option<PathBuf>,
     /// The graph as last loaded or saved; a round trip need not match the file's text.
     baseline: Option<String>,
+    /// Its `annotations` stay empty: they are in the layer below.
     view: ViewState,
+    annotations: AnnotationLayer,
     dirty: bool,
 }
 
@@ -92,6 +95,7 @@ impl Document {
             path: None,
             baseline: None,
             view: ViewState::default(),
+            annotations: AnnotationLayer::default(),
             dirty: false,
         }
     }
@@ -139,14 +143,30 @@ impl Document {
             document.view.view_offset = ui.view_offset;
             document.view.view_scale = ui.view_scale;
         }
-        document.view.annotations = saved.annotations.clone();
-        document.view.annotation_dpi = saved.annotation_dpi;
+        document.annotations = AnnotationLayer::load(&saved.annotations, saved.annotation_dpi);
         Ok(document)
     }
 
     /// The graph as saved to a file, to carry it over to another preset.
     pub fn viewer_document(&self) -> ViewerDocument {
-        build_viewer(self.session.graph(), self.session.data(), self.view.clone())
+        let mut view = self.view.clone();
+        view.annotations = self.annotations.to_vec();
+        view.annotation_dpi = DPI;
+        build_viewer(self.session.graph(), self.session.data(), view)
+    }
+
+    pub fn annotations(&self) -> &AnnotationLayer {
+        &self.annotations
+    }
+
+    /// Like [`Document::session_mut`].
+    pub fn annotations_mut(&mut self) -> &mut AnnotationLayer {
+        &mut self.annotations
+    }
+
+    /// Both at once, for what changes nodes and annotations together.
+    pub fn parts_mut(&mut self) -> (&mut Session, &mut AnnotationLayer) {
+        (&mut self.session, &mut self.annotations)
     }
 
     pub fn session(&self) -> &Session {
@@ -188,8 +208,7 @@ impl Document {
     }
 
     fn to_json(&self) -> String {
-        let viewer = build_viewer(self.session.graph(), self.session.data(), self.view.clone());
-        write_viewer(&viewer, true)
+        write_viewer(&self.viewer_document(), true)
     }
 
     fn has_nodes(&self) -> bool {
@@ -244,7 +263,7 @@ impl Document {
 mod tests {
     use foreskin_data::load::{LoadOptions, Preset, load_preset};
     use foreskin_graph::quality::ItemQualityPair;
-    use foreskin_graph::save::read_viewer;
+    use foreskin_graph::save::{Annotation, ShapeAnnotation, TextAnnotation, read_viewer};
 
     use super::*;
 
@@ -325,6 +344,52 @@ mod tests {
 
         fs::remove_file(&path).unwrap();
         assert_eq!(loaded.save_prompt(), Some(SavePrompt::Discard));
+    }
+
+    #[test]
+    fn annotations_round_trip_through_the_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("notes.fjson");
+        let settings = Settings::default();
+        let mut document = Document::new(vanilla(), &settings, false);
+        add_supplier(&mut document);
+        document.save(path.clone()).unwrap();
+
+        let text = Annotation::Text(TextAnnotation {
+            text: "Smelting \"A\"".to_string(),
+            font_size: 12.5,
+            font_style: 3,
+            x: -40,
+            y: 20,
+            width: 120,
+            height: 40,
+            ..TextAnnotation::default()
+        });
+        let shape = Annotation::Shape(ShapeAnnotation {
+            shape_type: "Ellipse".to_string(),
+            x: 100,
+            y: 200,
+            width: 90,
+            height: 60,
+            ..ShapeAnnotation::default()
+        });
+        document.annotations_mut().push(shape.clone());
+        document.annotations_mut().push(text.clone());
+        document.refresh_dirty();
+        assert!(document.dirty());
+        document.save(path.clone()).unwrap();
+
+        let saved = read_viewer(&fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(saved.annotations, [shape.clone(), text.clone()]);
+        assert_eq!(saved.annotation_dpi, 96);
+        let loaded = Document::open(vanilla(), &settings, false, path, &saved).unwrap();
+        assert_eq!(loaded.annotations().to_vec(), [shape, text]);
+        assert!(!loaded.dirty());
+        // A preset change carries them over.
+        let old = loaded.viewer_document();
+        let carried = Document::reload(vanilla(), &settings, false, &loaded, &old).unwrap();
+        assert_eq!(carried.annotations().to_vec(), loaded.annotations().to_vec());
+        assert!(!carried.dirty());
     }
 
     #[test]

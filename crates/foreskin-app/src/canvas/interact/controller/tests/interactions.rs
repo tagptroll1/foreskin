@@ -179,7 +179,10 @@ fn right_click_menus() {
 
     let at = screen(&f, Point::new(200, 100));
     let menu = open(&mut f, at).unwrap();
-    assert_eq!(labels(&menu.entries), ["Add Item", "Add Recipe"]);
+    assert_eq!(
+        labels(&menu.entries),
+        ["Add Item", "Add Recipe", "-", "Add Text", "Add Shape"]
+    );
 
     let at = screen(&f, Point::new(0, 0));
     let menu = open(&mut f, at).unwrap();
@@ -210,7 +213,7 @@ fn right_click_menus() {
     let Entry::Item { action, .. } = menu.entries[8].clone() else {
         panic!("not an item");
     };
-    f.controller.choose(&mut f.session, &menu, action);
+    f.controller.choose(&mut f.session, &mut f.layer, &menu, action);
     assert_eq!(links(&f), [(first, consumer)]);
 
     // The tab menu deletes that tab's links.
@@ -221,7 +224,7 @@ fn right_click_menus() {
         panic!("not an item");
     };
     assert!(enabled);
-    f.controller.choose(&mut f.session, &menu, action);
+    f.controller.choose(&mut f.session, &mut f.layer, &menu, action);
     assert!(links(&f).is_empty());
 }
 
@@ -265,9 +268,9 @@ fn recipe_menu_copies_and_pastes_options() {
 fn clipboard_copies_cuts_and_pastes_the_selection() {
     let mut f = Fixture::new();
     f.controller.selected = BTreeSet::from([f.first]);
-    let text = f.controller.copy(&mut f.session, false).unwrap();
+    let text = f.controller.copy(&mut f.session, &mut f.layer, false).unwrap();
     assert_eq!(nodes(&f).len(), 2);
-    let cut = f.controller.copy(&mut f.session, true).unwrap();
+    let cut = f.controller.copy(&mut f.session, &mut f.layer, true).unwrap();
     assert_eq!(cut, text);
     assert_eq!(nodes(&f), [f.second]);
     assert!(f.controller.selected.is_empty());

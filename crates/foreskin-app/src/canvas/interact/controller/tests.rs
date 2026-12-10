@@ -1,7 +1,8 @@
 use std::sync::Arc;
 
-use eframe::egui::{Rect, pos2, vec2};
+use eframe::egui::{Key, Rect, pos2, vec2};
 use foreskin_data::load::{LoadOptions, Preset, load_preset};
+use foreskin_graph::annotations::{AnnotationLayer, ShapeDefaults};
 use foreskin_graph::graph::Graph;
 use foreskin_graph::quality::ItemQualityPair;
 
@@ -58,6 +59,7 @@ fn snap_to_grid() {
 /// Two supplier nodes at (0, 0) and (480, 0), seen with graph (0, 0) at screen (400, 300).
 struct Fixture {
     session: Session,
+    layer: AnnotationLayer,
     view: Viewport,
     controller: Controller,
     first: NodeId,
@@ -83,6 +85,7 @@ impl Fixture {
         let screen = Rect::from_min_size(Pos2::ZERO, vec2(800.0, 600.0));
         Self {
             session,
+            layer: AnnotationLayer::default(),
             view: Viewport::new(Point::default(), 1.0, screen),
             controller: Controller::default(),
             first,
@@ -94,6 +97,8 @@ impl Fixture {
     fn act(&mut self, act: impl FnOnce(&mut Controller, &mut Target)) {
         let mut target = Target {
             session: &mut self.session,
+            annotations: &mut self.layer,
+            shapes: ShapeDefaults::default(),
             view: &mut self.view,
             grid: Grid { unit: 12, show: true },
             major: 0,
@@ -133,6 +138,7 @@ impl Fixture {
     }
 }
 
+mod annotations;
 mod interactions;
 
 /// `MouseDown_OnAlreadySelectedNode_PreservesMultiSelection` and

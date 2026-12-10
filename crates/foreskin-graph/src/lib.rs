@@ -5,6 +5,7 @@
 //! data lives in a [`DataCache`](foreskin_data::model::DataCache), which every operation that
 //! has to look at it takes as an argument.
 
+pub mod annotations;
 pub mod graph;
 pub mod links;
 pub mod nodes;

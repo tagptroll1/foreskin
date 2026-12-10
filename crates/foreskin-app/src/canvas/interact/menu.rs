@@ -5,6 +5,7 @@ use std::collections::{BTreeSet, HashSet};
 
 use eframe::egui::Pos2;
 use foreskin_data::model::FRange;
+use foreskin_graph::annotations::AnnotationId;
 use foreskin_graph::links::LinkType;
 use foreskin_graph::nodes::{NodeId, NodeKind, NodeState, Point};
 use foreskin_graph::quality::ItemQualityPair;
@@ -61,6 +62,13 @@ pub enum Action {
     PasteKeyNode(Vec<NodeId>, String),
     DeleteConnections(NodeId, LinkType, ItemQualityPair),
     Fix(NodeId, Fix),
+    /// The annotation entries, which the controller carries out.
+    AddText,
+    AddShape,
+    Properties(AnnotationId),
+    DeleteAnnotation(AnnotationId),
+    /// The selected nodes and annotations.
+    DeleteSelection,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -94,6 +102,17 @@ pub enum Place {
     Tab(NodeId, LinkType, ItemQualityPair),
     /// The error or warning sign.
     Notice(NodeId),
+    Annotation(AnnotationId),
+}
+
+/// The menu of an annotation; `grouped` if it is selected along with something else.
+pub fn annotation_entries(id: AnnotationId, grouped: bool) -> Vec<Entry> {
+    let delete = if grouped {
+        item("Delete selection", Action::DeleteSelection)
+    } else {
+        item("Delete", Action::DeleteAnnotation(id))
+    };
+    vec![item("Properties", Action::Properties(id)), Entry::Separator, delete]
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -132,7 +151,15 @@ fn apply_fix(session: &mut Session, id: NodeId, fix: Fix) {
 /// The entries for `place`; empty where there is no menu. `clipboard` is its text.
 pub fn entries(session: &Session, place: Place, selected: &BTreeSet<NodeId>, clipboard: &str) -> Vec<Entry> {
     match place {
-        Place::Empty => vec![item("Add Item", Action::AddItem), item("Add Recipe", Action::AddRecipe)],
+        Place::Empty => vec![
+            item("Add Item", Action::AddItem),
+            item("Add Recipe", Action::AddRecipe),
+            Entry::Separator,
+            item("Add Text", Action::AddText),
+            item("Add Shape", Action::AddShape),
+        ],
+        // It depends on the annotation selection: see `annotation_entries`.
+        Place::Annotation(_) => Vec::new(),
         Place::Tab(node, side, tab) => {
             let linked = session.graph().node(node).is_some_and(|n| {
                 let links = match side {
@@ -316,6 +343,10 @@ pub enum Effect {
     None,
     /// Delete the selected nodes, asking first if they are many.
     DeleteSelected,
+    /// The same for "Delete selection", which takes annotations too.
+    DeleteSelection,
+    /// A new label at this point, with its properties window.
+    AddText(Point),
     Copy(String),
     Choose(ChooserRequest),
 }
@@ -377,6 +408,11 @@ pub fn perform(
         }
         Action::DeleteConnections(node, side, tab) => session.delete_connections(node, side, tab),
         Action::Fix(id, fix) => apply_fix(session, id, fix),
+        Action::AddText
+        | Action::AddShape
+        | Action::Properties(_)
+        | Action::DeleteAnnotation(_)
+        | Action::DeleteSelection => {}
     }
     Effect::None
 }

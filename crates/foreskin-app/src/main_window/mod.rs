@@ -2,6 +2,7 @@
 //! windows.
 
 mod modals;
+mod panels;
 mod preset_choice;
 mod top_bar;
 
@@ -15,8 +16,8 @@ use foreskin_graph::graph::RateUnit;
 use foreskin_graph::save::{ViewerDocument, read_viewer};
 use foreskin_graph::session::Grid;
 
+use crate::annotations::PropertiesWindow;
 use crate::canvas::Canvas;
-use crate::canvas::interact::ChooserRequest;
 use crate::chooser::Choosers;
 use crate::document::{self, Answer, Decision, Document, SavePrompt};
 use crate::editors::Editors;
@@ -80,6 +81,7 @@ pub struct MainWindow {
     canvas: Canvas,
     choosers: Choosers,
     editors: Editors,
+    properties: PropertiesWindow,
     settings_window: Option<SettingsWindow>,
     summary: Option<SummaryWindow>,
     load: Option<(PresetLoad, Pending)>,
@@ -105,6 +107,7 @@ impl MainWindow {
             canvas,
             choosers: Choosers::default(),
             editors: Editors::default(),
+            properties: PropertiesWindow::default(),
             settings_window: None,
             summary: None,
             paths,
@@ -131,6 +134,7 @@ impl MainWindow {
             || !self.messages.is_empty()
             || self.settings_window.is_some()
             || self.summary.is_some()
+            || self.properties.is_open()
     }
 
     fn request(&mut self, ctx: &egui::Context, action: Action) {
@@ -270,63 +274,6 @@ impl MainWindow {
             self.start_load(ctx, Pending::Reload(saved));
         }
         ctx.request_repaint();
-    }
-
-    /// The "Add Item" (`item`) and "Add Recipe" buttons.
-    fn add_node(&mut self, ctx: &egui::Context, item: bool) {
-        let request = self.document.as_ref().and_then(|d| self.canvas.add_request(d, item));
-        if let Some(request) = request {
-            self.canvas.release_link();
-            self.open_chooser(ctx, request);
-        }
-    }
-
-    fn open_chooser(&mut self, ctx: &egui::Context, request: ChooserRequest) {
-        let Some(document) = &mut self.document else {
-            return;
-        };
-        let settings = self.settings.get();
-        let metrics = Canvas::metrics(settings);
-        let ctrl = ctx.input(|i| i.modifiers.command);
-        self.choosers
-            .open(document.session_mut(), request, settings, metrics, ctrl);
-        // Ctrl adds a passthrough node at once.
-        document.refresh_dirty();
-        ctx.request_repaint();
-    }
-
-    /// Opens what the canvas asked for and draws the open chooser.
-    fn show_choosers(&mut self, ctx: &egui::Context) {
-        if let Some(request) = self.canvas.take_chooser_request() {
-            self.open_chooser(ctx, request);
-        }
-        if let (Some(document), Some(viewer)) = (&mut self.document, self.canvas.area()) {
-            let metrics = Canvas::metrics(self.settings.get());
-            let textures = self.canvas.textures_mut();
-            self.choosers
-                .show(ctx, viewer, document, &mut self.settings, textures, metrics);
-        }
-        if !self.choosers.is_open() {
-            self.canvas.release_link();
-        }
-    }
-
-    /// Opens the editor of a clicked node and draws the open one.
-    fn show_editors(&mut self, ctx: &egui::Context) {
-        let request = self.canvas.take_edit_request();
-        let (Some(document), Some(viewer)) = (&mut self.document, self.canvas.area()) else {
-            return;
-        };
-        if let Some(node) = request {
-            self.editors.open(document.session_mut(), node);
-            // Opening an editor may already write what its inputs show.
-            document.refresh_dirty();
-            ctx.request_repaint();
-        }
-        let metrics = Canvas::metrics(self.settings.get());
-        let textures = self.canvas.textures_mut();
-        self.editors
-            .show(ctx, viewer, document, &self.settings, textures, metrics);
     }
 
     /// Saves to the current file; `false` if there is none or writing failed.
@@ -481,6 +428,7 @@ impl MainWindow {
         self.canvas = Canvas::new(self.paths.graphics());
         self.choosers.close();
         self.editors.discard();
+        self.properties.discard();
         match pending {
             Pending::New => self.document = Some(Document::new(data, self.settings.get(), self.paused)),
             Pending::Open(path, saved) => self.open_document(data, path, &saved),
@@ -587,6 +535,7 @@ impl eframe::App for MainWindow {
 
         self.show_choosers(&ctx);
         self.show_editors(&ctx);
+        self.show_properties(&ctx);
         self.show_settings(&ctx);
         self.show_summary(&ctx);
         self.show_preset_choice(&ctx);

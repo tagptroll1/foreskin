@@ -13,9 +13,11 @@ C# (`reference/foreman2/Foreman/...`) -> Rust. Status: todo / wip / done.
 | `Models/ProductionGraph.cs`, `Models/Nodes/{BaseNode,SupplierNode,ConsumerNode,PassthroughNode,NodeLink,ItemQualityNodeState,ItemQualityNodeMessages}.cs`, `QualityPairs.cs`, `LinkChecker.cs` | `foreskin-graph::{graph,nodes,links,quality}` | done (`UpdateNodeValues` is the solver, `InsertNodesFrom*` the saves; events are left to the session) |
 | `Models/Nodes/{RecipeNode*,SpoilNode,PlantNode}.cs`, `Models/*Selector.cs`, `ProductionGraph.UpdateNodeMaxQualities`, creation and the set/auto-set parts of `RecipeNodeController`, `SpoilNodeController`, `PlantNodeController` | `foreskin-graph::{nodes::{recipe,spoil,plant},selectors,graph}` | done (the recipe controller's module add/remove helpers and the other recipe error/warning resolutions are in `foreskin-graph::session`) |
 | `Models/Solver/*` (OR-Tools GLOP), `ProductionGraph.UpdateNodeValues` | `foreskin-graph::solver` (good_lp + HiGHS): `ProductionSolver` + `LpModel` (`GoogleSolver`, with the `Display` dump), `Graph::{optimize, update_node_values}` (pause flag respected there) | done (a component without optimal solution gets all zeros, is logged and comes back as a `SolveError`; the graph's power settings are base 10 exponents, see "Deviations from C#" for their defaults) |
-| `Serialization/*` (`.fjson` v7/v8), `ProductionGraphViewer.{ApplySaveUi,ImportNodesFromDocument}`, `ProductionGraphView/NodeCopyOptions.cs` | `foreskin-graph::save` | done (annotations are data only; grid alignment of imported nodes and the preset choice on load are left to the app) |
+| `ProductionGraphView/{Annotations/*,ProductionGraphViewer.Annotations.cs,Elements/*Annotation*}` | `foreskin-graph::annotations` (layer, hit testing and resizing, text and shape sizing and defaults, clipboard, export bounds), `foreskin-app::canvas::annotations` (drawing, mouse handling) | done (the full graph image itself is `ImageExportForm`) |
+| `Forms/{TextPropertiesForm,ShapePropertiesForm}*` | `foreskin-app::annotations` | done (`FontDialog` is a size input and style check boxes: the font family is kept from the file or the settings, not chosen, and all text is drawn in egui's font) |
+| `Serialization/*` (`.fjson` v7/v8), `ProductionGraphViewer.{ApplySaveUi,ImportNodesFromDocument}`, `ProductionGraphView/NodeCopyOptions.cs` | `foreskin-graph::save` | done (grid alignment of imported nodes and the preset choice on load are left to the app) |
 | `Graph/*` (session, editor, autoconnect, view models), clipboard / align / add-node / selection logic of `ProductionGraphViewer` and `Elements/*`, `GridManager.AlignToGrid`, recipe module commands and fixes | `foreskin-graph::session` | done (view models are on-demand snapshots, events come from `Session::take_events`, node ids carry no epoch: `Session::epoch` changes on clear, no attach/detach) |
-| `ProductionGraphView/*` (canvas, elements, links, grid, annotations), `Controls/GraphicsStuff.cs` | `foreskin-app::canvas` | wip (done: view, grid, selection, moving, delete, node frame, tabs, links, supplier/consumer/passthrough/spoil/plant nodes, recipe nodes (`canvas/recipe`) with level of detail, simple and icon views, link dragging and context menus (`canvas/interact`), clipboard, autoconnect, tooltips and the selection summary (`canvas/tooltips`), `PointingArrowRenderer` (`canvas/guide_arrows`); todo: annotations) |
+| `ProductionGraphView/*` (canvas, elements, links, grid, annotations), `Controls/GraphicsStuff.cs` | `foreskin-app::canvas` | wip (done: view, grid, selection, moving, delete, node frame, tabs, links, supplier/consumer/passthrough/spoil/plant nodes, recipe nodes (`canvas/recipe`) with level of detail, simple and icon views, link dragging and context menus (`canvas/interact`), clipboard, autoconnect, tooltips and the selection summary (`canvas/tooltips`), `PointingArrowRenderer` (`canvas/guide_arrows`), annotations (`canvas/annotations`)) |
 | `Forms/MainForm*` (top bar, file flows), `UserMessages.cs`, `DataReloadForm*`, `DataCaching/ErrorLogging.cs`, `AppVersion.cs`, `Program.cs` | `foreskin-app::{main_window,document,loading,messages,logging,paths,icons}` | wip (Export Image is disabled; Show Graph Summary opens `summary::SummaryWindow`; Settings opens `settings::SettingsWindow`, a preset change goes through `Pending::Reload`) |
 | `Controls/IRChooserPanel*`, `ChooserIconGrid`, `ChooserLayout`, `RecipeToolTip`, `ProductionGraphViewer.{AddItem,AddNewNode}`, `EditPanelScreenLayout.GetChooserTopLeft` | `foreskin-app::chooser` | done (`RecipePanel` is not part of the chooser; the card is `canvas::tooltips::recipe_card`) |
 | `Controls/EditRecipePanel*`, `EditFlowPanel*`, `ProductionGraphViewer.{EditNode,EditRecipeNode}`, `EditPanelScreenLayout`, `EditPanelViewportLayout` | `foreskin-app::editors` | done |
@@ -98,6 +100,9 @@ Ported as-is.
   beacon picked takes them; opening it caps a node's beacon values at 1000.
 - A chooser whose selected group is empty moves to the leftmost non-empty group before it, not
   the nearest, else to the rightmost one after it.
+
+- A graph with only annotations is thrown away without asking while it has no file, and
+  annotations do not count towards the bounds the view is held to.
 
 - The summary's Key Nodes filter has no check box for spoil and plant nodes, so those key nodes
   are never listed. Its beacon power is the quality-scaled consumption plus drain, not the
@@ -183,6 +188,11 @@ without GDI+.
 - Gridline settings out of the dropdown's range are clamped (C# throws).
 - The canvas uses egui's fonts at the C# point sizes (96 dpi); bold titles are drawn twice, and
   link ends and arrow caps are drawn as circles and triangles.
+- A selection box started on an unselected annotation starts where the button was pressed
+  (C# starts it where the last one did).
+- Graph units are pixels at 96 dpi, so text boxes of files saved at another DPI are scaled
+  on load and saved as 96. Label text is measured and drawn with egui's font, so fitted boxes
+  differ somewhat from GDI+'s.
 - The grid settings stay in the app settings, as in C#: a graph file only holds the view offset
   and scale.
 - Smooth (touchpad) scrolling zooms one step per 50 pixels.

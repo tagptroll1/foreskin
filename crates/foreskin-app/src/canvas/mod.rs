@@ -2,7 +2,9 @@
 //! models each frame. Geometry and input handling are plain code in `transform`, `layout`,
 //! `link` and `interact`; one file draws each sort of element.
 
+pub mod annotations;
 mod consumer;
+mod dialogs;
 mod grid;
 pub mod guide_arrows;
 pub mod interact;
@@ -28,17 +30,18 @@ use eframe::egui::{
 };
 use foreskin_data::icons::IconEntry;
 use foreskin_data::model::{DataCache, DataObject, FRange, Icon};
+use foreskin_graph::annotations::AnnotationId;
 use foreskin_graph::graph::Bounds;
 use foreskin_graph::links::LinkType;
 use foreskin_graph::nodes::{NodeId, Point};
 use foreskin_graph::quality::ItemQualityPair;
-use foreskin_graph::session::{Connect, Grid, NodeViewKind, Session};
+use foreskin_graph::session::{Connect, Grid, NodeViewKind};
 
+use self::annotations::PropertiesRequest;
 use self::guide_arrows::ArrowSettings;
 use self::interact::controller::{Controller, MenuRequest, Target};
 use self::interact::drag::DragSettings;
-use self::interact::menu::{Effect, Menu};
-use self::interact::menu_view;
+use self::interact::menu::Menu;
 use self::interact::{ChooserRequest, PasteRequest};
 use self::layout::{NodeLayout, node_at, rect};
 use self::paint::Brush;
@@ -152,6 +155,15 @@ impl Scene<'_> {
     }
 }
 
+/// What a delete that is asked about would take.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DeleteQuestion {
+    /// "Delete selected nodes", or Delete without annotations selected.
+    Nodes,
+    /// The selected nodes and annotations.
+    Selection,
+}
+
 /// The canvas of one document; make a new one for another.
 pub struct Canvas {
     controller: Controller,
@@ -161,7 +173,7 @@ pub struct Canvas {
     area: Option<Rect>,
     epoch: u32,
     /// Waiting for the answer to the delete question.
-    confirm_delete: bool,
+    confirm_delete: Option<DeleteQuestion>,
     /// A right click waiting a frame for the clipboard text.
     menu_request: Option<MenuRequest>,
     paste_request: PasteRequest,
@@ -176,7 +188,7 @@ impl Canvas {
             scrolled: 0.0,
             area: None,
             epoch: 0,
-            confirm_delete: false,
+            confirm_delete: None,
             menu_request: None,
             paste_request: PasteRequest::default(),
             menu: None,
@@ -191,6 +203,17 @@ impl Canvas {
     /// The node a left click asked to edit since the last call.
     pub fn take_edit_request(&mut self) -> Option<NodeId> {
         self.controller.edit.take()
+    }
+
+    /// The annotation a click or menu asked the properties of since the last call.
+    pub fn take_properties_request(&mut self) -> Option<PropertiesRequest> {
+        self.controller.properties.take()
+    }
+
+    /// An added label was kept: it becomes the whole selection.
+    pub fn select_only(&mut self, id: AnnotationId) {
+        self.controller.selected.clear();
+        self.controller.annotations.selected = [id].into();
     }
 
     /// The chooser is gone: stops drawing the link that asked for it.
@@ -261,7 +284,7 @@ impl Canvas {
             self.menu_request = None;
             self.menu = None;
         }
-        self.controller.prune(document.session());
+        self.controller.prune(document.session(), document.annotations());
 
         let (offset, scale) = document.view();
         let mut view = Viewport::new(offset, scale, area);
@@ -271,9 +294,13 @@ impl Canvas {
         self.area = Some(area);
 
         let mut changed = false;
-        if enabled && !self.confirm_delete {
+        if enabled && self.confirm_delete.is_none() {
             let hovered = response.contains_pointer();
-            changed = self.input(ui.ctx(), document, &mut view, options, hovered);
+            let double = response
+                .double_clicked()
+                .then(|| response.interact_pointer_pos())
+                .flatten();
+            changed = self.input(ui.ctx(), document, &mut view, options, settings, hovered, double);
         }
         if (view.offset, view.scale) != (offset, scale) {
             document.set_view(view.offset, view.scale);
@@ -283,60 +310,44 @@ impl Canvas {
             document.refresh_dirty();
         }
 
+        let active = enabled && self.confirm_delete.is_none() && self.menu.is_none();
         let pointer = response
             .hover_pos()
-            .filter(|_| enabled && !self.confirm_delete && !self.controller.busy() && self.menu.is_none())
+            .filter(|_| active)
             .map(|pos| view.screen_to_graph(pos));
-        self.draw(ui, document.session(), view, options, pointer);
-        self.show_menu(ui.ctx(), document);
+        if let Some(point) = pointer
+            && let Some(cursor) = self.controller.cursor(document.annotations(), point, view.scale)
+        {
+            ui.ctx().set_cursor_icon(cursor);
+        }
+        // No tooltips while something is dragged.
+        let pointer = pointer.filter(|_| !self.controller.busy());
+        self.draw(ui, document, view, options, pointer);
+        self.show_menu(ui.ctx(), document, settings);
         self.delete_question(ui.ctx(), document);
     }
 
-    fn show_menu(&mut self, ctx: &egui::Context, document: &mut Document) {
-        let Some(menu) = &self.menu else {
-            return;
-        };
-        match menu_view::show(ctx, menu, &mut self.controller.paste_options) {
-            menu_view::Response::Open => {}
-            menu_view::Response::Closed => self.menu = None,
-            menu_view::Response::Chosen(action) => {
-                let effect = self.controller.choose(document.session_mut(), menu, action);
-                self.menu = None;
-                match effect {
-                    Effect::Copy(text) => ctx.copy_text(text),
-                    Effect::DeleteSelected => self.delete_selected(document.session_mut()),
-                    Effect::None | Effect::Choose(_) => {}
-                }
-                document.refresh_dirty();
-                ctx.request_repaint();
-            }
-        }
-    }
-
-    /// Deletes the selection, asking first if it is large.
-    fn delete_selected(&mut self, session: &mut Session) {
-        if self.controller.selected.len() > DELETE_WITHOUT_ASKING {
-            self.confirm_delete = true;
-        } else {
-            self.controller.delete_selected(session);
-        }
-    }
-
     /// Whether anything that is saved may have changed.
+    #[allow(clippy::too_many_arguments)]
     fn input(
         &mut self,
         ctx: &egui::Context,
         document: &mut Document,
         view: &mut Viewport,
         options: Options,
+        settings: &Settings,
         hovered: bool,
+        double_clicked: Option<egui::Pos2>,
     ) -> bool {
         let (events, modifiers, now) = ctx.input(|i| (i.events.clone(), i.modifiers, i.time));
         let typing = ctx.memory(|m| m.focused().is_some());
         let mut changed = false;
         let mut delete = false;
+        let (session, layer) = document.parts_mut();
         let mut target = Target {
-            session: document.session_mut(),
+            session,
+            annotations: layer,
+            shapes: annotations::shape_defaults(settings),
             view,
             grid: options.grid,
             major: options.major,
@@ -356,7 +367,7 @@ impl Canvas {
                 Event::Paste(text) if !typing => changed |= controller.paste(&mut target, &text),
                 Event::Copy | Event::Cut if !typing => {
                     let cut = event == Event::Cut;
-                    if let Some(text) = controller.copy(target.session, cut) {
+                    if let Some(text) = controller.copy(target.session, target.annotations, cut) {
                         ctx.copy_text(text);
                         changed |= cut;
                     }
@@ -434,39 +445,23 @@ impl Canvas {
             ctx.send_viewport_cmd(egui::ViewportCommand::RequestPaste);
             ctx.request_repaint();
         }
+        if let Some(pos) = double_clicked {
+            controller.double_click(&mut target, pos);
+        }
         if delete && controller.can_delete() {
-            self.delete_selected(document.session_mut());
+            let what = if controller.annotations.selected.is_empty() {
+                DeleteQuestion::Nodes
+            } else {
+                DeleteQuestion::Selection
+            };
+            self.delete(document, what);
             changed = true;
         }
         changed
     }
 
-    fn delete_question(&mut self, ctx: &egui::Context, document: &mut Document) {
-        if !self.confirm_delete {
-            return;
-        }
-        let count = self.controller.selected.len();
-        let response = egui::Modal::new(egui::Id::unique("confirm-delete")).show(ctx, |ui| {
-            ui.strong("Confirm delete.");
-            ui.label(format!("You are deleting {count} nodes. \nAre you sure?"));
-            ui.horizontal(|ui| {
-                let yes = ui.button("Yes").clicked();
-                let no = ui.button("No").clicked();
-                (yes || no).then_some(yes)
-            })
-            .inner
-        });
-        let closed = response.should_close().then_some(false);
-        if let Some(delete) = response.inner.or(closed) {
-            self.confirm_delete = false;
-            if delete {
-                self.controller.delete_selected(document.session_mut());
-                document.refresh_dirty();
-            }
-        }
-    }
-
-    fn draw(&mut self, ui: &egui::Ui, session: &Session, view: Viewport, options: Options, pointer: Option<Point>) {
+    fn draw(&mut self, ui: &egui::Ui, document: &Document, view: Viewport, options: Options, pointer: Option<Point>) {
+        let session = document.session();
         let painter = ui.painter_at(view.rect);
         let brush = Brush {
             painter: &painter,
@@ -491,6 +486,10 @@ impl Canvas {
             options.icons_size,
             options.node_count_for_simple_view,
         );
+        let modifiers = ui.input(|i| i.modifiers);
+        // Behind the links and nodes.
+        let chosen = self.controller.highlighted_annotations(modifiers);
+        annotations::draw::draw(&brush, document.annotations(), &chosen);
         let mut scene = Scene {
             brush,
             options,
@@ -532,7 +531,7 @@ impl Canvas {
             link::draw(&scene.brush, &segments, width, color, arrows);
         }
 
-        let highlighted = self.controller.highlighted(ui.input(|i| i.modifiers));
+        let highlighted = self.controller.highlighted(modifiers);
         for (node_view, layout) in nodes.iter().zip(&layouts) {
             let width = widest.get(&layout.id).copied().unwrap_or(0.0);
             node::draw(&mut scene, node_view, layout, highlighted.contains(&layout.id), width);
@@ -549,6 +548,10 @@ impl Canvas {
                 let color = scene.item_color(line.item);
                 link::draw(&scene.brush, &segments, link::MIN_LINK_WIDTH, color, arrows);
             }
+        }
+
+        if let Some(zone) = self.controller.draw_zone() {
+            annotations::draw::draw_zone(&scene.brush, zone);
         }
 
         let zone = self.controller.selection_zone();

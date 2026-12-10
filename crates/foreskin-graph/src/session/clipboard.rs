@@ -4,13 +4,12 @@
 
 use std::sync::Arc;
 
-use serde_json::Value;
-
 use super::{Grid, Session, SessionError};
+use crate::annotations::{merge_annotations_into_fragment, read_annotations};
 use crate::nodes::{NodeId, Point};
 use crate::save::{
-    Annotation, GraphDocument, KeyNodeClipboard, annotations_from_root, build_graph, load_graph, read_graph_payload,
-    read_key_node_clipboard, write_graph, write_key_node_clipboard,
+    Annotation, GraphDocument, KeyNodeClipboard, build_graph, load_graph, read_graph_payload, read_key_node_clipboard,
+    write_graph, write_key_node_clipboard,
 };
 
 /// What a paste or import added; the new selection.
@@ -59,17 +58,11 @@ impl Session {
         let document = build_graph(&self.graph, &self.data);
         self.graph.serialize_node_ids = None;
 
-        let mut json = write_graph(&document, false);
-        if !annotations.is_empty()
-            && let Ok(list) = serde_json::to_string(annotations)
-            && json.ends_with('}')
-        {
-            json.pop();
-            json.push_str(",\"Annotations\":");
-            json.push_str(&list);
-            json.push('}');
+        let json = write_graph(&document, false);
+        if annotations.is_empty() {
+            return json;
         }
-        json
+        merge_annotations_into_fragment(&json, annotations)
     }
 
     /// [`Session::copy`], then deletes the nodes. The canvas removes the annotations.
@@ -83,10 +76,7 @@ impl Session {
     pub fn paste(&mut self, json: &str, origin: Point, grid: Grid) -> Result<Pasted, SessionError> {
         let document = read_graph_payload(json)?;
         let nodes = self.import(&document, origin, grid, false)?;
-        let mut annotations = serde_json::from_str::<Value>(json)
-            .ok()
-            .and_then(|root| annotations_from_root(&root))
-            .unwrap_or_default();
+        let mut annotations = read_annotations(json).unwrap_or_default();
         center_on(&mut annotations, origin);
         Ok(Pasted { nodes, annotations })
     }

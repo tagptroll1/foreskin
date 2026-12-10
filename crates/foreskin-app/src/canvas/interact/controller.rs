@@ -1,9 +1,13 @@
 //! Mouse and keyboard handling of the canvas (`ProductionGraphViewer`'s event handlers and the
 //! dragging of `BaseNodeElement`), apart from egui.
 
+mod annotations;
+mod commands;
+
 use std::collections::BTreeSet;
 
-use eframe::egui::{Key, Modifiers, PointerButton, Pos2};
+use eframe::egui::{Modifiers, PointerButton, Pos2};
+use foreskin_graph::annotations::{AnnotationLayer, ShapeDefaults};
 use foreskin_graph::graph::Bounds;
 use foreskin_graph::nodes::{NodeId, Point};
 use foreskin_graph::session::{Grid, PasteSelection, Session};
@@ -11,6 +15,8 @@ use foreskin_graph::session::{Grid, PasteSelection, Session};
 use super::ChooserRequest;
 use super::drag::{DragSettings, Dropped, LinkDrag};
 use super::menu::{self, Action, Effect, Menu, Place};
+use crate::canvas::annotations::PropertiesRequest;
+use crate::canvas::annotations::interact::AnnotationState;
 use crate::canvas::layout::{NodeLayout, contains, node_at, node_views, rect};
 use crate::canvas::style::Detail;
 use crate::canvas::transform::Viewport;
@@ -21,6 +27,9 @@ const MIN_DRAG_DIFF: f32 = 30.0;
 /// What the events act on.
 pub struct Target<'a> {
     pub session: &'a mut Session,
+    pub annotations: &'a mut AnnotationLayer,
+    /// What a dragged out shape looks like.
+    pub shapes: ShapeDefaults,
     pub view: &'a mut Viewport,
     pub grid: Grid,
     /// The major grid unit, 0 for none.
@@ -47,9 +56,11 @@ impl Target<'_> {
 enum Drag {
     #[default]
     None,
-    /// The pressed node.
+    /// The pressed node or annotation.
     Item,
     Selection,
+    /// Dragging out a new shape.
+    DrawShape,
 }
 
 /// The node under the left button.
@@ -82,7 +93,7 @@ impl Buttons {
 
 /// The nodes highlighted while a box is dragged: Alt takes its nodes away, Ctrl adds them,
 /// without either only they are.
-pub fn box_highlight(selected: &BTreeSet<NodeId>, boxed: &BTreeSet<NodeId>, modifiers: Modifiers) -> BTreeSet<NodeId> {
+pub fn box_highlight<T: Ord + Clone>(selected: &BTreeSet<T>, boxed: &BTreeSet<T>, modifiers: Modifiers) -> BTreeSet<T> {
     if modifiers.alt {
         selected - boxed
     } else if modifiers.command {
@@ -93,14 +104,14 @@ pub fn box_highlight(selected: &BTreeSet<NodeId>, boxed: &BTreeSet<NodeId>, modi
 }
 
 /// The selection once the box is let go.
-pub fn box_commit(selected: &mut BTreeSet<NodeId>, boxed: &BTreeSet<NodeId>, modifiers: Modifiers) {
+pub fn box_commit<T: Ord + Clone>(selected: &mut BTreeSet<T>, boxed: &BTreeSet<T>, modifiers: Modifiers) {
     if modifiers.alt {
         selected.retain(|id| !boxed.contains(id));
     } else {
         if !modifiers.command {
             selected.clear();
         }
-        selected.extend(boxed);
+        selected.extend(boxed.iter().cloned());
     }
 }
 
@@ -177,6 +188,10 @@ pub struct Controller {
     pub held_link: Option<LinkDrag>,
     /// The check marks of the paste menu, kept between menus.
     pub paste_options: PasteSelection,
+    /// The annotation selection and what is done to annotations.
+    pub annotations: AnnotationState,
+    /// The annotation whose properties are wanted; the canvas takes it.
+    pub properties: Option<PropertiesRequest>,
 }
 
 impl Controller {
@@ -197,7 +212,8 @@ impl Controller {
 
     /// Where the locked axes cross, while a node is dragged with Shift.
     pub fn locked_axis(&self, grid: Grid) -> Option<Point> {
-        (self.lock_axis && self.drag == Drag::Item && self.link.is_none()).then(|| grid.align_point(self.drag_origin))
+        (self.lock_axis && self.drag == Drag::Item && self.pressed.is_some() && self.link.is_none())
+            .then(|| grid.align_point(self.drag_origin))
     }
 
     pub fn highlighted(&self, modifiers: Modifiers) -> BTreeSet<NodeId> {
@@ -213,8 +229,9 @@ impl Controller {
         self.drag != Drag::None || self.view_dragging || self.link.is_some()
     }
 
-    /// Forgets nodes that are gone.
-    pub fn prune(&mut self, session: &Session) {
+    /// Forgets nodes and annotations that are gone.
+    pub fn prune(&mut self, session: &Session, annotations: &AnnotationLayer) {
+        self.annotations.prune(annotations);
         let exists = |id: &NodeId| session.graph().node(*id).is_some();
         self.selected.retain(exists);
         self.boxed.retain(exists);
@@ -256,12 +273,25 @@ impl Controller {
                         on_tab: node.on_tab(point),
                     })
                 });
+                // Nodes are in front of annotations.
+                let scale = target.view.scale;
+                let annotation = match clicked {
+                    Some(_) => None,
+                    None => self.annotations.pick(target.annotations, point, scale),
+                };
+                self.annotations.release();
+                if let Some(id) = annotation {
+                    self.annotations.press(target.annotations, id, point, scale);
+                }
                 self.selection_origin = point;
                 self.selection_zone = Bounds::default();
-                let keep =
-                    modifiers.command || modifiers.alt || clicked.is_some_and(|node| self.selected.contains(&node.id));
+                let keep = modifiers.command
+                    || modifiers.alt
+                    || annotation.is_some()
+                    || clicked.is_some_and(|node| self.selected.contains(&node.id));
                 if !keep {
                     self.selected.clear();
+                    self.annotations.selected.clear();
                 }
             }
             _ => {}
@@ -282,16 +312,24 @@ impl Controller {
                     if self.buttons.middle || self.buttons.right {
                         self.view_dragging = true;
                     }
-                    if self.pressed.is_some() {
+                    if self.annotations.drawing && self.buttons.left && self.link.is_none() {
+                        self.drag = Drag::DrawShape;
+                    } else if self.pressed.is_some() {
                         self.drag = Drag::Item;
                         self.start_link(target, point);
+                    } else if self.annotations.claimed() {
+                        self.drag = Drag::Item;
                     } else if self.buttons.left && self.link.is_none() {
                         self.drag = Drag::Selection;
                     }
                 }
             }
             Drag::Item => {
-                self.drag_node(target, point);
+                if self.pressed.is_some() {
+                    self.drag_node(target, point);
+                } else {
+                    self.drag_annotation(target, point);
+                }
                 self.view_dragging |= self.buttons.middle;
             }
             Drag::Selection => {
@@ -302,8 +340,10 @@ impl Controller {
                     .filter(|node| node.intersects(self.selection_zone))
                     .map(|node| node.id)
                     .collect();
+                self.annotations.box_update(target.annotations, self.selection_zone);
                 self.view_dragging |= self.buttons.middle;
             }
+            Drag::DrawShape => self.selection_zone = zone(self.selection_origin, point),
         }
         if self.view_dragging {
             target.view.pan(
@@ -311,7 +351,7 @@ impl Controller {
                 point.y.wrapping_sub(self.view_origin.y),
             );
             // The view is only held to the graph while no node is being dragged along.
-            if self.pressed.is_none() && self.link.is_none() {
+            if self.pressed.is_none() && !self.annotations.claimed() && self.link.is_none() {
                 target.view.limit(target.session.graph().bounds());
             }
         }
@@ -393,9 +433,9 @@ impl Controller {
         target.session.set_location(pressed.node, location);
         if self.selected.contains(&pressed.node) {
             let others: Vec<NodeId> = self.selected.iter().copied().filter(|&id| id != pressed.node).collect();
-            target
-                .session
-                .move_nodes(&others, Point::new(location.x - old.x, location.y - old.y));
+            let offset = Point::new(location.x - old.x, location.y - old.y);
+            target.session.move_nodes(&others, offset);
+            self.annotations.move_selected(target.annotations, offset);
         }
     }
 
@@ -433,24 +473,31 @@ impl Controller {
                     if !self.view_dragging && was_down {
                         self.drop_link(target, screen, modifiers);
                     }
+                } else if self.drag == Drag::DrawShape {
+                    self.finish_shape(target);
                 } else if self.drag == Drag::Selection {
                     box_commit(&mut self.selected, &self.boxed, modifiers);
                     self.boxed.clear();
-                } else if self.drag == Drag::None
-                    && let Some(pressed) = self.pressed
-                {
-                    if modifiers.alt {
-                        self.selected.remove(&pressed.node);
-                    } else if modifiers.command {
-                        if !self.selected.remove(&pressed.node) {
-                            self.selected.insert(pressed.node);
+                    box_commit(&mut self.annotations.selected, &self.annotations.boxed, modifiers);
+                    self.annotations.boxed.clear();
+                } else if self.drag == Drag::None {
+                    if let Some(pressed) = self.pressed {
+                        if modifiers.alt {
+                            self.selected.remove(&pressed.node);
+                        } else if modifiers.command {
+                            if !self.selected.remove(&pressed.node) {
+                                self.selected.insert(pressed.node);
+                            }
+                        } else if !self.view_dragging {
+                            self.left_click(target, pressed.node, point);
                         }
-                    } else if !self.view_dragging {
-                        self.left_click(target, pressed.node, point);
+                    } else if self.annotations.click(modifiers, self.view_dragging) {
+                        self.selected.clear();
                     }
                 }
                 self.drag = Drag::None;
                 self.pressed = None;
+                self.annotations.release();
             }
             _ => {}
         }
@@ -477,8 +524,12 @@ impl Controller {
         let layouts = target.layouts();
         let clicked = match node_at(&layouts, point) {
             Some(node) if self.drag != Drag::Item => place(node, point),
-            None if self.drag == Drag::None => Place::Empty,
-            _ => return,
+            Some(_) => return,
+            None => match self.annotations.pick(target.annotations, point, target.view.scale) {
+                Some(id) if self.drag != Drag::Item => Place::Annotation(id),
+                None if self.drag == Drag::None => Place::Empty,
+                _ => return,
+            },
         };
         self.menu_request = Some(MenuRequest {
             place: clicked,
@@ -489,7 +540,14 @@ impl Controller {
 
     /// The menu for a right click; `None` if it has no entries.
     pub fn open_menu(&self, session: &Session, request: MenuRequest, clipboard: &str) -> Option<Menu> {
-        let entries = menu::entries(session, request.place, &self.selected, clipboard);
+        let entries = match request.place {
+            Place::Annotation(id) => {
+                let chosen = &self.annotations.selected;
+                let grouped = chosen.contains(&id) && (!self.selected.is_empty() || chosen.len() > 1);
+                menu::annotation_entries(id, grouped)
+            }
+            place => menu::entries(session, place, &self.selected, clipboard),
+        };
         (!entries.is_empty()).then_some(Menu {
             entries,
             screen: request.screen,
@@ -498,82 +556,32 @@ impl Controller {
     }
 
     /// A menu entry was clicked.
-    pub fn choose(&mut self, session: &mut Session, menu: &Menu, action: Action) -> Effect {
-        let at = (menu.screen, menu.point);
-        let effect = menu::perform(session, &mut self.selected, self.paste_options, action, at);
-        if let Effect::Choose(request) = effect {
-            self.chooser = Some(request);
-        }
-        effect
-    }
-
-    /// Ctrl+C and Ctrl+X: the clipboard text of the selection. `None` during a drag.
-    pub fn copy(&mut self, session: &mut Session, cut: bool) -> Option<String> {
-        if self.busy() {
-            return None;
-        }
-        let selected: Vec<NodeId> = self.selected.iter().copied().collect();
-        if cut {
-            self.selected.clear();
-            Some(session.cut(&selected, &[]))
-        } else {
-            Some(session.copy(&selected, &[]))
-        }
-    }
-
-    /// Ctrl+V: pastes centred on the pointer and selects the new nodes. `false` if nothing was
-    /// pasted.
-    pub fn paste(&mut self, target: &mut Target, text: &str) -> bool {
-        if self.busy() {
-            return false;
-        }
-        let origin = target.view.screen_to_graph(self.pointer);
-        match target.session.paste(text, origin, target.grid) {
-            Ok(pasted) => {
-                self.selected = pasted.nodes.into_iter().collect();
-                true
-            }
-            Err(error) => {
-                log::warn!("Non-Foreman paste or invalid clipboard JSON: {error}");
-                false
-            }
-        }
-    }
-
-    /// Arrow keys move the selection, WASD the view. `false` for other keys.
-    pub fn key(&mut self, target: &mut Target, key: Key, shift: bool) -> bool {
-        let unit = move_unit(target.grid.unit, target.major, shift);
-        let pan = (10.0 / target.view.scale) as i32 * if shift { 5 } else { 1 };
-        let offset = match key {
-            Key::ArrowLeft => Point::new(-unit, 0),
-            Key::ArrowRight => Point::new(unit, 0),
-            Key::ArrowUp => Point::new(0, -unit),
-            Key::ArrowDown => Point::new(0, unit),
-            Key::W | Key::A | Key::S | Key::D => {
-                match key {
-                    Key::W => target.view.pan(0, pan),
-                    Key::A => target.view.pan(pan, 0),
-                    Key::S => target.view.pan(0, -pan),
-                    _ => target.view.pan(-pan, 0),
+    pub fn choose(
+        &mut self,
+        session: &mut Session,
+        annotations: &mut AnnotationLayer,
+        menu: &Menu,
+        action: Action,
+    ) -> Effect {
+        match action {
+            Action::AddText => return Effect::AddText(menu.point),
+            Action::AddShape => self.annotations.drawing = true,
+            Action::Properties(id) => self.properties = Some(PropertiesRequest { id, new: false }),
+            Action::DeleteAnnotation(id) => self.annotations.remove(annotations, id),
+            Action::DeleteSelection => return Effect::DeleteSelection,
+            action => {
+                if action == Action::ClearSelection {
+                    self.annotations.selected.clear();
                 }
-                target.view.limit(target.session.graph().bounds());
-                return true;
+                let at = (menu.screen, menu.point);
+                let effect = menu::perform(session, &mut self.selected, self.paste_options, action, at);
+                if let Effect::Choose(request) = effect {
+                    self.chooser = Some(request);
+                }
+                return effect;
             }
-            _ => return false,
-        };
-        let selected: Vec<NodeId> = self.selected.iter().copied().collect();
-        target.session.move_nodes(&selected, offset);
-        true
-    }
-
-    /// Whether Delete acts now.
-    pub fn can_delete(&self) -> bool {
-        self.drag == Drag::None && self.link.is_none() && !self.selected.is_empty()
-    }
-
-    pub fn delete_selected(&mut self, session: &mut Session) {
-        let selected: Vec<NodeId> = std::mem::take(&mut self.selected).into_iter().collect();
-        session.delete_nodes(&selected);
+        }
+        Effect::None
     }
 }
 
