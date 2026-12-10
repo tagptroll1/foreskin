@@ -178,6 +178,11 @@ pub fn sample(segments: &[Segment]) -> Vec<(f32, f32)> {
 
 /// A line with round ends, `width` in graph units.
 pub(super) fn draw_line(brush: &Brush, points: &[(f32, f32)], width: f32, color: Color32) {
+    stroke(brush, points, width, color, true);
+}
+
+/// A line with a round start, and a round end if `round_end`.
+fn stroke(brush: &Brush, points: &[(f32, f32)], width: f32, color: Color32, round_end: bool) {
     let screen: Vec<Pos2> = points.iter().map(|&(x, y)| brush.view.graph_to_screen(x, y)).collect();
     let (Some(&first), Some(&last)) = (screen.first(), screen.last()) else {
         return;
@@ -185,45 +190,88 @@ pub(super) fn draw_line(brush: &Brush, points: &[(f32, f32)], width: f32, color:
     let width = width * brush.view.scale;
     brush.painter.add(Shape::line(screen, Stroke::new(width, color)));
     brush.painter.circle_filled(first, width / 2.0, color);
-    brush.painter.circle_filled(last, width / 2.0, color);
-}
-
-/// `AdjustableArrowCap(4, 3)`: sizes are in line widths.
-fn draw_arrow(brush: &Brush, points: &[(f32, f32)], width: f32, color: Color32) {
-    let Some((&(x, y), rest)) = points.split_last() else {
-        return;
-    };
-    // The direction of the last piece long enough to have one.
-    let Some(direction) = rest
-        .iter()
-        .rev()
-        .map(|&(from_x, from_y)| Vec2::new(x - from_x, y - from_y))
-        .find(|d| d.length() >= 1.0)
-        .map(Vec2::normalized)
-    else {
-        return;
-    };
-    let normal = Vec2::new(-direction.y, direction.x);
-    let base = Vec2::new(x, y) - direction * (3.0 * width);
-    let corners = [
-        Vec2::new(x, y),
-        base + normal * (2.0 * width),
-        base - normal * (2.0 * width),
-    ];
-    let screen = corners.map(|c| brush.view.graph_to_screen(c.x, c.y)).to_vec();
-    brush.painter.add(Shape::convex_polygon(screen, color, Stroke::NONE));
-}
-
-pub(super) fn draw(brush: &Brush, segments: &[Segment], width: f32, color: Color32, arrow: bool) {
-    let points = sample(segments);
-    draw_line(brush, &points, width, color);
-    if arrow {
-        draw_arrow(brush, &points, width, color);
+    if round_end {
+        brush.painter.circle_filled(last, width / 2.0, color);
     }
+}
+
+/// How far the line reaches into the arrowhead, so that no seam shows between them.
+const ARROW_OVERLAP: f32 = 1.0;
+
+/// Where an arrowhead and the line leading into it go, in graph coordinates.
+#[derive(Debug)]
+struct Arrow {
+    /// The line, ending just inside the base of the head. Empty if the head covers the whole link.
+    line: Vec<(f32, f32)>,
+    /// The tip, then the two corners of the base.
+    head: [(f32, f32); 3],
+}
+
+/// `AdjustableArrowCap(4, 3)`: sizes are in line widths. The middle of the base is where the
+/// link is the arrow's length away from its end, so that the line enters the head there even
+/// where it bends. `None` if the points are all in one place, which gives no direction.
+fn arrow(points: &[(f32, f32)], width: f32) -> Option<Arrow> {
+    let tip_point = *points.last()?;
+    let tip = Vec2::new(tip_point.0, tip_point.1);
+    let at = |(x, y): (f32, f32)| Vec2::new(x, y);
+    let length = 3.0 * width;
+    // The last sample outside the arrow's length; the base is between it and the next one.
+    let outside = points.iter().rposition(|&p| (at(p) - tip).length() >= length);
+    let (direction, mut line) = match outside {
+        Some(index) => {
+            let outer = at(points[index]);
+            let inner = points.get(index + 1).map_or(tip, |&p| at(p));
+            // Where the piece from `inner` to `outer` crosses the circle around the tip.
+            let from_tip = inner - tip;
+            let piece = outer - inner;
+            let (a, b) = (piece.length_sq(), from_tip.dot(piece));
+            let c = from_tip.length_sq() - length * length;
+            let t = ((b * b - a * c).max(0.0).sqrt() - b) / a;
+            let base = inner + piece * t.clamp(0.0, 1.0);
+            let direction = (tip - base).normalized();
+            // A sample all but at the base would give the last piece no direction.
+            let mut line: Vec<(f32, f32)> = points[..=index]
+                .iter()
+                .copied()
+                .filter(|&p| (at(p) - base).length() > 0.1)
+                .collect();
+            line.push((base.x, base.y));
+            (direction, line)
+        }
+        // Shorter than the arrow: point away from the start.
+        None => {
+            let from = points.iter().map(|&p| at(p)).find(|&p| (tip - p).length() > 0.0)?;
+            ((tip - from).normalized(), Vec::new())
+        }
+    };
+    if let Some(&(x, y)) = line.last() {
+        line.push((x + direction.x * ARROW_OVERLAP, y + direction.y * ARROW_OVERLAP));
+    }
+    let normal = Vec2::new(-direction.y, direction.x);
+    let base = tip - direction * length;
+    let corners = [base + normal * (2.0 * width), base - normal * (2.0 * width)];
+    Some(Arrow {
+        line,
+        head: [tip_point, (corners[0].x, corners[0].y), (corners[1].x, corners[1].y)],
+    })
+}
+
+pub(super) fn draw(brush: &Brush, segments: &[Segment], width: f32, color: Color32, arrowed: bool) {
+    let points = sample(segments);
+    let Some(Arrow { line, head }) = arrowed.then(|| arrow(&points, width)).flatten() else {
+        draw_line(brush, &points, width, color);
+        return;
+    };
+    stroke(brush, &line, width, color, false);
+    let screen = head.map(|(x, y)| brush.view.graph_to_screen(x, y)).to_vec();
+    brush.painter.add(Shape::convex_polygon(screen, color, Stroke::NONE));
 }
 
 #[cfg(test)]
 mod tests {
+    use eframe::egui::{self, Rect};
+
+    use super::super::transform::Viewport;
     use super::*;
 
     const UP: NodeDirection = NodeDirection::Up;
@@ -279,5 +327,136 @@ mod tests {
         let points = sample(&segments);
         assert_eq!(points.first(), Some(&(0.0, 0.0)));
         assert_eq!(points.last(), Some(&(400.0, 50.0)));
+    }
+
+    fn distance(a: (f32, f32), b: (f32, f32)) -> f32 {
+        (a.0 - b.0).hypot(a.1 - b.1)
+    }
+
+    fn distance_to_curve(point: (f32, f32), curve: &[(f32, f32)]) -> f32 {
+        curve
+            .windows(2)
+            .map(|piece| {
+                let (a, b) = (piece[0], piece[1]);
+                let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+                let t = (((point.0 - a.0) * dx + (point.1 - a.1) * dy) / (dx * dx + dy * dy)).clamp(0.0, 1.0);
+                distance(point, (a.0 + dx * t, a.1 + dy * t))
+            })
+            .fold(f32::INFINITY, f32::min)
+    }
+
+    fn base_center(head: [(f32, f32); 3]) -> (f32, f32) {
+        ((head[1].0 + head[2].0) / 2.0, (head[1].1 + head[2].1) / 2.0)
+    }
+
+    /// Short, wide, U and N shaped links, with nodes facing both ways.
+    fn shapes() -> Vec<Vec<(f32, f32)>> {
+        let mut shapes = Vec::new();
+        for (direction, sign) in [(UP, -1), (DOWN, 1)] {
+            let other = if direction == UP { DOWN } else { UP };
+            for (end, end_direction) in [
+                (p(0, 30 * sign), direction),
+                (p(15, 20 * sign), direction),
+                (p(300, 20 * sign), direction),
+                (p(-600, 40 * sign), direction),
+                (p(300, 20), other),
+                (p(0, 20), other),
+                (p(40, -300 * sign), direction),
+                (p(600, -300 * sign), direction),
+            ] {
+                shapes.push(sample(&curve(p(0, 0), end, direction, end_direction).1));
+            }
+        }
+        shapes
+    }
+
+    #[test]
+    fn the_line_enters_the_arrow_at_the_middle_of_its_base() {
+        let (kind, segments) = curve(p(0, 0), p(300, -20), UP, UP);
+        assert_eq!(kind, LineType::Simple);
+        let sharp = sample(&segments);
+        for points in shapes().into_iter().chain([sharp]) {
+            let Arrow { line, head } = arrow(&points, MIN_LINK_WIDTH).unwrap();
+            let base = base_center(head);
+            assert!(distance_to_curve(base, &points) < 0.5, "{base:?}");
+            assert!((distance(base, head[0]) - 9.0).abs() < 0.01);
+            assert_eq!(line.first(), points.first());
+            let end = line[line.len() - 1];
+            assert!(distance(line[line.len() - 2], base) < 0.01);
+            assert!((distance(end, base) - ARROW_OVERLAP).abs() < 0.01);
+        }
+    }
+
+    #[test]
+    fn the_arrow_tip_is_the_end_and_the_line_stops_short_of_it() {
+        for points in shapes() {
+            let Arrow { line, head } = arrow(&points, MIN_LINK_WIDTH).unwrap();
+            let tip = head[0];
+            assert_eq!(Some(&tip), points.last());
+            let end = line[line.len() - 1];
+            assert!((distance(end, tip) - (9.0 - ARROW_OVERLAP)).abs() < 0.01);
+            // Nothing from the curve's final approach is drawn. A U shape may pass its own end
+            // earlier on, so the whole line need not stay away from the tip.
+            let approach = points.iter().rposition(|&p| distance(p, tip) >= 9.0).unwrap();
+            let samples = &line[..line.len() - 2];
+            assert!(samples.iter().all(|p| points[..=approach].contains(p)));
+        }
+    }
+
+    #[test]
+    fn a_straight_link_has_a_symmetric_arrow() {
+        let (_, segments) = curve(p(0, 0), p(0, -200), UP, UP);
+        let Arrow { line, head } = arrow(&sample(&segments), MIN_LINK_WIDTH).unwrap();
+        assert_eq!(head, [(0.0, -200.0), (6.0, -191.0), (-6.0, -191.0)]);
+        assert!(line.iter().all(|&(x, _)| x == 0.0));
+    }
+
+    #[test]
+    fn a_link_shorter_than_its_arrow_has_only_the_head() {
+        let short = arrow(&[(0.0, 0.0), (0.0, -2.0), (0.0, -4.0)], MIN_LINK_WIDTH).unwrap();
+        assert_eq!(short.head, [(0.0, -4.0), (6.0, 5.0), (-6.0, 5.0)]);
+        assert!(short.line.is_empty());
+        // Without any length there is no direction.
+        assert!(arrow(&[(5.0, 5.0)], MIN_LINK_WIDTH).is_none());
+        assert!(arrow(&[], MIN_LINK_WIDTH).is_none());
+    }
+
+    fn painted(segments: &[Segment], arrowed: bool) -> Vec<Shape> {
+        let ctx = egui::Context::default();
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let brush = Brush {
+                painter: ui.painter(),
+                view: Viewport::new(p(0, 0), 1.0, Rect::ZERO),
+            };
+            draw(&brush, segments, MIN_LINK_WIDTH, Color32::RED, arrowed);
+        });
+        // No textures are wanted, but egui insists that they are dealt with.
+        output.textures_delta.clear();
+        output
+            .shapes
+            .into_iter()
+            .map(|clipped| clipped.shape)
+            .filter(|shape| *shape != Shape::Noop)
+            .collect()
+    }
+
+    #[test]
+    fn only_a_plain_link_has_a_round_end() {
+        let (_, segments) = curve(p(0, 0), p(0, -200), UP, UP);
+        let caps = |shapes: &[Shape]| -> Vec<Pos2> {
+            shapes
+                .iter()
+                .filter_map(|shape| match shape {
+                    Shape::Circle(circle) => Some(circle.center),
+                    _ => None,
+                })
+                .collect()
+        };
+        let (start, end) = (Pos2::new(0.0, 0.0), Pos2::new(0.0, -200.0));
+        assert_eq!(caps(&painted(&segments, false)), [start, end]);
+        let arrowed = painted(&segments, true);
+        assert_eq!(caps(&arrowed), [start]);
+        // The line, its start and the head.
+        assert_eq!(arrowed.len(), 3);
     }
 }
