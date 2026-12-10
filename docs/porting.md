@@ -361,6 +361,7 @@ Not in Foreman 2.0: there is no C# reference.
 | Feature | Where |
 |---|---|
 | Planning map: loading the charted world of a save (all of the player force's entities, resources, cliffs and tiles) into a cached snapshot | `crates/foreskin-map`, `assets/mods/foreskinmap_1.0.0` |
+| Planning map sprites: entity sprite definitions exported at data stage, frame 0 cut from the user's install and mod zips into a cache per mod set; belt corner/cap and pipe shapes chosen from the neighbours. Assumption: the belt corner rows of `animation_set` are not in the 2.0 docs and are taken as `east_to_north` 5, `north_to_east` 6, `west_to_north` 7, `north_to_west` 8, `south_to_east` 9, `east_to_south` 10, `south_to_west` 11, `west_to_south` 12 (`*_index` fields override). Assumption: start/end caps are drawn on the tile behind/ahead of the belt | `crates/foreskin-map/src/sprites`, `assets/mods/foreskinmap_1.0.0/instrument-after-data.lua` |
 | Node completion (build progress): "Mark node completed" in the node menu; completed nodes are washed out and ticked, their links faded. Saved as the node field `"Completed": true`, written only when set (Foreman ignores it, the save version is unchanged); pasted and imported nodes start unmarked | `Node::is_completed` and `Session::set_completed` in `foreskin-graph` (`save/node_wire.rs` for the field), `foreskin-app/src/canvas/completed.rs` and `canvas/interact/menu.rs` |
 
 ## Ported tests

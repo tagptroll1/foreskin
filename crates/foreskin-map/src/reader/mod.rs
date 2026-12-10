@@ -20,7 +20,7 @@ use crate::snapshot::MapSnapshot;
 pub const MAP_MOD: InstrumentMod = InstrumentMod {
     folder: "foreskinmap_1.0.0",
     name: "foreskinmap",
-    files: &["info.json", "instrument-control.lua"],
+    files: &["info.json", "instrument-control.lua", "instrument-after-data.lua"],
 };
 
 /// Where the mod writes, below the user data directory's `script-output`.
@@ -101,6 +101,23 @@ pub fn read_map(
     runner: &dyn FactorioRunner,
     cancel: &CancelToken,
 ) -> Result<MapSnapshot, MapReadError> {
+    Ok(read_with_sprites(save, context, runner, cancel)?.snapshot)
+}
+
+/// Everything one run of the mod exports.
+pub(crate) struct Export {
+    pub snapshot: MapSnapshot,
+    /// The text of `sprites.jsonl`, if the data stage wrote it.
+    pub sprites: Option<String>,
+}
+
+/// [`read_map`] keeping the sprite definitions.
+pub(crate) fn read_with_sprites(
+    save: &Path,
+    context: &SaveReadContext,
+    runner: &dyn FactorioRunner,
+    cancel: &CancelToken,
+) -> Result<Export, MapReadError> {
     let result = run_and_parse(save, context, runner, cancel);
     if let Err(error) = &result {
         log::error!("Error reading the map of '{}': {error:?}", save.display());
@@ -113,7 +130,7 @@ fn run_and_parse(
     context: &SaveReadContext,
     runner: &dyn FactorioRunner,
     cancel: &CancelToken,
-) -> Result<MapSnapshot, MapReadError> {
+) -> Result<Export, MapReadError> {
     let user =
         user_data_of_save(save).ok_or_else(|| MapReadError::failed("the save is not below a \"saves\" folder"))?;
     let output = user.join("script-output").join(OUTPUT_FOLDER);
@@ -121,5 +138,9 @@ fn run_and_parse(
     remove_output(&output).map_err(MapReadError::failed)?;
     let _remove = RemoveOutput(output.clone());
     run_instrument_mod(save, context, &MAP_MOD, runner, cancel)?;
-    parse_export(&output)
+    let snapshot = parse_export(&output)?;
+    let sprites = fs::read_to_string(output.join("sprites.jsonl"))
+        .map_err(|error| log::warn!("No sprites were exported: {error}"))
+        .ok();
+    Ok(Export { snapshot, sprites })
 }
