@@ -295,7 +295,11 @@ without GDI+.
   waits for the edit panel to close.
 - Burning the chooser's item in a new recipe node returns `GraphError` if no assembler of the
   recipe burns it (C# throws).
-- Import also searches the Linux Steam directories and `~/.factorio` for installs.
+- Import also searches the Linux Steam directories and `~/.factorio` for installs, every library in
+  Steam's `config/libraryfolders.vdf` (and `steamapps`/`Steamapps` copies), and on Linux each drive
+  under `/mnt`, `/media`, `/run/media/$USER` for `SteamLibrary` or a root `steamapps`; the
+  `Factorio` folder name is matched case-insensitively.
+- UI text names the app Foreskin where C# says Foreman (references to old Foreman releases stay).
 - On NixOS, Factorio outside `/nix/store` runs through `steam-run` (FHS env): Steam's
   launcher is a `#!/bin/bash` script and the binary needs a generic dynamic loader.
 - The Factorio version is read from `data/base/info.json` (C#: the executable's version

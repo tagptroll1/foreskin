@@ -1,3 +1,28 @@
+-- Factorio 2.1 removed several prototype reads (recipe category, item fuel_category, entity
+-- pumping_speed etc.); reading a removed key on a LuaObject is an error, so branch on version.
+local V21 = helpers.compare_versions(helpers.game_version, "2.1.0") >= 0
+
+-- `new()` on 2.1+, else `old()`. Not `V21 and a or b`: a nil `a` would fall through to `b`.
+local function ByVersion(new, old)
+	if V21 then return new() end
+	return old()
+end
+
+-- `obj[key]`, or nil when this Factorio version removed the key (2.1 dropped FluidBox temperature limits).
+local function Read(obj, key)
+	local ok, value = pcall(function() return obj[key] end)
+	if ok then return value end
+	return nil
+end
+
+-- Expected share of a product roll: 2.0 `probability`; 2.1 `independent_probability` times the
+-- width of the `shared_probability` range ({min, max} of one roll shared by products).
+local function ProductChance(product)
+	local shared = product.shared_probability
+	local shared_chance = shared and ((shared.max or 1) - (shared.min or 0)) or 1
+	return (product.probability or 1) * (product.independent_probability or 1) * shared_chance
+end
+
 local etable = {}
 local qualityEnabled = 0
 
@@ -104,7 +129,7 @@ local function ProcessProductList(products)
 		tproduct['type'] = product.type
 
 		amount = (product.amount == nil) and ((product.amount_max + product.amount_min)/2) or product.amount
-		amount = amount * ((product.probability == nil) and 1 or product.probability)
+		amount = amount * ProductChance(product)
 		amount_ignored_by_productivity = (product.ignored_by_productivity == nil) and 0 or product.ignored_by_productivity
 		if amount_ignored_by_productivity > amount then amount_ignored_by_productivity = amount end
 		amount_added_by_extra_fraction = (product.extra_count_fraction == nil) and 0 or product.extra_count_fraction
@@ -195,9 +220,10 @@ local function CollectRecipeCraftingCategories(recipe)
 	end
 
 	-- category + additional_categories are what Factorio uses for has_category(); no need to scan every recipe-category prototype.
-	add_category(recipe.category)
-	if recipe.additional_categories ~= nil then
-		for _, cat in ipairs(recipe.additional_categories) do
+	local extra = ByVersion(function() return recipe.categories end, function() return recipe.additional_categories end)
+	if not V21 then add_category(recipe.category) end
+	if extra ~= nil then
+		for _, cat in ipairs(extra) do
 			add_category(cat)
 		end
 	end
@@ -279,12 +305,12 @@ local function ExportRecipes()
 		end
 
 		trecipe['enabled'] = recipe.enabled
-		trecipe['category'] = recipe.category
+		trecipe['category'] = ByVersion(function() return recipe.categories[1] end, function() return recipe.category end)
 		trecipe['additional_categories'] = {}
-		if recipe.additional_categories ~= nil then
-			for _, cat in ipairs(recipe.additional_categories) do
-				table.insert(trecipe['additional_categories'], cat)
-			end
+		-- 2.1: the first of `categories` is exported as `category`, the rest as additional.
+		local additional = ByVersion(function() return { table.unpack(recipe.categories, 2) } end, function() return recipe.additional_categories end)
+		for _, cat in ipairs(additional or {}) do
+			table.insert(trecipe['additional_categories'], cat)
 		end
 		trecipe['crafting_categories'] = CollectRecipeCraftingCategories(recipe)
 		trecipe['energy'] = recipe.energy
@@ -381,8 +407,9 @@ local function ExportItems()
 		titem['ingredient_to_weight_coefficient'] = item.ingredient_to_weight_coefficient
 
 
-		if item.fuel_category ~= nil then
-			titem['fuel_category'] = item.fuel_category
+		local fuel_category = ByVersion(function() return (item.fuel_categories or {})[1] end, function() return item.fuel_category end)
+		if fuel_category then
+			titem['fuel_category'] = fuel_category
 			titem['fuel_value'] = item.fuel_value
 			titem['fuel_emissions_multiplier'] = item.fuel_emissions_multiplier
 		end
@@ -409,7 +436,7 @@ local function ExportItems()
 				tproduct['type'] = product.type
 
 				amount = (product.amount == nil) and ((product.amount_max + product.amount_min)/2) or product.amount
-				amount = amount * ( (product.probability == nil) and 1 or product.probability)
+				amount = amount * ProductChance(product)
 
 				tproduct['amount'] = amount
 
@@ -504,12 +531,13 @@ local function ExportEntities()
 			if entity.type == 'mining-drill' or entity.type == 'character' then
 				tentity['speed'] = entity.mining_speed
 			elseif entity.type == 'offshore-pump' then
-				tentity['speed'] = entity.pumping_speed
+				tentity['speed'] = ByVersion(function() return entity.get_pumping_speed() end, function() return entity.pumping_speed end)
 			elseif entity.type == 'furnace' or entity.type == 'assembling-machine' or entity.type == 'rocket-silo' then
 				tentity['q_speed'] = ProcessQualityValue(entity.get_crafting_speed, 1)
 			end
 
-			if entity.fluid_usage_per_tick ~= nil then tentity['fluid_usage_per_sec'] = entity.fluid_usage_per_tick * 60 end
+			local fluid_usage = ByVersion(function() return entity.get_fluid_usage_per_tick() end, function() return entity.fluid_usage_per_tick end)
+			if fluid_usage then tentity['fluid_usage_per_sec'] = fluid_usage * 60 end
 
 			if entity.module_inventory_size ~= nil then tentity['module_inventory_size'] =  entity.module_inventory_size end
 			if entity.distribution_effectivity ~= nil then tentity['distribution_effectivity'] = entity.distribution_effectivity end
@@ -582,10 +610,10 @@ local function ExportEntities()
 				ExportBoilerFluids(entity, tentity)
 			elseif entity.type == 'generator' then
 				tentity['full_power_temperature'] = ProcessTemperature(entity.maximum_temperature)
-				tentity['max_power_output'] = entity.max_power_output * 60
+				tentity['max_power_output'] = ByVersion(function() return entity.get_max_power_output() end, function() return entity.max_power_output end) * 60
 
-				tentity['minimum_temperature'] = ProcessTemperature(entity.fluidbox_prototypes[1].minimum_temperature)
-				tentity['maximum_temperature'] = ProcessTemperature(entity.fluidbox_prototypes[1].maximum_temperature)
+				tentity['minimum_temperature'] = ProcessTemperature(Read(entity.fluidbox_prototypes[1], 'minimum_temperature'))
+				tentity['maximum_temperature'] = ProcessTemperature(Read(entity.fluidbox_prototypes[1], 'maximum_temperature'))
 				if entity.fluidbox_prototypes[1].filter ~= nil then
 					tentity['fluid_ingredient'] = entity.fluidbox_prototypes[1].filter.name
 				end
@@ -650,8 +678,8 @@ local function ExportEntities()
 				if entity.fluid_energy_source_prototype.fluid_box.filter ~= nil then
 					tentity['fuel_filter'] = entity.fluid_energy_source_prototype.fluid_box.filter.name
 				end
-				tentity['minimum_fuel_temperature'] = ProcessTemperature(entity.fluid_energy_source_prototype.fluid_box.minimum_temperature) -- nil is accepted
-				tentity['maximum_fuel_temperature'] = ProcessTemperature(entity.fluid_energy_source_prototype.fluid_box.maximum_temperature) --nil is accepted
+				tentity['minimum_fuel_temperature'] = ProcessTemperature(Read(entity.fluid_energy_source_prototype.fluid_box, 'minimum_temperature')) -- nil is accepted
+				tentity['maximum_fuel_temperature'] = ProcessTemperature(Read(entity.fluid_energy_source_prototype.fluid_box, 'maximum_temperature')) --nil is accepted
 
 			elseif entity.electric_energy_source_prototype then
 				tentity['fuel_type'] = 'electricity'

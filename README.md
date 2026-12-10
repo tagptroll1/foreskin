@@ -152,7 +152,8 @@ To import a preset, set up Factorio as you want it (a new game with default opti
 the preset), exit Factorio, then press **Import New Preset From Factorio**:
 
 - **Factorio Location**: the install folder holding `bin` and `data`. Steam installs are listed
-  under "Detected" (Linux: libraries under `~/.steam/steam` and `~/.local/share/Steam`;
+  under "Detected" (Linux: every library Steam lists, plus `SteamLibrary` folders on drives under
+  `/mnt`, `/media` and `/run/media/$USER`;
   Windows: the Steam libraries and `Program Files`).
   On NixOS, Foreskin runs Factorio through `steam-run` (comes with `programs.steam.enable`).
 - **Mod Folder Location**: leave blank to find it (`~/.factorio/mods` or

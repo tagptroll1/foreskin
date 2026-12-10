@@ -78,7 +78,7 @@ fn export_without_version_is_outdated() {
     assert!(export_format::is_outdated(Some(&cache)));
     assert!(export_format::is_outdated(None));
     let (_, text) = export_format::outdated_warning(Some(&cache)).unwrap();
-    assert!(text.contains("older version of Foreman") && text.contains("Settings menu"));
+    assert!(text.contains("older version of Foreskin") && text.contains("Settings menu"));
 }
 
 #[test]

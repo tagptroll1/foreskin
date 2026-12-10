@@ -257,7 +257,7 @@ fn only_factorio_2_0_7_or_newer_is_accepted() {
     assert!(check("2.1.0").is_ok());
     assert_eq!(
         check("2.0.6").unwrap_err(),
-        "Factorio version (2.0.6) can not be used with Foreman. Please use Factorio 2.0.7 or newer."
+        "Factorio version (2.0.6) can not be used with Foreskin. Please use Factorio 2.0.7 or newer."
     );
     assert!(check("1.1.110").unwrap_err().starts_with("Factorio Version below 2.0"));
     assert!(check("3.0.0").unwrap_err().starts_with("Factorio Version 3.x+"));
