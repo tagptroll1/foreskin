@@ -4,6 +4,7 @@ description = "Production graph, nodes, LP solver and .fjson saves (port of Fore
 version.workspace = true
 edition.workspace = true
 license-file.workspace = true
+repository.workspace = true
 
 [lints]
 workspace = true

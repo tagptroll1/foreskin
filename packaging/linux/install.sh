@@ -46,13 +46,17 @@ if [ -f "$here/foreskin.png" ]; then
   cp "$here/foreskin.png" "$icon"
 fi
 
+# Desktop Entry spec: inside the quoted Exec arg escape " ` $ \ with \, then the value's
+# own string escaping doubles every \; a literal % is %%.
+exec_bin=$(printf '%s' "$bin" | sed -e 's/[\\"`$]/\\&/g' -e 's/\\/\\\\/g' -e 's/%/%%/g')
+
 cat >"$desktop" <<EOF
 [Desktop Entry]
 Type=Application
 Name=Foreskin
 GenericName=Factorio Production Planner
 Comment=Factorio production flowchart planner
-Exec="$bin"
+Exec="$exec_bin"
 Icon=foreskin
 Terminal=false
 Categories=Game;StrategyGame;

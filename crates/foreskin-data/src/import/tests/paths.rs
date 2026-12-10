@@ -1,4 +1,3 @@
-use std::fs;
 use std::path::{Path, PathBuf};
 
 use super::{TempDir, fake_install};
@@ -27,7 +26,7 @@ fn linux_installs_are_found_once() {
     );
     // User data only: no install.
     tree.write("home/.factorio/mods/mod-list.json", "{}");
-    fs::create_dir_all(home.join(".steam")).unwrap();
+    std::fs::create_dir_all(home.join(".steam")).unwrap();
     std::os::unix::fs::symlink(&steam, home.join(".steam/steam")).unwrap();
 
     let system = SystemPaths::linux(Some(home.clone()));

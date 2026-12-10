@@ -54,13 +54,12 @@ jobs:
           mkdir -p dist
           bash packaging/bundle.sh ${{ matrix.system }} "target/${{ matrix.target }}/release/${{ matrix.exe }}" "stage/$name"
           if [ "$RUNNER_OS" = Windows ]; then
-            # The MSVC runtime, so that a fresh Windows needs no redistributable.
-            for dll in msvcp140 vcruntime140 vcruntime140_1; do
-              cp "/c/Windows/System32/$dll.dll" "stage/$name/"
-            done
             (cd stage && 7z a "../dist/$name.zip" "$name")
           else
-            convert 'assets/Foreman2.ico[1]' "stage/$name/foreskin.png"
+            # install.sh puts the icon under hicolor/256x256: pick that frame by size, fail if gone.
+            frame=$(identify -format '%p %w %h\n' assets/Foreman2.ico | awk '$2 == 256 && $3 == 256 { print $1; exit }')
+            if [ -z "$frame" ]; then echo "assets/Foreman2.ico has no 256x256 frame" >&2; exit 1; fi
+            convert "assets/Foreman2.ico[$frame]" "stage/$name/foreskin.png"
             tar -C stage -czf "dist/$name.tar.gz" "$name"
           fi
           echo "BUNDLE=$name" >> "$GITHUB_ENV"

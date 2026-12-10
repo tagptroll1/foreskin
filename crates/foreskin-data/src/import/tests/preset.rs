@@ -140,7 +140,8 @@ impl Setup {
     }
 
     fn mods(&self) -> PathBuf {
-        self.tree.join("game/mods")
+        // Separate joins: "game/mods" keeps the `/` on Windows, the code under test yields `\`.
+        self.tree.join("game").join("mods")
     }
 
     fn factorio(&self, create: Step, export: Step) -> FakeFactorio {

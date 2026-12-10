@@ -1,0 +1,4 @@
+# Static MSVC runtime: the Windows exe runs on a fresh Windows with no redistributable
+# and no DLLs shipped next to it.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

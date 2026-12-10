@@ -4,6 +4,7 @@ description = "Factorio data model, preset loading and icon cache (port of Forem
 version.workspace = true
 edition.workspace = true
 license-file.workspace = true
+repository.workspace = true
 
 [lints]
 workspace = true
