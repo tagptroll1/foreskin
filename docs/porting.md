@@ -296,6 +296,8 @@ without GDI+.
 - Burning the chooser's item in a new recipe node returns `GraphError` if no assembler of the
   recipe burns it (C# throws).
 - Import also searches the Linux Steam directories and `~/.factorio` for installs.
+- On NixOS, Factorio outside `/nix/store` runs through `steam-run` (FHS env): Steam's
+  launcher is a `#!/bin/bash` script and the binary needs a generic dynamic loader.
 - The Factorio version is read from `data/base/info.json` (C#: the executable's version
   resource).
 - Export sections are cut with `\n` or `\r\n` line endings.
