@@ -1,7 +1,7 @@
 //! Adding from a chooser (`AddDisconnectedRecipe_CreatesRecipeNode_WithoutBaseItem`), the
 //! clipboard, node options and selection commands.
 
-use foreskin_data::model::RecipeId;
+use foreskin_data::model::{PlantProcess, RecipeId};
 use serde_json::Value;
 
 use super::super::{Connect, Grid, NewNode, PasteSelection, SessionError};
@@ -9,7 +9,7 @@ use super::{ORIGIN, chain, session, view};
 use crate::links::LinkType;
 use crate::nodes::{NodeDirection, NodeId, NodeKind, Point};
 use crate::quality::RecipeQualityPair;
-use crate::save::{Annotation, TextAnnotation};
+use crate::save::{Annotation, TextAnnotation, read_graph_payload};
 use crate::test_util::TestContext;
 
 fn ore_to_plate(ctx: &mut TestContext) -> RecipeId {
@@ -137,6 +137,58 @@ fn key_node_status_is_copied() {
 
     assert_eq!(view(&session, ids[2]).key_node_title, "main");
     assert!(!session.paste_key_node(&ids, "{}"));
+}
+
+#[test]
+fn nodes_of_every_kind_are_marked_completed() {
+    let mut ctx = TestContext::new();
+    let recipe = RecipeQualityPair::new(ore_to_plate(&mut ctx), ctx.quality);
+    let (iron, rust) = (ctx.item("iron"), ctx.item("rust").item);
+    let seed = ctx.item("seed");
+    let mut tree = PlantProcess::new("tree");
+    tree.seed = Some(seed.item);
+    let tree = ctx.data.insert_plant_process(tree);
+    ctx.data[seed.item].plant_result = Some(tree);
+    let quality = ctx.quality;
+    let mut session = session(ctx);
+    let ids = [
+        session.create_supplier_node(iron, ORIGIN),
+        session.create_consumer_node(iron, ORIGIN),
+        session.create_passthrough_node(iron, ORIGIN),
+        session.create_recipe_node(recipe, ORIGIN).expect("node"),
+        session.create_spoil_node(iron, rust, ORIGIN),
+        session.create_plant_node(tree, quality, ORIGIN).expect("node"),
+    ];
+    assert!(ids.iter().all(|&id| !view(&session, id).completed));
+
+    session.set_completed(&ids, true);
+    assert!(ids.iter().all(|&id| view(&session, id).completed));
+
+    session.set_completed(&ids[1..], false);
+    let done: Vec<bool> = ids.iter().map(|&id| view(&session, id).completed).collect();
+    assert_eq!(done, [true, false, false, false, false, false]);
+}
+
+#[test]
+fn pasted_and_imported_nodes_are_not_completed() {
+    let mut session = chain();
+    let ids: Vec<NodeId> = session.graph().nodes().map(|n| n.id()).collect();
+    session.set_completed(&ids, true);
+    let json = session.copy(&ids, &[]);
+    assert!(json.contains("\"Completed\""), "{json}");
+
+    let pasted = session.paste(&json, ORIGIN, Grid::default()).expect("pastes");
+    let document = read_graph_payload(&json).expect("reads");
+    let imported = session
+        .import(&document, ORIGIN, Grid::default(), true)
+        .expect("imports");
+
+    assert_eq!((pasted.nodes.len(), imported.len()), (3, 3));
+    for id in pasted.nodes.into_iter().chain(imported) {
+        assert!(!view(&session, id).completed);
+    }
+    // The originals stay as they were.
+    assert!(ids.iter().all(|&id| view(&session, id).completed));
 }
 
 #[test]

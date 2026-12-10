@@ -40,6 +40,9 @@ pub(super) struct NodeWire {
     direction: i32,
     #[serde(skip_serializing_if = "Option::is_none")]
     key_node: Option<String>,
+    /// Not in Foreman: left out unless set, so that other files are written unchanged.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    completed: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     item: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -198,6 +201,7 @@ impl NodeWire {
             desired_set_value: self.desired_set_value,
             direction: direction_in(self.direction),
             key_node_title: self.key_node,
+            completed: self.completed,
             data,
         })
     }
@@ -213,6 +217,7 @@ impl From<&NodeDocument> for NodeWire {
             desired_set_value: node.desired_set_value.filter(|_| manual),
             direction: direction_out(node.direction),
             key_node: node.key_node_title.clone(),
+            completed: node.completed,
             ..NodeWire::default()
         };
         match &node.data {

@@ -14,6 +14,7 @@ struct Drawn {
     fills: Vec<Color32>,
     strokes: Vec<Color32>,
     rings: Vec<Color32>,
+    dots: Vec<Color32>,
     lines: usize,
 }
 
@@ -26,7 +27,10 @@ impl Drawn {
                 self.strokes.push(rect.stroke.color);
             }
             Shape::Path(path) if path.stroke.width == link::MIN_LINK_WIDTH => self.lines += 1,
-            Shape::Circle(circle) => self.rings.push(circle.stroke.color),
+            Shape::Circle(circle) => {
+                self.rings.push(circle.stroke.color);
+                self.dots.push(circle.fill);
+            }
             Shape::Vec(shapes) => shapes.iter().for_each(|s| self.add(s)),
             _ => {}
         }
@@ -84,6 +88,86 @@ impl Drawn {
     fn has(&self, text: &str) -> bool {
         self.texts.iter().any(|t| t == text)
     }
+}
+
+#[test]
+fn links_fade_when_either_end_is_completed() {
+    let color = Color32::from_rgb(200, 100, 50);
+    assert!(!completed::link_dimmed(false, false));
+    assert_eq!(completed::link_color(color, false, false), color);
+    for (supplier, consumer) in [(true, false), (false, true), (true, true)] {
+        assert!(completed::link_dimmed(supplier, consumer));
+        assert_eq!(completed::link_color(color, supplier, consumer), completed::dim(color));
+    }
+    assert!(completed::dim(color).a() < color.a());
+}
+
+#[test]
+fn completed_nodes_are_washed_out_and_ticked() {
+    let settings = Settings::default();
+    let mut document = Document::new(space_age(), &settings, false);
+    let mut made = None;
+    document.edit(|session| {
+        let data = session.data();
+        let quality = data.default_quality();
+        let iron = ItemQualityPair::new(data.items().get("iron-plate").copied().unwrap(), quality);
+        let supplier = session.create_supplier_node(iron, Point::new(0, 300));
+        let through = session.create_passthrough_node(iron, Point::new(0, 0));
+        let consumer = session.create_consumer_node(iron, Point::new(0, -300));
+        session.create_link(supplier, through, iron).unwrap();
+        session.create_link(through, consumer, iron).unwrap();
+        session.set_simple_draw(&[through], true);
+        made = Some((supplier, through, iron));
+    });
+    let (supplier, through, iron) = made.unwrap();
+    let color = document.session().data()[iron.item].base().average_color;
+    let faded = completed::dim(Color32::from_rgb(color.r, color.g, color.b));
+    let wash = completed::wash(settings.flag_dark_mode);
+    let mark = |document: &Document, id, style| {
+        let view = document.session().node_view(id, false).unwrap();
+        let layout = NodeLayout::new(&view);
+        (completed::node_mark(&view, &layout, style), layout)
+    };
+
+    assert_eq!(mark(&document, supplier, Style::Regular).0, None);
+    let mut canvas = canvas();
+    let drawn = draw(&mut canvas, &mut document, &settings, None);
+    assert!(!drawn.fills.contains(&wash));
+    for color in [completed::CHECK_COLOR, faded] {
+        assert!(!drawn.dots.contains(&color), "{color:?}");
+    }
+
+    document.edit(|session| session.set_completed(&[supplier, through], true));
+    let drawn = draw(&mut canvas, &mut document, &settings, None);
+    assert!(drawn.fills.contains(&wash));
+    for color in [completed::CHECK_COLOR, faded] {
+        assert!(drawn.dots.contains(&color), "{color:?}");
+    }
+
+    // The wash covers the node, the tick is in its top right corner.
+    let (found, layout) = mark(&document, supplier, Style::Regular);
+    let (found, area) = (found.unwrap(), layout.bounds());
+    assert_eq!(found.shade[0].0, area);
+    let tick = found.tick;
+    assert!(tick.x > layout.center.x);
+    assert!(tick.x + tick.width <= area.x + area.width);
+    assert!(tick.y >= area.y);
+    assert!(tick.y + tick.height < layout.center.y);
+
+    // The icon view washes the icon alone.
+    let (found, layout) = mark(&document, supplier, Style::IconsOnly { size: 96 });
+    let icon = rect(layout.center.x - 48, layout.center.y - 48, 96, 96);
+    assert_eq!(found.unwrap().shade, [(icon, 10.0)]);
+
+    // A line fades by its colour, with the tick on the middle of the node.
+    let (found, layout) = mark(&document, through, Style::Regular);
+    let found = found.unwrap();
+    assert!(found.shade.is_empty());
+    let middle = (
+        found.tick.x + found.tick.width / 2,
+        found.tick.y + found.tick.height / 2,
+    );
+    assert_eq!(middle, (layout.center.x, layout.center.y));
 }
 
 /// `BeaconElement_Draw_WithMoreThanSixBeaconModules_DoesNotThrow`, with the values and

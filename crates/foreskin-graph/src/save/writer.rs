@@ -203,6 +203,7 @@ fn node_document(graph: &Graph, data: &DataCache, node: &Node) -> NodeDocument {
         desired_set_value: manual.then(|| graph.desired_set_value(data, node.id())),
         direction: node.direction,
         key_node_title: node.is_key_node().then(|| node.key_node_title().to_string()),
+        completed: node.is_completed(),
         data: kind,
     }
 }

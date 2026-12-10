@@ -5,12 +5,11 @@ use foreskin_graph::nodes::NodeDirection;
 use foreskin_graph::quality::ItemQualityPair;
 use foreskin_graph::session::NodeView;
 
-use super::Scene;
 use super::layout::{NodeLayout, TAB_WIDTH, rect};
-use super::link;
 use super::node::selection_overlay;
 use super::paint::{VerticalAlign, points};
 use super::style::Style;
+use super::{Scene, completed, link};
 
 const TITLE_FONT: f32 = points(9.2);
 const FONT: f32 = points(10.0);
@@ -40,13 +39,21 @@ pub fn draw_details(scene: &mut Scene, view: &NodeView, layout: &NodeLayout) {
     scene.brush.fitted_text(&view.text, text, VerticalAlign::Top, FONT);
 }
 
-pub fn draw_line(scene: &mut Scene, layout: &NodeLayout, item: ItemQualityPair, width: f32, highlighted: bool) {
+pub fn draw_line(
+    scene: &mut Scene,
+    layout: &NodeLayout,
+    item: ItemQualityPair,
+    width: f32,
+    highlighted: bool,
+    done: bool,
+) {
     let (Some(input), Some(output)) = (layout.inputs.first(), layout.outputs.first()) else {
         return;
     };
     let from = input.connection_point(layout.direction);
     let to = output.connection_point(layout.direction);
-    let color = scene.item_color(item);
+    // The line is the node: it fades like the links joining it.
+    let color = completed::link_color(scene.item_color(item), done, done);
     let line = [(from.x as f32, from.y as f32), (to.x as f32, to.y as f32)];
     link::draw_line(&scene.brush, &line, width, color);
     // The simple view has the line alone.

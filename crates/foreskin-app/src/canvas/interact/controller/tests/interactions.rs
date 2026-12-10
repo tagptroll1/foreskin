@@ -188,7 +188,15 @@ fn right_click_menus() {
     let menu = open(&mut f, at).unwrap();
     assert_eq!(
         labels(&menu.entries),
-        ["Delete node", "-", "Flip node", "-", "Copy key node status"]
+        [
+            "Delete node",
+            "-",
+            "Flip node",
+            "-",
+            "Mark node completed",
+            "-",
+            "Copy key node status",
+        ]
     );
 
     f.controller.selected = BTreeSet::from([first, second, consumer]);
@@ -206,6 +214,9 @@ fn right_click_menus() {
             "-",
             "Auto-connect disconnected inputs",
             "Auto-connect disconnected outputs",
+            "-",
+            "Mark node completed",
+            "Mark selected nodes completed",
             "-",
             "Copy key node status",
         ]

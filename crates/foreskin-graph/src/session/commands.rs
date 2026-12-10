@@ -154,6 +154,15 @@ impl Session {
         }
     }
 
+    /// Build progress; nothing is recalculated.
+    pub fn set_completed(&mut self, ids: &[NodeId], completed: bool) {
+        for &id in ids {
+            if let Some(node) = self.graph.node_mut(id) {
+                node.set_completed(completed);
+            }
+        }
+    }
+
     pub fn set_key_node(&mut self, id: NodeId, key_node: bool) {
         if let Some(node) = self.graph.node_mut(id) {
             node.set_key_node(key_node);

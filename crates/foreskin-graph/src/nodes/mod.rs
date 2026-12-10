@@ -184,6 +184,8 @@ pub struct Node {
     kind: NodeKind,
     key_node: bool,
     key_node_title: String,
+    /// Built in game; only changes how the node is drawn, never how it solves.
+    completed: bool,
     pub(crate) rate_type: RateType,
     /// Flow rate set by hand; recipe, spoil and plant nodes derive theirs from
     /// `desired_set_value`.
@@ -205,6 +207,7 @@ impl Node {
             kind,
             key_node: false,
             key_node_title: String::new(),
+            completed: false,
             rate_type: RateType::Auto,
             desired_rate_per_sec: 0.0,
             desired_set_value: 0.0,
@@ -313,6 +316,14 @@ impl Node {
         if self.key_node {
             self.key_node_title = title.into();
         }
+    }
+
+    pub fn is_completed(&self) -> bool {
+        self.completed
+    }
+
+    pub fn set_completed(&mut self, completed: bool) {
+        self.completed = completed;
     }
 
     /// Ignored unless this is a passthrough node.

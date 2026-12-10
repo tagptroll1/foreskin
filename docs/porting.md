@@ -361,6 +361,7 @@ Not in Foreman 2.0: there is no C# reference.
 | Feature | Where |
 |---|---|
 | Planning map: loading the charted world of a save (all of the player force's entities, resources, cliffs and tiles) into a cached snapshot | `crates/foreskin-map`, `assets/mods/foreskinmap_1.0.0` |
+| Node completion (build progress): "Mark node completed" in the node menu; completed nodes are washed out and ticked, their links faded. Saved as the node field `"Completed": true`, written only when set (Foreman ignores it, the save version is unchanged); pasted and imported nodes start unmarked | `Node::is_completed` and `Session::set_completed` in `foreskin-graph` (`save/node_wire.rs` for the field), `foreskin-app/src/canvas/completed.rs` and `canvas/interact/menu.rs` |
 
 ## Ported tests
 

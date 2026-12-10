@@ -1,7 +1,7 @@
 //! The graph itself (annotations, links, nodes), drawn the same way on screen and into an
 //! exported image.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use eframe::egui::Painter;
 use foreskin_graph::annotations::AnnotationLayer;
@@ -13,7 +13,7 @@ use super::layout::{self, NodeLayout};
 use super::paint::Brush;
 use super::style::Style;
 use super::transform::Viewport;
-use super::{Options, Scene, annotations, link, node};
+use super::{Options, Scene, annotations, completed, link, node};
 use crate::icons::IconTextures;
 use crate::settings::store::Settings;
 
@@ -37,6 +37,7 @@ pub(super) fn draw(
 
     let icons_only = matches!(scene.style, Style::IconsOnly { .. });
     let arrows = link_arrows(scene);
+    let done: HashSet<NodeId> = nodes.iter().filter(|n| n.completed).map(|n| n.id).collect();
     let mut widest: HashMap<_, f32> = HashMap::new();
     for (link, &width) in links.iter().zip(&widths) {
         for id in [link.supplier, link.consumer] {
@@ -61,7 +62,11 @@ pub(super) fn draw(
             )
         };
         let (_, segments) = link::curve(start, end, link.supplier_direction, link.consumer_direction);
-        let color = scene.item_color(link.item);
+        let color = completed::link_color(
+            scene.item_color(link.item),
+            done.contains(&link.supplier),
+            done.contains(&link.consumer),
+        );
         link::draw(&scene.brush, &segments, width, color, arrows);
     }
 

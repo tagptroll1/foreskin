@@ -260,6 +260,7 @@ impl Loader<'_> {
         }
         if let Some(created) = self.graph.node_mut(id) {
             created.direction = node.direction;
+            created.set_completed(node.completed);
             if let Some(title) = &node.key_node_title {
                 created.set_key_node(true);
                 created.set_key_node_title(title.as_str());

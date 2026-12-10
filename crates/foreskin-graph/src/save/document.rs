@@ -29,6 +29,8 @@ pub struct NodeDocument {
     pub direction: NodeDirection,
     /// Set for key nodes.
     pub key_node_title: Option<String>,
+    /// Foreskin's own build progress mark; Foreman ignores the field.
+    pub completed: bool,
     pub data: NodeData,
 }
 

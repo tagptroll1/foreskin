@@ -92,6 +92,8 @@ impl Session {
     ) -> Result<Vec<NodeId>, SessionError> {
         let data = Arc::get_mut(&mut self.data).ok_or(SessionError::DataShared)?;
         let batch = load_graph(&mut self.graph, data, document, apply_solver_settings)?;
+        // Added nodes are not built yet, whatever the copied ones were.
+        self.set_completed(&batch.nodes, false);
         if !batch.nodes.is_empty() {
             let offset = grid.align_point(batch.import_offset(&self.graph, origin));
             batch.move_by(&mut self.graph, offset);

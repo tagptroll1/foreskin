@@ -194,6 +194,30 @@ fn round_trip_restores_nodes_links_and_solver_settings() {
 }
 
 #[test]
+fn completed_nodes_round_trip_and_others_are_saved_as_before() {
+    let mut built = chain();
+    let before = chain_json(&built, true);
+    assert!(!before.contains("Completed"));
+    let id = built.graph.nodes().map(|n| n.id()).nth(1).expect("node");
+
+    built.graph.node_mut(id).expect("node").set_completed(true);
+    let saved = chain_json(&built, false);
+    let nodes = json(&saved)["Nodes"].clone();
+    assert_eq!(nodes[1]["Completed"], Value::Bool(true));
+    for other in [0, 2] {
+        assert!(nodes[other].get("Completed").is_none());
+    }
+
+    built.graph.node_mut(id).expect("node").set_completed(false);
+    assert_eq!(chain_json(&built, true), before);
+
+    delete_all(&mut built);
+    let batch = load(&mut built, &read_graph(&saved).expect("reads"));
+    let done: Vec<bool> = batch.nodes.iter().map(|&id| built.graph[id].is_completed()).collect();
+    assert_eq!(done, [false, true, false]);
+}
+
+#[test]
 fn only_the_chosen_nodes_are_saved() {
     let mut built = chain();
     let recipe = built

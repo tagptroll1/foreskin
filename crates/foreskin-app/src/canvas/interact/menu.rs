@@ -52,6 +52,8 @@ pub enum Action {
     /// "Auto-connect disconnected inputs" / "outputs" of the selection.
     Autoconnect(LinkType),
     SimpleDraw(Vec<NodeId>, bool),
+    /// "Mark node completed" and its relatives.
+    Completed(Vec<NodeId>, bool),
     DefaultAssemblers(Vec<NodeId>),
     DefaultModules(Vec<NodeId>),
     RemoveModules(Vec<NodeId>),
@@ -257,6 +259,18 @@ fn node_entries(session: &Session, id: NodeId, selected: &BTreeSet<NodeId>, clip
     }
 
     menu.push(Entry::Separator);
+    let done = node.is_completed();
+    let (one, many) = if done {
+        ("Unmark node completed", "Unmark selected nodes completed")
+    } else {
+        ("Mark node completed", "Mark selected nodes completed")
+    };
+    menu.push(item(one, Action::Completed(vec![id], !done)));
+    if group {
+        menu.push(item(many, Action::Completed(chosen.clone(), !done)));
+    }
+
+    menu.push(Entry::Separator);
     menu.push(item("Copy key node status", Action::CopyKeyNode(id)));
     if in_selection && foreskin_graph::save::read_key_node_clipboard(clipboard).is_some() {
         let targets = if selected.is_empty() { vec![id] } else { chosen };
@@ -396,6 +410,7 @@ pub fn perform(
             session.autoconnect_selected(&chosen, side);
         }
         Action::SimpleDraw(ids, simple) => session.set_simple_draw(&ids, simple),
+        Action::Completed(ids, done) => session.set_completed(&ids, done),
         Action::DefaultAssemblers(ids) => session.apply_default_assemblers(&ids),
         Action::DefaultModules(ids) => session.apply_default_modules(&ids),
         Action::RemoveModules(ids) => session.clear_assembler_modules(&ids),

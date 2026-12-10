@@ -139,6 +139,7 @@ impl Fixture {
 }
 
 mod annotations;
+mod completed;
 mod interactions;
 
 /// `MouseDown_OnAlreadySelectedNode_PreservesMultiSelection` and

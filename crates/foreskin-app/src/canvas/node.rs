@@ -7,7 +7,7 @@ use foreskin_graph::session::{FlowState, NodeIcon, NodeView, NodeViewKind};
 use super::layout::{NodeLayout, rect};
 use super::paint::color;
 use super::style::Style;
-use super::{Scene, consumer, passthrough, plant, recipe, spoil, supplier, tab};
+use super::{Scene, completed, consumer, passthrough, plant, recipe, spoil, supplier, tab};
 
 const BORDER_SPACING: i32 = 1;
 
@@ -15,7 +15,7 @@ pub fn selection_overlay() -> Color32 {
     Color32::from_rgba_unmultiplied(100, 100, 200, 100)
 }
 
-fn frame(scene: &mut Scene, view: &NodeView, layout: &NodeLayout, highlighted: bool) {
+fn frame(scene: &mut Scene, view: &NodeView, layout: &NodeLayout) {
     let area = layout.bounds();
     let (x, y, width, height) = (area.x, area.y, area.width, area.height);
     let border = color(view.flow.color());
@@ -65,10 +65,10 @@ fn frame(scene: &mut Scene, view: &NodeView, layout: &NodeLayout, highlighted: b
             NodeViewKind::Plant { .. } => plant::draw(scene, view, layout),
         }
     }
+}
 
-    if highlighted {
-        scene.brush.fill_round(area, 8.0, selection_overlay());
-    }
+fn highlight(scene: &mut Scene, layout: &NodeLayout) {
+    scene.brush.fill_round(layout.bounds(), 8.0, selection_overlay());
 }
 
 /// The icon view's picture of a node; passthrough nodes have none.
@@ -98,8 +98,13 @@ fn icon_only(scene: &mut Scene, view: &NodeView, layout: &NodeLayout, size: i32)
 
 /// The node with its notice and tabs. `link_width` is that of its widest link.
 pub fn draw(scene: &mut Scene, view: &NodeView, layout: &NodeLayout, highlighted: bool, link_width: f32) {
+    let mark = completed::node_mark(view, layout, scene.style);
     if let Style::IconsOnly { size } = scene.style {
         icon_only(scene, view, layout, size);
+        if let Some(mark) = mark {
+            completed::draw_shade(&scene.brush, &mark, scene.options.dark);
+            completed::draw_check(&scene.brush, &mark);
+        }
         return;
     }
     if let NodeViewKind::Passthrough {
@@ -108,12 +113,21 @@ pub fn draw(scene: &mut Scene, view: &NodeView, layout: &NodeLayout, highlighted
         ..
     } = view.kind
     {
-        passthrough::draw_line(scene, layout, item, link_width, highlighted);
+        passthrough::draw_line(scene, layout, item, link_width, highlighted, view.completed);
         recipe::draw_notice(scene, layout);
+        if let Some(mark) = mark {
+            completed::draw_check(&scene.brush, &mark);
+        }
         return;
     }
-    frame(scene, view, layout, highlighted);
-    recipe::draw_notice(scene, layout);
+    frame(scene, view, layout);
+    // A completed node is washed out as a whole, so what goes on top of that comes after.
+    if mark.is_none() {
+        if highlighted {
+            highlight(scene, layout);
+        }
+        recipe::draw_notice(scene, layout);
+    }
     let tabs = view.inputs.iter().zip(&layout.inputs);
     for (tab_view, area) in tabs.chain(view.outputs.iter().zip(&layout.outputs)) {
         tab::draw(scene, tab_view, area, view.direction);
@@ -122,5 +136,13 @@ pub fn draw(scene: &mut Scene, view: &NodeView, layout: &NodeLayout, highlighted
         && scene.style.detailed()
     {
         recipe::draw_buildings(scene, view, shown, layout);
+    }
+    if let Some(mark) = mark {
+        completed::draw_shade(&scene.brush, &mark, scene.options.dark);
+        if highlighted {
+            highlight(scene, layout);
+        }
+        recipe::draw_notice(scene, layout);
+        completed::draw_check(&scene.brush, &mark);
     }
 }

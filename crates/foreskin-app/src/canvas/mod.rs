@@ -3,6 +3,7 @@
 //! `link` and `interact`; one file draws each sort of element.
 
 pub mod annotations;
+mod completed;
 mod consumer;
 mod dialogs;
 pub mod graph;
