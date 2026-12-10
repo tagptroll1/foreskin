@@ -19,6 +19,7 @@ The C# source is upstream: <https://github.com/DanielKote/Foreman2> at rev
 |---|---|---|
 | `foreskin-data` | Factorio data model (`model`), FOIC icon cache (`icons`), preset loading (`load`), preset import from Factorio (`import`) | egui, graph |
 | `foreskin-graph` | Graph + nodes (`graph`, `nodes`), selectors, solver (`solver`), `.fjson` saves (`save`), editing session (`session`) | egui |
+| `foreskin-map` | Planning map (Foreskin only): snapshot model and queries (`snapshot`), reading a save with the `foreskinmap` mod (`reader`), disk cache (`cache`), positions (`geometry`) | egui, graph |
 | `foreskin-app` | egui/eframe UI only: canvas, panels, forms, settings store | - |
 
 Logic that does not need egui lives in data/graph so it is unit-tested there.
@@ -58,6 +59,11 @@ connected-component split as `Models/Solver/*.cs`. Treat non-optimal status as "
   `data_dir/foreskin.log`. Preset list = bundled + user presets (user wins on name clash).
 - Settings: one serde struct with the same settings and defaults as
   `Properties/Settings.settings`, saved on change.
+- Map cache: `data_dir/maps/<save file stem>.fmapdata`, zstd-compressed serde JSON holding a
+  format number, the save's path and modified time, and the snapshot. Used while all three match.
+- Map export (temporary): the `foreskinmap` mod writes `<factorio user data>/script-output/foreskin-map/`:
+  one `surface-<index>.jsonl` per charted surface (one chunk per line), then `index.json`
+  (mods, surfaces, prototypes, tile colors). The folder is removed before and after each read.
 
 ## UI
 

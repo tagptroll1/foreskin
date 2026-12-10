@@ -354,6 +354,14 @@ without GDI+.
 - With no preset loaded or no valid preset at all, opening a graph goes straight to the load,
   which reports the missing default preset.
 
+## Foreskin-only features
+
+Not in Foreman 2.0: there is no C# reference.
+
+| Feature | Where |
+|---|---|
+| Planning map: loading the charted world of a save (all of the player force's entities, resources, cliffs and tiles) into a cached snapshot | `crates/foreskin-map`, `assets/mods/foreskinmap_1.0.0` |
+
 ## Ported tests
 
 C# test (`ForemanTest/`) -> Rust test. `data/`, `graph/` and `app/` are

@@ -1341,6 +1341,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "foreskin-map"
+version = "0.1.0"
+dependencies = [
+ "foreskin-data",
+ "log",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "zstd",
+]
+
+[[package]]
 name = "form_urlencoded"
 version = "1.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"

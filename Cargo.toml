@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/foreskin-data", "crates/foreskin-graph", "crates/foreskin-app"]
+members = ["crates/foreskin-data", "crates/foreskin-graph", "crates/foreskin-map", "crates/foreskin-app"]
 
 [workspace.package]
 version = "0.1.0"

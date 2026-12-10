@@ -16,7 +16,20 @@ use super::runner::{self, CancelToken, FactorioRunner, ProcessRunner};
 use crate::load::json;
 use crate::model::{NameMap, SaveFileInfo};
 
-const SAVE_READER_FOLDER: &str = "foremansavereader_2.0.0";
+/// A bundled mod that exports from a save when it instruments the game.
+#[derive(Debug, Clone, Copy)]
+pub struct InstrumentMod {
+    /// Folder name below `<assets>/mods` and the user's `mods`.
+    pub folder: &'static str,
+    pub name: &'static str,
+    pub files: &'static [&'static str],
+}
+
+const SAVE_READER: InstrumentMod = InstrumentMod {
+    folder: "foremansavereader_2.0.0",
+    name: SAVE_READER_MOD,
+    files: &SAVE_READER_FILES,
+};
 
 /// Where the reader finds its mod and may run Factorio.
 #[derive(Debug, Clone)]
@@ -132,14 +145,17 @@ fn validate_executable(context: &SaveReadContext, exe: &Path) -> Result<Factorio
     }
 }
 
-/// Removes the save reader mod however the read ends. Its `mod-list.json` entry stays, as in
+/// Removes an instrument mod however the run ends. Its `mod-list.json` entry stays, as in
 /// Foreman.
-struct RemoveMod<'a>(&'a Path);
+struct RemoveMod<'a> {
+    mods: &'a Path,
+    folder: &'a str,
+}
 
 impl Drop for RemoveMod<'_> {
     fn drop(&mut self) {
-        if let Err(error) = mods::remove_mod_folder(self.0, SAVE_READER_FOLDER) {
-            log::error!("Could not remove the save reader mod: {error}");
+        if let Err(error) = mods::remove_mod_folder(self.mods, self.folder) {
+            log::error!("Could not remove the {} mod: {error}", self.folder);
         }
     }
 }
@@ -212,6 +228,19 @@ fn run_reader(
     runner: &dyn FactorioRunner,
     cancel: &CancelToken,
 ) -> Result<SaveFileInfo, SaveReadError> {
+    let output = run_instrument_mod(save, context, &SAVE_READER, runner, cancel)?;
+    parse_save_output(&output)
+}
+
+/// Runs the Factorio that last used the save's user data directory on the save, with a bundled
+/// instrument mod installed for the duration of the run, and returns what it printed.
+pub fn run_instrument_mod(
+    save: &Path,
+    context: &SaveReadContext,
+    instrument: &InstrumentMod,
+    runner: &dyn FactorioRunner,
+    cancel: &CancelToken,
+) -> Result<String, SaveReadError> {
     let user = user_data_of_save(save).ok_or_else(|| failed("the save is not below a \"saves\" folder"))?;
     let log = fs::read(user.join("factorio-current.log")).map_err(failed)?;
     let exe = executable_from_log(&String::from_utf8_lossy(&log)).unwrap_or_default();
@@ -221,13 +250,16 @@ fn run_reader(
     let mods_dir = user.join("mods");
     fs::create_dir_all(&mods_dir).map_err(failed)?;
     fs::create_dir_all(&context.work_dir).map_err(failed)?;
-    let _remove = RemoveMod(&mods_dir);
-    mods::copy_bundled_mod(&context.assets_dir, SAVE_READER_FOLDER, &mods_dir, &SAVE_READER_FILES)
+    let _remove = RemoveMod {
+        mods: &mods_dir,
+        folder: instrument.folder,
+    };
+    mods::copy_bundled_mod(&context.assets_dir, instrument.folder, &mods_dir, instrument.files)
         .map_err(SaveReadError::CopyMod)?;
-    mods::set_factorio_version(&mods_dir.join(SAVE_READER_FOLDER), version).map_err(SaveReadError::CopyMod)?;
-    mods::set_mod_state(&mods_dir, SAVE_READER_MOD, true, false).map_err(failed)?;
+    mods::set_factorio_version(&mods_dir.join(instrument.folder), version).map_err(SaveReadError::CopyMod)?;
+    mods::set_mod_state(&mods_dir, instrument.name, true, false).map_err(failed)?;
 
-    let args = runner::save_read_args(file_name);
+    let args = runner::instrument_args(instrument.name, file_name);
     let run = runner.run(&exe, &args, &context.work_dir, cancel).map_err(failed)?;
     if run.cancelled {
         return Err(SaveReadError::Cancelled);
@@ -240,7 +272,7 @@ fn run_reader(
             exit_code: run.exit_code,
         });
     }
-    parse_save_output(&run.output)
+    Ok(run.output)
 }
 
 pub const MISMATCH_TITLE: &str = "Save file mod inconsistencies found!";

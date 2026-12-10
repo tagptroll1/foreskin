@@ -224,7 +224,8 @@ pub fn create_save_args(mods: &Path) -> Vec<OsString> {
     args
 }
 
-fn benchmark(instrument_mod: &str, save: &OsStr) -> Vec<OsString> {
+/// Loading a save (a file name in `saves/`) for one tick with a mod instrumenting the game.
+pub fn instrument_args(instrument_mod: &str, save: &OsStr) -> Vec<OsString> {
     let mut args: Vec<OsString> = arguments(["--instrument-mod", instrument_mod, "--benchmark"]).collect();
     args.push(save.to_owned());
     args.extend(arguments(["--benchmark-ticks", "1", "--benchmark-runs", "1"]));
@@ -234,11 +235,11 @@ fn benchmark(instrument_mod: &str, save: &OsStr) -> Vec<OsString> {
 /// Second export step: load that save with the export mod instrumenting the game.
 pub fn export_args(mods: &Path) -> Vec<OsString> {
     let mut args = mod_directory(mods);
-    args.extend(benchmark("foremanexport", TEMP_SAVE.as_ref()));
+    args.extend(instrument_args("foremanexport", TEMP_SAVE.as_ref()));
     args
 }
 
 /// Reading a save of the user, by file name.
 pub fn save_read_args(save_file_name: &OsStr) -> Vec<OsString> {
-    benchmark("foremansavereader", save_file_name)
+    instrument_args("foremansavereader", save_file_name)
 }

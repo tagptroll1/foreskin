@@ -95,6 +95,41 @@ fn failed_reads_remove_the_mod() {
     assert!(incomplete.to_string().starts_with("Error while reading save file."));
 }
 
+/// Stands in for Factorio running any instrument mod.
+struct AnyInstrument {
+    mods: PathBuf,
+}
+
+impl FactorioRunner for AnyInstrument {
+    fn run(&self, _: &Path, args: &[OsString], _: &Path, _: &CancelToken) -> io::Result<RunResult> {
+        assert_eq!(
+            args,
+            crate::import::runner::instrument_args("foreskinmap", "my save.zip".as_ref())
+        );
+        assert!(self.mods.join("foreskinmap_1.0.0/instrument-control.lua").is_file());
+        assert_eq!(factorio_version_of(&self.mods.join("foreskinmap_1.0.0")), "2.1");
+        let list = fs::read_to_string(self.mods.join("mod-list.json"))?;
+        assert!(list.contains("foreskinmap"));
+        Ok(RunResult::finished("printed".into(), 1))
+    }
+}
+
+#[test]
+fn an_instrument_mod_is_installed_for_the_run_only() {
+    let (tree, save, context) = setup("instrument");
+    let instrument = InstrumentMod {
+        folder: "foreskinmap_1.0.0",
+        name: "foreskinmap",
+        files: &["info.json", "instrument-control.lua"],
+    };
+    let runner = AnyInstrument {
+        mods: tree.join("user/mods"),
+    };
+    let output = run_instrument_mod(&save, &context, &instrument, &runner, &CancelToken::new()).unwrap();
+    assert_eq!(output, "printed");
+    assert!(!tree.join("user/mods/foreskinmap_1.0.0").exists());
+}
+
 #[test]
 fn a_log_naming_no_factorio_is_refused() {
     let (tree, save, context) = setup("nolog");

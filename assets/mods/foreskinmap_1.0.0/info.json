@@ -1,0 +1,11 @@
+{
+  "name": "foreskinmap",
+  "version": "1.0.0",
+  "factorio_version": "2.0",
+  "title": "foreskinmap",
+  "author": "Foreskin",
+  "contact": "",
+  "homepage": "",
+  "description": "temp mod that exports the charted world of a save for the Foreskin planning map",
+  "dependencies": ["base >= 2.0.7"]
+}

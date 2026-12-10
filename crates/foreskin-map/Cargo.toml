@@ -1,0 +1,17 @@
+[package]
+name = "foreskin-map"
+description = "Planning map: the charted world of a Factorio save as a cached, typed snapshot"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+foreskin-data = { path = "../foreskin-data" }
+log = "0.4"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+thiserror = "2"
+zstd = "0.13"
