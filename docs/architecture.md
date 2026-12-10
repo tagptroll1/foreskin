@@ -19,7 +19,7 @@ The C# source is upstream: <https://github.com/DanielKote/Foreman2> at rev
 |---|---|---|
 | `foreskin-data` | Factorio data model (`model`), FOIC icon cache (`icons`), preset loading (`load`), preset import from Factorio (`import`) | egui, graph |
 | `foreskin-graph` | Graph + nodes (`graph`, `nodes`), selectors, solver (`solver`), `.fjson` saves (`save`), editing session (`session`) | egui |
-| `foreskin-map` | Planning map (Foreskin only): snapshot model and queries (`snapshot`), reading a save with the `foreskinmap` mod (`reader`), disk cache (`cache`), positions (`geometry`) | egui, graph |
+| `foreskin-map` | Planning map (Foreskin only): snapshot model and queries (`snapshot`), reading a save with the `foreskinmap` mod (`reader`), disk cache (`cache`), positions (`geometry`), entity sprites and their cache (`sprites`) | egui, graph |
 | `foreskin-app` | egui/eframe UI only: canvas, panels, forms, settings store | - |
 
 Logic that does not need egui lives in data/graph so it is unit-tested there.
@@ -61,8 +61,13 @@ connected-component split as `Models/Solver/*.cs`. Treat non-optimal status as "
   `Properties/Settings.settings`, saved on change.
 - Map cache: `data_dir/maps/<save file stem>.fmapdata`, zstd-compressed serde JSON holding a
   format number, the save's path and modified time, and the snapshot. Used while all three match.
+- Sprite cache: `data_dir/maps/sprites/<hash>.fsprites`, one per mod set (FNV-1a 64 of the sorted
+  `name@version` lines), zstd-compressed: a `u32` header length, a JSON header (format, image
+  sizes, entity and variant to image), then the PNG files. Built after a map read when missing,
+  empty or refreshing; without one the save is read again.
 - Map export (temporary): the `foreskinmap` mod writes `<factorio user data>/script-output/foreskin-map/`:
-  one `surface-<index>.jsonl` per charted surface (one chunk per line), then `index.json`
+  `sprites.jsonl` at data stage (one entity's sprite definitions per line), then one
+  `surface-<index>.jsonl` per charted surface (one chunk per line) and `index.json`
   (mods, surfaces, prototypes, tile colors). The folder is removed before and after each read.
 
 ## UI

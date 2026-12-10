@@ -35,6 +35,7 @@ impl Drop for TempDir {
 }
 
 /// The hand-written export in `tests/fixtures/map`.
+#[allow(dead_code)] // not every test crate reads it
 pub fn fixture() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/map")
 }

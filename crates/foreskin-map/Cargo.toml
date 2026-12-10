@@ -11,6 +11,7 @@ workspace = true
 
 [dependencies]
 foreskin-data = { path = "../foreskin-data" }
+image = { version = "0.25", default-features = false, features = ["png"] }
 log = "0.4"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
