@@ -2,6 +2,7 @@
 //! windows.
 
 mod export;
+mod map_view;
 mod modals;
 mod panels;
 mod preset_choice;
@@ -57,6 +58,7 @@ pub enum Action {
     Settings,
     Summary,
     ExportImage,
+    ToggleMap,
 }
 
 impl Action {
@@ -82,6 +84,7 @@ pub struct MainWindow {
     document: Option<Document>,
     /// Replaced with every new document.
     canvas: Canvas,
+    map: map_view::MapPane,
     choosers: Choosers,
     editors: Editors,
     properties: PropertiesWindow,
@@ -109,6 +112,7 @@ impl MainWindow {
         let canvas = Canvas::new(paths.graphics());
         Self {
             canvas,
+            map: map_view::MapPane::default(),
             choosers: Choosers::default(),
             editors: Editors::default(),
             properties: PropertiesWindow::default(),
@@ -141,6 +145,7 @@ impl MainWindow {
             || self.summary.is_some()
             || self.export.is_some()
             || self.properties.is_open()
+            || self.map.view.is_loading()
     }
 
     fn request(&mut self, ctx: &egui::Context, action: Action) {
@@ -167,7 +172,9 @@ impl MainWindow {
     }
 
     fn perform(&mut self, ctx: &egui::Context, action: Action) {
+        self.map.follow(action);
         match action {
+            Action::ToggleMap => {}
             Action::New => self.start_load(ctx, Pending::New),
             Action::Save => {
                 if self.document.is_some() && !self.save_current() {
@@ -488,7 +495,7 @@ impl MainWindow {
         // Space belongs to a focused control if there is one.
         let focused = ctx.memory(|m| m.focused().is_some());
         let covered = self.choosers.is_open() || self.editors.is_open();
-        if !focused && !covered && ctx.input(|i| i.key_pressed(egui::Key::Space)) {
+        if !focused && !covered && !self.map.shown && ctx.input(|i| i.key_pressed(egui::Key::Space)) {
             let show = !self.settings.get().alt_gridlines;
             self.request(ctx, Action::ShowGridlines(show));
         }
@@ -525,29 +532,28 @@ impl eframe::App for MainWindow {
         }
         self.poll_comparison(&ctx);
         self.poll_load(&ctx);
+        self.poll_map();
         self.handle_close(&ctx);
         self.keyboard(&ctx);
 
-        let action = top_bar::show(ui, self.settings.get(), self.paused);
-        // The graph takes no input under an open chooser or editor (`SubwindowOpen`).
-        let enabled = !self.blocked() && !self.choosers.is_open() && !self.editors.is_open();
-        egui::CentralPanel::default().frame(egui::Frame::new()).show(ui, |ui| {
-            if let Some(document) = &mut self.document {
-                self.canvas.show(ui, document, self.settings.get(), enabled);
-            }
-        });
+        let action = top_bar::show(ui, self.settings.get(), self.paused, self.map.shown);
+        self.show_central(ui);
         if let Some(action) = action {
             self.request(&ctx, action);
         }
 
-        self.show_choosers(&ctx);
-        self.show_editors(&ctx);
+        // Windows of the graph stay hidden with it.
+        if !self.map.shown {
+            self.show_choosers(&ctx);
+            self.show_editors(&ctx);
+        }
         self.show_properties(&ctx);
         self.show_settings(&ctx);
         self.show_summary(&ctx);
         self.show_export(&ctx);
         self.show_preset_choice(&ctx);
         self.show_modals(&ctx);
+        self.map.view.show_progress(&ctx);
         self.update_title(&ctx);
     }
 }

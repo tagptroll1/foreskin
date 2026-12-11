@@ -20,7 +20,11 @@ pub fn grid_unit(index: i32) -> i32 {
     }
 }
 
-/// Same names and defaults as `Settings.settings`.
+/// Settings Foreman does not have.
+#[cfg(test)]
+const FORESKIN_ONLY: [&str; 1] = ["LastMapSave"];
+
+/// Same names and defaults as `Settings.settings`, then Foreskin's own.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "PascalCase")]
 pub struct Settings {
@@ -75,6 +79,8 @@ pub struct Settings {
     #[serde(rename = "AnnotShapeBorderColorARGB")]
     pub annot_shape_border_color_argb: i32,
     pub annot_shape_border_width: i32,
+    /// The save the map view loaded last.
+    pub last_map_save: String,
 }
 
 impl Default for Settings {
@@ -124,6 +130,7 @@ impl Default for Settings {
             annot_shape_fill_color_argb: 5_278_975,
             annot_shape_border_color_argb: -600_016_676,
             annot_shape_border_width: 2,
+            last_map_save: String::new(),
         }
     }
 }
@@ -269,7 +276,29 @@ mod tests {
             };
             assert_eq!(actual, value, "{name}");
         }
-        assert_eq!(blocks.len(), json.as_object().unwrap().len());
+        assert_eq!(blocks.len() + FORESKIN_ONLY.len(), json.as_object().unwrap().len());
+    }
+
+    #[test]
+    fn an_old_settings_file_has_no_last_map_save() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let mut old = serde_json::to_value(Settings {
+            current_preset_name: "Factorio 2.0 Vanilla".into(),
+            ..Settings::default()
+        })
+        .unwrap();
+        for name in FORESKIN_ONLY {
+            assert!(old.as_object_mut().unwrap().remove(name).is_some(), "{name}");
+        }
+        fs::write(&path, old.to_string()).unwrap();
+
+        let mut store = SettingsStore::load(path.clone());
+        assert_eq!(store.get().current_preset_name, "Factorio 2.0 Vanilla");
+        assert_eq!(store.get().last_map_save, "");
+
+        store.update(|s| s.last_map_save = "/saves/base.zip".into());
+        assert_eq!(SettingsStore::load(path).get().last_map_save, "/saves/base.zip");
     }
 
     #[test]

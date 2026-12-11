@@ -140,7 +140,12 @@ fn graph_options(ui: &mut egui::Ui, settings: &Settings, paused: bool, action: &
     });
 }
 
-pub(super) fn show(ui: &mut egui::Ui, settings: &Settings, paused: bool) -> Option<Action> {
+/// The button switching between graph and map names the other one.
+fn map_toggle_label(map_shown: bool) -> &'static str {
+    if map_shown { "Graph" } else { "Map" }
+}
+
+pub(super) fn show(ui: &mut egui::Ui, settings: &Settings, paused: bool, map_shown: bool) -> Option<Action> {
     let mut action = None;
     let frame = egui::Frame::new().fill(Color32::BLACK).inner_margin(6.0);
     egui::Panel::top("top-bar")
@@ -153,6 +158,11 @@ pub(super) fn show(ui: &mut egui::Ui, settings: &Settings, paused: bool) -> Opti
                 gridlines(ui, settings, &mut action);
                 graph_options(ui, settings, paused, &mut action);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::BOTTOM), |ui| {
+                    // Not Foreman's, so not part of its button grid.
+                    let toggle = egui::Button::new(map_toggle_label(map_shown)).min_size(BUTTON_SIZE);
+                    if ui.add(toggle).clicked() {
+                        action = Some(Action::ToggleMap);
+                    }
                     ui.label(VERSION);
                 });
             });
@@ -202,29 +212,45 @@ mod tests {
         }
     }
 
+    /// The texts of one frame of the bar, drawn without a window.
+    fn drawn_texts(ctx: &egui::Context, settings: &Settings, map_shown: bool) -> Vec<String> {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(1280.0, 800.0))),
+            ..Default::default()
+        };
+        let mut output = ctx.run_ui(input, |ui| {
+            show(ui, settings, false, map_shown);
+        });
+        // There is no painter to hand the font textures to.
+        output.textures_delta.clear();
+        let mut texts = Vec::new();
+        for clipped in output.shapes {
+            collect_texts(&clipped.shape, &mut texts);
+        }
+        texts
+    }
+
+    #[test]
+    fn the_map_toggle_names_the_other_view() {
+        let settings = Settings::default();
+        for (map_shown, label, other) in [(false, "Map", "Graph"), (true, "Graph", "Map")] {
+            let ctx = egui::Context::default();
+            drawn_texts(&ctx, &settings, map_shown);
+            let texts = drawn_texts(&ctx, &settings, map_shown);
+            assert!(texts.iter().any(|t| t == label), "{label} is not drawn: {texts:?}");
+            assert!(!texts.iter().any(|t| t == other), "{other} is drawn: {texts:?}");
+        }
+        assert!(BUTTONS.iter().copied().flatten().all(|b| b.action != Action::ToggleMap));
+    }
+
     /// The whole bar draws without a window and shows every label.
     #[test]
     fn every_control_is_drawn() {
         let ctx = egui::Context::default();
         let settings = Settings::default();
-        let frame = || {
-            let input = egui::RawInput {
-                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(1280.0, 800.0))),
-                ..Default::default()
-            };
-            let mut output = ctx.run_ui(input, |ui| {
-                show(ui, &settings, false);
-            });
-            // There is no painter to hand the font textures to.
-            output.textures_delta.clear();
-            output.shapes
-        };
         // The first frame of a grid only measures it.
-        frame();
-        let mut texts = Vec::new();
-        for clipped in frame() {
-            collect_texts(&clipped.shape, &mut texts);
-        }
+        drawn_texts(&ctx, &settings, false);
+        let texts = drawn_texts(&ctx, &settings, false);
         let others = [
             "Gridlines (2n scaling)",
             "Minor Gridlines:",

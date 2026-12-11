@@ -12,6 +12,7 @@ pub mod icons;
 pub mod loading;
 pub mod logging;
 pub mod main_window;
+pub mod map;
 pub mod messages;
 pub mod paths;
 pub mod presets;

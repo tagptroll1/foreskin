@@ -10,3 +10,4 @@ pub mod load;
 pub mod reader;
 pub mod snapshot;
 pub mod sprites;
+pub mod view;
