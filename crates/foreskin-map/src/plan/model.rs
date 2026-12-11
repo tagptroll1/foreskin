@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use super::block::{Block, PlanLink};
 use super::footprint::Footprint;
 use crate::geometry::{Direction, TilePosition};
 use crate::sprites::Facing;
@@ -105,6 +106,10 @@ impl PlannedEntity {
 pub struct PlanSurface {
     #[serde(default)]
     pub entities: Vec<PlannedEntity>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub blocks: Vec<Block>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub links: Vec<PlanLink>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

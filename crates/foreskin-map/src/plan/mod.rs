@@ -5,6 +5,7 @@
 //! [`commands`] and [`clipboard`] what changes a plan, [`look`] how an entry is drawn and
 //! described, [`file`] the `.fmap` format.
 
+pub mod block;
 pub mod clipboard;
 pub mod commands;
 pub mod file;
@@ -16,6 +17,7 @@ pub mod rules;
 #[cfg(test)]
 mod testing;
 
+pub use block::{Block, BlockError, BlockId, Flow, GridSpec, LinkTarget, PlanLink, PortKind, PortRef, RecipeIo};
 pub use clipboard::Clipboard;
 pub use commands::NewEntity;
 pub use footprint::Footprint;

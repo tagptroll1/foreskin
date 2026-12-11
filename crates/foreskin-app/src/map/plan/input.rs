@@ -1,8 +1,10 @@
 //! Pointer and keys on the map: left click and drag select, place and move; R rotates, Delete
-//! removes, Ctrl+C and Ctrl+V copy and paste, Esc and a right click put the tool down. Panning
-//! (middle and right drag) and zooming are `map::input`.
+//! removes, Ctrl+G and Ctrl+Shift+G group and ungroup a block, Ctrl+C and Ctrl+V copy and
+//! paste, with a block in hand + and - change its columns and G its gap, Esc and a right click
+//! put the tool down. Panning (middle and right drag) and zooming are `map::input`.
 
 use eframe::egui::{self, Event, Key, PointerButton, Pos2, Rect};
+use foreskin_data::model::DataCache;
 use foreskin_map::geometry::Position;
 
 use super::{Edit, Planner, Tool};
@@ -22,6 +24,7 @@ fn apply_event(
     edit: &mut Edit<'_>,
     event: &Event,
     at: Option<Position>,
+    data: Option<&DataCache>,
 ) -> bool {
     match event {
         Event::Key {
@@ -31,8 +34,24 @@ fn apply_event(
             modifiers,
             ..
         } => match key {
-            Key::Delete | Key::Backspace => planner.delete(edit),
+            Key::Delete | Key::Backspace => {
+                planner.delete(edit) || at.is_some_and(|at| planner.delete_link_at(edit, at))
+            }
             Key::R if modifiers.is_none() => planner.rotate(edit),
+            Key::G if modifiers.command && modifiers.shift => planner.ungroup(edit),
+            Key::G if modifiers.command => planner.group(edit, data),
+            Key::G if modifiers.is_none() => {
+                planner.tune_block(false, false, true);
+                false
+            }
+            Key::Plus | Key::Equals if !modifiers.command => {
+                planner.tune_block(true, false, false);
+                false
+            }
+            Key::Minus if !modifiers.command => {
+                planner.tune_block(false, true, false);
+                false
+            }
             Key::Escape => {
                 planner.escape();
                 false
@@ -65,6 +84,7 @@ pub fn handle(
     response: &egui::Response,
     view: View,
     edit: &mut Edit<'_>,
+    data: Option<&DataCache>,
     keys: bool,
 ) -> bool {
     let world = |pos: Pos2| view.camera.to_world(view.area, pos);
@@ -76,7 +96,7 @@ pub fn handle(
     if response.drag_started_by(PointerButton::Primary)
         && let Some(from) = origin.map(world).or(pointer)
     {
-        planner.press(edit.plan, from);
+        planner.press(edit.plan, from, modifiers.shift);
     }
     if response.dragged_by(PointerButton::Primary)
         && let Some(to) = pointer
@@ -99,7 +119,7 @@ pub fn handle(
     if keys && ui.memory(|m| m.focused().is_none()) {
         let at = response.hover_pos().map(world);
         for found in ui.input(|i| i.events.clone()) {
-            changed |= apply_event(planner, ui.ctx(), edit, &found, at);
+            changed |= apply_event(planner, ui.ctx(), edit, &found, at, data);
         }
     }
     changed

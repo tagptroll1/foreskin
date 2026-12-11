@@ -2,8 +2,10 @@
 //! them. The rules and commands are `foreskin_map::plan`; `input` reads egui, `panel` is the
 //! "Build" side panel and `paint` draws.
 
+mod blocks;
 mod input;
 mod paint;
+mod paint_blocks;
 mod panel;
 #[cfg(test)]
 mod tests;
@@ -11,9 +13,13 @@ mod tests;
 use std::path::Path;
 
 use foreskin_map::geometry::{Position, TilePosition};
-use foreskin_map::plan::{Clipboard, NewEntity, Plan, PlanDirection, PlanError, PlanId, PlannedEntity, SaveRef, Site};
+use foreskin_map::plan::{
+    Clipboard, NewEntity, Plan, PlanDirection, PlanError, PlanId, PlannedEntity, PortRef, SaveRef, Site,
+};
 use foreskin_map::view::WorldRect;
 
+use self::blocks::BlockTool;
+pub use self::blocks::GraphInfo;
 pub use self::input::{View, handle};
 pub use self::paint::{paint, paint_status, tooltip};
 pub use self::panel::{PANEL_WIDTH, RecipeRequest, show as show_panel};
@@ -46,6 +52,8 @@ pub enum Tool {
         name: String,
         direction: PlanDirection,
     },
+    /// The machines of a graph node, placed as a block.
+    PlaceBlock(Box<BlockTool>),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -54,6 +62,10 @@ enum Drag {
     Select { from: Position, to: Position },
     /// The selection, taken at `from`.
     Move { from: Position, to: Position },
+    /// A link from a port to wherever it is dropped.
+    Link { from: PortRef, to: Position },
+    /// A port moved along the outline of its block.
+    Port { port: PortRef, to: Position },
 }
 
 /// The plan being edited and the surface it is shown on.
@@ -99,6 +111,8 @@ pub struct Planner {
     /// The text of the build list's filter.
     search: String,
     icons: EntityIcons,
+    /// What the graph says of the blocks, from the app.
+    info: GraphInfo,
 }
 
 impl Planner {
@@ -167,6 +181,7 @@ impl Planner {
                 let result = edit.apply(|plan, site| plan.place(site, entry));
                 self.report(result).is_some()
             }
+            Tool::PlaceBlock(_) => self.place_block_at(edit, point),
             Tool::Select => {
                 self.status = None;
                 match edit.plan.entity_at(edit.site.surface, point) {
@@ -182,11 +197,15 @@ impl Planner {
 
     /// A left drag begins: on a planned entity it moves the selection, on empty ground it
     /// draws the selection rectangle.
-    pub fn press(&mut self, plan: &Plan, point: Position) {
+    pub fn press(&mut self, plan: &Plan, point: Position, shift: bool) {
         if self.tool != Tool::Select {
             return;
         }
         self.status = None;
+        if let Some(port) = blocks::port_at(plan, &self.surface, point) {
+            self.press_port(port, shift, point);
+            return;
+        }
         self.drag = Some(match plan.entity_at(&self.surface, point) {
             Some(id) => {
                 if !self.selection.contains(&id) {
@@ -199,7 +218,9 @@ impl Planner {
     }
 
     pub fn drag_to(&mut self, point: Position) {
-        if let Some(Drag::Select { to, .. } | Drag::Move { to, .. }) = &mut self.drag {
+        if let Some(Drag::Select { to, .. } | Drag::Move { to, .. } | Drag::Link { to, .. } | Drag::Port { to, .. }) =
+            &mut self.drag
+        {
             *to = point;
         }
     }
@@ -231,6 +252,8 @@ impl Planner {
                 }
                 false
             }
+            Some(Drag::Link { from, to }) => self.finish_link(edit, from, to),
+            Some(Drag::Port { port, to }) => self.finish_port_move(edit, port, to),
             None => false,
         }
     }

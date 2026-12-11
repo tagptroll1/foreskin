@@ -61,17 +61,17 @@ fn clicks_select_and_extend() {
 #[test]
 fn dragging_moves_the_selection_or_draws_a_rectangle() {
     let (mut planner, mut plan) = setup();
-    planner.press(&plan, at(0.5, 0.5));
+    planner.press(&plan, at(0.5, 0.5), false);
     assert!(planner.release(&mut edit(&mut plan), at(3.4, 0.6), false));
     assert_eq!(xs(&plan), [3, 5]);
 
     // Onto the other one: refused, with the reason.
-    planner.press(&plan, at(3.5, 0.5));
+    planner.press(&plan, at(3.5, 0.5), false);
     assert!(!planner.release(&mut edit(&mut plan), at(5.5, 0.5), false));
     assert_eq!(planner.status.as_deref(), Some("Blocked by transport-belt at 5, 0"));
     assert_eq!(xs(&plan), [3, 5]);
 
-    planner.press(&plan, at(-1.0, -1.0));
+    planner.press(&plan, at(-1.0, -1.0), false);
     assert!(!planner.release(&mut edit(&mut plan), at(10.0, 2.0), false));
     assert_eq!(planner.selection, [PlanId(1), PlanId(2)]);
 }
@@ -125,6 +125,74 @@ fn escape_puts_things_down_one_at_a_time() {
     planner.arm("splitter");
     planner.arm("splitter");
     assert_eq!(planner.tool, Tool::Select);
+}
+
+fn furnace(x: i32, recipe: Option<&str>) -> NewEntity {
+    NewEntity {
+        name: "stone-furnace".into(),
+        size: (2, 2),
+        position: TilePosition::new(x, 10),
+        direction: PlanDirection::North,
+        recipe: recipe.map(Into::into),
+    }
+}
+
+#[test]
+fn ctrl_g_groups_machines_of_one_kind_and_ungroups() {
+    let (mut planner, mut plan) = setup();
+    let a = plan.place(SITE, furnace(0, Some("iron-plate"))).unwrap();
+    let b = plan.place(SITE, furnace(2, Some("iron-plate"))).unwrap();
+    let c = plan.place(SITE, furnace(4, Some("copper-plate"))).unwrap();
+
+    planner.selection = vec![a, c];
+    assert!(!planner.group(&mut edit(&mut plan), None));
+    assert_eq!(
+        planner.status.as_deref(),
+        Some("A block needs machines of one kind with one recipe")
+    );
+    planner.selection = vec![a, b];
+    assert!(planner.group(&mut edit(&mut plan), None));
+    assert_eq!(plan.blocks("nauvis")[0].members, [a, b]);
+    assert_eq!(planner.selected_blocks(&plan).len(), 1);
+
+    assert!(planner.ungroup(&mut edit(&mut plan)));
+    assert!(plan.blocks("nauvis").is_empty());
+    assert_eq!(plan.entities("nauvis").len(), 5);
+}
+
+#[test]
+fn the_block_tool_places_a_linked_block_in_a_grid() {
+    use crate::map::graph_link::NodePlacement;
+    use foreskin_map::plan::RecipeIo;
+
+    let (mut planner, mut plan) = setup();
+    let placement = NodePlacement {
+        node: 7,
+        machine: "stone-furnace".into(),
+        machine_label: "Stone furnace".into(),
+        recipe: "iron-plate".into(),
+        io: RecipeIo::default(),
+        count: 6,
+    };
+    planner.arm_block(placement);
+    let Tool::PlaceBlock(tool) = &planner.tool else {
+        panic!("the block tool is in hand");
+    };
+    assert_eq!((tool.columns, tool.gap), (3, false));
+    planner.tune_block(true, false, true);
+    planner.tune_block(false, true, false);
+    planner.tune_block(false, true, false);
+    let Tool::PlaceBlock(tool) = &planner.tool else {
+        panic!("the block tool is in hand");
+    };
+    assert_eq!((tool.columns, tool.gap), (2, true));
+    planner.tune_block(true, false, true);
+    planner.tune_block(true, false, false);
+
+    // Without a map the prototype is unknown, so nothing is placed and the tool stays.
+    assert!(!planner.click(&mut edit(&mut plan), at(30.0, 30.0), false));
+    assert!(matches!(planner.tool, Tool::PlaceBlock(_)));
+    assert_eq!(plan.blocks("nauvis").len(), 0);
 }
 
 #[test]

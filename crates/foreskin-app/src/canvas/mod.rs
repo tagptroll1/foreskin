@@ -206,6 +206,11 @@ impl Canvas {
         self.controller.edit.take()
     }
 
+    /// The node "Place on map" asked for since the last call.
+    pub fn take_place_request(&mut self) -> Option<NodeId> {
+        self.controller.place.take()
+    }
+
     /// The annotation a click or menu asked the properties of since the last call.
     pub fn take_properties_request(&mut self) -> Option<PropertiesRequest> {
         self.controller.properties.take()

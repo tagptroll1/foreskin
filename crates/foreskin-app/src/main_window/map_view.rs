@@ -5,11 +5,12 @@ use std::path::{Path, PathBuf};
 
 use eframe::egui;
 use foreskin_data::model::{DataObject, RecipeId};
-use foreskin_map::plan::SaveRef;
+use foreskin_graph::nodes::{NodeId, Point};
+use foreskin_map::plan::{BlockId, SaveRef};
 
 use super::{Action, MainWindow};
 use crate::canvas::Canvas;
-use crate::map::{MapEvent, MapOutput, MapView, RecipeRequest, SaveChange, save_change};
+use crate::map::{MapEvent, MapOutput, MapView, RecipeRequest, SaveChange, graph_link, save_change};
 use crate::messages::Message;
 
 /// The plan was made on another save than the one just loaded.
@@ -77,6 +78,9 @@ impl MainWindow {
         let enabled = !self.blocked() && !self.choosers.is_open() && !self.editors.is_open();
         let keys = !self.blocked() && !self.choosers.is_open();
         let mut shown = MapOutput::default();
+        if self.map.shown {
+            self.sync_blocks();
+        }
         egui::CentralPanel::default().frame(egui::Frame::new()).show(ui, |ui| {
             if self.map.shown {
                 self.map.area = Some(ui.max_rect());
@@ -100,11 +104,70 @@ impl MainWindow {
         if let Some(request) = shown.recipe {
             self.open_plan_chooser(request);
         }
+        if let Some((surface, block)) = shown.create_node {
+            self.create_graph_node(&surface, block);
+        }
+        if let Some(node) = self.canvas.take_place_request() {
+            self.place_on_map(node);
+        }
         // Out of the panel: choosing a save blocks.
         if let Some(action) = shown.action {
             let last_save = &self.settings.get().last_map_save;
             self.map.view.perform(ui.ctx(), action, &self.paths, last_save);
         }
+    }
+
+    /// Cuts the blocks whose graph node was deleted and tells the map what the graph says of
+    /// the others.
+    fn sync_blocks(&mut self) {
+        let Some(document) = &mut self.document else {
+            return;
+        };
+        let gone = graph_link::deleted_nodes(document.plan(), document.session());
+        if !gone.is_empty() {
+            let plan = document.plan_mut();
+            for node in gone {
+                plan.unlink_node(node);
+            }
+            document.refresh_dirty();
+        }
+        let info = graph_link::graph_info(document.session(), document.plan());
+        self.map.view.set_graph_info(info);
+    }
+
+    /// "Create graph node" on a block: a recipe node with the block's machine and as many
+    /// buildings as the block has members, tied to the block.
+    fn create_graph_node(&mut self, surface: &str, id: BlockId) {
+        let Some(document) = &mut self.document else {
+            return;
+        };
+        let Some(block) = document.plan().block(surface, id).cloned() else {
+            return;
+        };
+        let made = document.edit(|session| graph_link::create_node(session, &block, Point::new(0, 0)));
+        match made {
+            Ok(node) => {
+                if let Err(error) = document.plan_mut().set_graph_node(surface, id, Some(node)) {
+                    log::error!("The block was not tied to its node: {error}");
+                }
+                document.refresh_dirty();
+            }
+            Err(text) => self.messages.push_back(Message::new(text)),
+        }
+    }
+
+    /// "Place on map" on a recipe node: shows the map with the node's machines in hand.
+    pub(super) fn place_on_map(&mut self, node: NodeId) {
+        let Some(document) = &self.document else {
+            return;
+        };
+        let number = u32::try_from(node.0).ok();
+        let placement = number.and_then(|number| graph_link::placement_of(document.session(), number));
+        let Some(placement) = placement else {
+            return;
+        };
+        self.map.shown = true;
+        self.map.view.arm_block(placement);
     }
 
     /// The recipe chooser with what the planned machine can craft.

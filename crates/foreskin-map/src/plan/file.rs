@@ -79,6 +79,46 @@ mod tests {
     }
 
     #[test]
+    fn blocks_and_links_survive_the_round_trip() {
+        use super::super::block::{Block, BlockId, Flow, LinkTarget, Marker, PlanLink, Port, PortKind, PortRef};
+
+        let mut plan = plan();
+        let surface = plan.surfaces.get_mut("Nauvis Orbit").unwrap();
+        let port = |kind, name: &str, slot| Port {
+            kind,
+            flow: Flow::item(name),
+            slot,
+        };
+        surface.blocks.push(Block {
+            id: BlockId(2),
+            name: "Assembling machine 2".into(),
+            members: vec![PlanId(3)],
+            recipe: Some("iron-gear-wheel".into()),
+            machine: Some("assembling-machine-2".into()),
+            graph_node: Some(14),
+            ports: vec![
+                port(PortKind::Input, "iron-plate", None),
+                port(PortKind::Output, "iron-gear-wheel", Some(5)),
+            ],
+        });
+        let out = PortRef {
+            block: BlockId(2),
+            port: 1,
+        };
+        surface.links.push(PlanLink {
+            from: out,
+            to: LinkTarget::Sink(Marker {
+                flow: Flow::item("iron-gear-wheel"),
+                position: at(30, -2),
+            }),
+        });
+        let json = to_json(&plan).unwrap();
+        let value: serde_json::Value = serde_json::from_str(&json).unwrap();
+        assert_eq!(value["surfaces"]["Nauvis Orbit"]["blocks"][0]["graph_node"], 14);
+        assert_eq!(from_json(&json).unwrap(), plan);
+    }
+
+    #[test]
     fn unknown_fields_are_ignored_and_unknown_names_kept() {
         let json = r#"{"version": 1, "blocks": [1], "surfaces": {"nauvis": {"belts": {},
             "entities": [{"id": 1, "name": "from-another-mod", "position": {"x": 1, "y": 2},

@@ -48,6 +48,8 @@ pub enum PlanError {
     Uncharted(TilePosition),
     #[error("No such planned building")]
     Unknown,
+    #[error(transparent)]
+    Block(#[from] super::block::BlockError),
 }
 
 /// The surface commands work on.

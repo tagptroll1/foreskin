@@ -129,7 +129,12 @@ impl Plan {
         let before = found.entities.len();
         found.entities.retain(|entity| !ids.contains(&entity.id));
         let removed = before - found.entities.len();
-        if found.entities.is_empty() {
+        self.forget_members(surface, ids);
+        if self
+            .surfaces
+            .get(surface)
+            .is_some_and(|found| found.entities.is_empty())
+        {
             self.surfaces.remove(surface);
         }
         if removed == 0 {

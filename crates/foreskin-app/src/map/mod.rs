@@ -3,6 +3,7 @@
 
 mod camera;
 mod entities;
+pub mod graph_link;
 mod hover;
 mod input;
 mod job;
@@ -16,7 +17,7 @@ use std::path::{Path, PathBuf};
 use eframe::egui::{self, Align2, Color32, FontId, Sense};
 use foreskin_data::import::savefile::{SaveReadContext, default_save_location};
 use foreskin_data::model::DataCache;
-use foreskin_map::plan::{Plan, Site};
+use foreskin_map::plan::{BlockId, Plan, Site};
 use foreskin_map::snapshot::SurfaceId;
 use foreskin_map::view::{SurfaceEntry, start_position, surface_bounds, surface_order};
 
@@ -29,7 +30,7 @@ use self::toolbar::ToolbarAction;
 use crate::paths::AppPaths;
 use crate::presets::PresetEnv;
 
-pub use self::plan::{RecipeRequest, SaveChange, save_change};
+pub use self::plan::{GraphInfo, RecipeRequest, SaveChange, save_change};
 
 const NOTHING_CHARTED: &str = "Nothing is charted on any surface of this save, so there is no map to show.";
 pub const NOT_LOADED: &str = "Map not loaded. Use Load map... to show the save.";
@@ -58,6 +59,8 @@ pub struct MapOutput {
     pub action: Option<MapAction>,
     pub plan_changed: bool,
     pub recipe: Option<RecipeRequest>,
+    /// A block that wants a graph node: its surface and id.
+    pub create_node: Option<(String, BlockId)>,
 }
 
 /// The loaded map and how it is looked at.
@@ -154,7 +157,7 @@ impl OpenMap {
                 save: Some(&self.map.save),
             };
             let view = View { camera, area };
-            changed = plan::handle(planner, ui, &response, view, &mut edit, keys);
+            changed = plan::handle(planner, ui, &response, view, &mut edit, data, keys);
         }
 
         let painter = ui.painter_at(area);
@@ -235,7 +238,7 @@ impl Blank {
             save: None,
         };
         let view = View { camera, area };
-        let changed = plan::handle(planner, ui, &response, view, &mut edit, keys);
+        let changed = plan::handle(planner, ui, &response, view, &mut edit, data, keys);
 
         let painter = ui.painter_at(area);
         let frame = Frame {
@@ -285,6 +288,16 @@ impl MapView {
     pub fn reset_plan_tools(&mut self) {
         self.planner.reset();
         self.blank = Blank::default();
+    }
+
+    /// What the graph says of the blocks, for this frame's drawing.
+    pub fn set_graph_info(&mut self, info: GraphInfo) {
+        self.planner.set_info(info);
+    }
+
+    /// "Place on map": the tool that puts down the machines of a graph node as a block.
+    pub fn arm_block(&mut self, placement: graph_link::NodePlacement) {
+        self.planner.arm_block(placement);
     }
 
     /// Draws the toolbar, the build list and the map. `data` names and pictures what the preset
@@ -338,6 +351,7 @@ impl MapView {
             });
             output.plan_changed |= built.inner.changed;
             output.recipe = built.inner.recipe;
+            output.create_node = built.inner.create_node;
         }
         let (area, response) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
         // Uncharted is black.
@@ -462,7 +476,10 @@ mod tests {
             size: (1, 1),
         };
         let mut plan = Plan::default();
-        let surface = PlanSurface { entities: vec![entity] };
+        let surface = PlanSurface {
+            entities: vec![entity],
+            ..PlanSurface::default()
+        };
         plan.surfaces.insert("nauvis".into(), surface);
         plan
     }

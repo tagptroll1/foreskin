@@ -61,6 +61,8 @@ pub enum Action {
     PasteOptions(Vec<NodeId>, Box<NodeCopyOptions>),
     CopyOptions(NodeId),
     CopyKeyNode(NodeId),
+    /// Switches to the map with the node's machines in hand, to be placed as a block.
+    PlaceOnMap(NodeId),
     PasteKeyNode(Vec<NodeId>, String),
     DeleteConnections(NodeId, LinkType, ItemQualityPair),
     Fix(NodeId, Fix),
@@ -292,6 +294,8 @@ fn recipe_entries(
         NodeKind::Recipe(node) => Some(node),
         _ => None,
     };
+    menu.push(Entry::Separator);
+    menu.push(item("Place on map", Action::PlaceOnMap(id)));
     if in_selection {
         let mut ids: Vec<NodeId> = selected.iter().copied().filter(|&id| recipe(id).is_some()).collect();
         if !ids.contains(&id) {
@@ -363,6 +367,8 @@ pub enum Effect {
     AddText(Point),
     Copy(String),
     Choose(ChooserRequest),
+    /// Put the node's machines on the map.
+    PlaceOnMap(NodeId),
 }
 
 fn chooser(action: &Action, screen: Pos2, point: Point, session: &Session) -> ChooserRequest {
@@ -418,6 +424,7 @@ pub fn perform(
         Action::PasteOptions(ids, options) => session.paste_node_options(&ids, &options, paste),
         Action::CopyOptions(id) => return session.copy_node_options(id).map_or(Effect::None, Effect::Copy),
         Action::CopyKeyNode(id) => return session.copy_key_node(id).map_or(Effect::None, Effect::Copy),
+        Action::PlaceOnMap(id) => return Effect::PlaceOnMap(id),
         Action::PasteKeyNode(ids, json) => {
             session.paste_key_node(&ids, &json);
         }

@@ -29,7 +29,7 @@ impl Canvas {
                     Effect::DeleteSelected => self.delete(document, DeleteQuestion::Nodes),
                     Effect::DeleteSelection => self.delete(document, DeleteQuestion::Selection),
                     Effect::AddText(at) => self.add_text(ctx, document, settings, at),
-                    Effect::None | Effect::Choose(_) => {}
+                    Effect::None | Effect::Choose(_) | Effect::PlaceOnMap(_) => {}
                 }
                 document.refresh_dirty();
                 ctx.request_repaint();

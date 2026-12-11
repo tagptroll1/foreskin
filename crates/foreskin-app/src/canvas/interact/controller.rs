@@ -184,6 +184,8 @@ pub struct Controller {
     pub chooser: Option<ChooserRequest>,
     /// The node whose editor is wanted; the canvas takes it.
     pub edit: Option<NodeId>,
+    /// The node whose machines "Place on map" wants on the map; the main window takes it.
+    pub place: Option<NodeId>,
     /// The link let go over empty space, drawn while its chooser is open.
     pub held_link: Option<LinkDrag>,
     /// The check marks of the paste menu, kept between menus.
@@ -577,6 +579,9 @@ impl Controller {
                 let effect = menu::perform(session, &mut self.selected, self.paste_options, action, at);
                 if let Effect::Choose(request) = effect {
                     self.chooser = Some(request);
+                } else if let Effect::PlaceOnMap(id) = effect {
+                    self.place = Some(id);
+                    return Effect::None;
                 }
                 return effect;
             }

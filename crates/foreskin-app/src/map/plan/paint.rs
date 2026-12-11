@@ -10,7 +10,7 @@ use foreskin_map::geometry::Position;
 use foreskin_map::plan::{Plan, PlannedEntity, Site, describe_planned, plan_variants};
 use foreskin_map::view::{NameKind, entity_color};
 
-use super::{Drag, Planner, Tool, spanned};
+use super::{Drag, Planner, Tool, paint_blocks, spanned};
 use crate::map::entities::{EntityIcons, Frame, SpriteTextures, full_uv, paint_hand};
 use crate::map::hover::display_name;
 use crate::map::job::LoadedMap;
@@ -144,6 +144,18 @@ pub fn paint(
             outline(frame, entity, if free { SELECTED } else { Color32::RED });
         }
     }
+    paint_blocks::paint(planner, frame, plan, site);
+    if let Some((ghosts, free)) = pointer.and_then(|point| planner.block_ghost(plan, site, point)) {
+        let (tint, edge) = if free {
+            (GHOST, Color32::LIGHT_BLUE)
+        } else {
+            (BLOCKED, Color32::RED)
+        };
+        for ghost in &ghosts {
+            paint_entity(&mut planner.icons, frame, &mut pictures, ghost, tint);
+            outline(frame, ghost, edge);
+        }
+    }
     let ghost = pointer.and_then(|point| planner.ghost(plan, site, point));
     if let Some((ghost, free)) = ghost {
         let (tint, edge) = if free {
@@ -187,6 +199,9 @@ pub fn tooltip(
 ) -> Option<Vec<String>> {
     if planner.tool != Tool::Select {
         return Some(Vec::new());
+    }
+    if let Some(lines) = paint_blocks::port_lines(planner, plan, site.surface, point, data) {
+        return Some(lines);
     }
     let id = plan.entity_at(site.surface, point)?;
     let entity = plan.entity(site.surface, id)?;

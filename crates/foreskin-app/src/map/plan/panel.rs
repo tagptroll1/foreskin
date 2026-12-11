@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use eframe::egui::{self, Pos2, vec2};
 use foreskin_data::model::DataCache;
-use foreskin_map::plan::{PlanId, is_crafter, is_plannable};
+use foreskin_map::plan::{BlockId, PlanId, is_crafter, is_plannable};
 use foreskin_map::snapshot::MapSnapshot;
 use foreskin_map::view::NameKind;
 
@@ -29,6 +29,8 @@ pub struct RecipeRequest {
 pub struct PanelOutput {
     pub changed: bool,
     pub recipe: Option<RecipeRequest>,
+    /// A block that wants a graph node: its surface and id.
+    pub create_node: Option<(String, BlockId)>,
 }
 
 /// `assembling-machine` as `Assembling machine`.
@@ -71,9 +73,42 @@ fn has_recipes(data: Option<&DataCache>, machine: &str) -> bool {
     recipes.unwrap_or(false)
 }
 
+/// Group, ungroup and "Create graph node" for the selection.
+fn block_buttons(
+    planner: &mut Planner,
+    ui: &mut egui::Ui,
+    edit: &mut Edit<'_>,
+    data: Option<&DataCache>,
+    out: &mut PanelOutput,
+) {
+    if planner.selection.is_empty() {
+        return;
+    }
+    let blocks = planner.selected_blocks(edit.plan);
+    ui.horizontal(|ui| {
+        if ui.button("Group into block").on_hover_text("Ctrl+G").clicked() {
+            out.changed |= planner.group(edit, data);
+        }
+        let ungroup = ui.add_enabled(!blocks.is_empty(), egui::Button::new("Ungroup"));
+        if ungroup.on_hover_text("Ctrl+Shift+G").clicked() {
+            out.changed |= planner.ungroup(edit);
+        }
+    });
+    if let [id] = blocks[..] {
+        let block = edit.plan.block(edit.site.surface, id);
+        let linked = block.is_some_and(|block| block.graph_node.is_some());
+        let create = ui.add_enabled(!linked, egui::Button::new("Create graph node"));
+        if create.clicked() {
+            out.create_node = Some((edit.site.surface.to_string(), id));
+        }
+    }
+    ui.separator();
+}
+
 /// What is selected, and what can be done to it.
 fn selection(planner: &mut Planner, ui: &mut egui::Ui, edit: &mut Edit<'_>, data: Option<&DataCache>) -> PanelOutput {
     let mut output = PanelOutput::default();
+    block_buttons(planner, ui, edit, data, &mut output);
     let [id] = planner.selection[..] else {
         if !planner.selection.is_empty() {
             ui.label(format!("{} buildings selected", planner.selection.len()));
@@ -129,7 +164,7 @@ pub fn show(
     let searching = !planner.search.is_empty();
     let held = match &planner.tool {
         Tool::Place { name, .. } => Some(name.clone()),
-        Tool::Select => None,
+        Tool::Select | Tool::PlaceBlock(_) => None,
     };
     let mut picked = None;
     egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
