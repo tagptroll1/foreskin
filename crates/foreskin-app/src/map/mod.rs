@@ -1,31 +1,38 @@
-//! The map view: the charted world of a save, to pan, zoom and point at.
+//! The map view: the charted world of a save, to pan, zoom and point at, and the plan drawn
+//! over it.
 
 mod camera;
 mod entities;
 mod hover;
 mod input;
 mod job;
+mod plan;
 mod tiles;
 mod toolbar;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use eframe::egui::{self, Color32, Sense};
+use eframe::egui::{self, Align2, Color32, FontId, Sense};
 use foreskin_data::import::savefile::{SaveReadContext, default_save_location};
 use foreskin_data::model::DataCache;
+use foreskin_map::plan::{Plan, Site};
 use foreskin_map::snapshot::SurfaceId;
 use foreskin_map::view::{SurfaceEntry, start_position, surface_bounds, surface_order};
 
 use self::camera::{Camera, DETAIL_SCALE, min_scale};
 use self::entities::{EntityLayer, Frame};
 use self::job::{LoadEnv, LoadJob, LoadedMap};
+use self::plan::{Edit, PANEL_WIDTH, Planner, View};
 use self::tiles::TileLayer;
 use self::toolbar::ToolbarAction;
 use crate::paths::AppPaths;
 use crate::presets::PresetEnv;
 
+pub use self::plan::{RecipeRequest, SaveChange, save_change};
+
 const NOTHING_CHARTED: &str = "Nothing is charted on any surface of this save, so there is no map to show.";
+pub const NOT_LOADED: &str = "Map not loaded. Use Load map... to show the save.";
 
 /// What the toolbar asks for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -45,6 +52,14 @@ pub enum MapEvent {
     Failed(String),
 }
 
+/// What happened while the map was drawn.
+#[derive(Default)]
+pub struct MapOutput {
+    pub action: Option<MapAction>,
+    pub plan_changed: bool,
+    pub recipe: Option<RecipeRequest>,
+}
+
 /// The loaded map and how it is looked at.
 struct OpenMap {
     map: Box<LoadedMap>,
@@ -54,6 +69,18 @@ struct OpenMap {
     cameras: HashMap<SurfaceId, Camera>,
     tiles: TileLayer,
     entities: EntityLayer,
+}
+
+/// What a frame of the map area is drawn with.
+struct Shown<'a, 'p> {
+    ui: &'a mut egui::Ui,
+    data: Option<&'a DataCache>,
+    area: egui::Rect,
+    response: egui::Response,
+    planner: &'a mut Planner,
+    plan: Option<&'p mut Plan>,
+    /// Whether the keyboard is the map's.
+    keys: bool,
 }
 
 impl OpenMap {
@@ -95,9 +122,19 @@ impl OpenMap {
         }
     }
 
-    fn show(&mut self, ui: &mut egui::Ui, data: Option<&DataCache>, area: egui::Rect, response: egui::Response) {
+    /// Draws the surface and the plan over it; whether the plan changed.
+    fn show(&mut self, shown: Shown<'_, '_>) -> bool {
+        let Shown {
+            ui,
+            data,
+            area,
+            response,
+            planner,
+            mut plan,
+            keys,
+        } = shown;
         let Some(surface) = self.map.snapshot.surface(self.surface) else {
-            return;
+            return false;
         };
         let camera = self
             .cameras
@@ -105,23 +142,119 @@ impl OpenMap {
             .or_insert_with(|| Camera::new(start_position(surface)));
         input::apply(ui, &response, area, camera, min_scale(area, surface_bounds(surface)));
         let camera = *camera;
+        let site = Site {
+            surface: &surface.name,
+            map: Some(&self.map.snapshot),
+        };
+        let mut changed = false;
+        if let Some(plan) = plan.as_deref_mut() {
+            let mut edit = Edit {
+                plan,
+                site,
+                save: Some(&self.map.save),
+            };
+            let view = View { camera, area };
+            changed = plan::handle(planner, ui, &response, view, &mut edit, keys);
+        }
 
         let painter = ui.painter_at(area);
         self.tiles.paint(&painter, &self.map.snapshot, surface, camera, area);
+        let frame = Frame {
+            painter: &painter,
+            camera,
+            area,
+            data,
+        };
         if camera.scale >= DETAIL_SCALE {
-            let frame = Frame {
-                painter: &painter,
-                camera,
-                area,
-                data,
-            };
             self.entities.paint(frame, &self.map, self.surface);
         }
-        if let Some(cursor) = response.hover_pos() {
-            let point = camera.to_world(area, cursor);
-            let lines = hover::lines(&self.map.snapshot, self.surface, point, data);
+        let pointer = response.hover_pos().map(|cursor| camera.to_world(area, cursor));
+        if let Some(plan) = plan.as_deref() {
+            let sprites = Some(self.entities.textures_mut());
+            plan::paint(planner, frame, Some(&self.map), sprites, plan, site, pointer);
+            plan::paint_status(planner, &painter, area);
+        }
+        if let Some(point) = pointer {
+            let planned = plan.as_deref();
+            let lines = planned
+                .and_then(|plan| plan::tooltip(planner, plan, site, point, data))
+                .unwrap_or_else(|| hover::lines(&self.map.snapshot, self.surface, point, data));
             hover::show(response, lines);
         }
+        changed
+    }
+}
+
+/// The empty map a plan is shown on while its save's map is not loaded.
+#[derive(Default)]
+struct Blank {
+    surface: Option<String>,
+    cameras: HashMap<String, Camera>,
+}
+
+impl Blank {
+    /// The surface to show: the chosen one, else the first with something planned.
+    fn surface<'a>(&self, plan: &'a Plan) -> Option<&'a str> {
+        let picked = self.surface.as_ref();
+        let chosen = picked.and_then(|name| plan.surfaces.get_key_value(name));
+        let first = || plan.surfaces.iter().next();
+        chosen.or_else(first).map(|(name, _)| name.as_str())
+    }
+
+    fn show(&mut self, shown: Shown<'_, '_>) -> bool {
+        let Shown {
+            ui,
+            data,
+            area,
+            response,
+            planner,
+            plan,
+            keys,
+        } = shown;
+        let Some(plan) = plan.filter(|plan| !plan.is_empty()) else {
+            return false;
+        };
+        let Some(name) = self.surface(plan).map(str::to_string) else {
+            return false;
+        };
+        planner.set_surface(&name);
+        let camera = self.cameras.entry(name.clone()).or_insert_with(|| {
+            let first = plan.entities(&name).first();
+            let center = first.map(|entity| entity.footprint().center());
+            Camera::new(center.unwrap_or_default())
+        });
+        input::apply(ui, &response, area, camera, 0.5);
+        let camera = *camera;
+        let site = Site {
+            surface: &name,
+            map: None,
+        };
+        let mut edit = Edit {
+            plan: &mut *plan,
+            site,
+            save: None,
+        };
+        let view = View { camera, area };
+        let changed = plan::handle(planner, ui, &response, view, &mut edit, keys);
+
+        let painter = ui.painter_at(area);
+        let frame = Frame {
+            painter: &painter,
+            camera,
+            area,
+            data,
+        };
+        let pointer = response.hover_pos().map(|cursor| camera.to_world(area, cursor));
+        plan::paint(planner, frame, None, None, plan, site, pointer);
+        plan::paint_status(planner, &painter, area);
+        let top = area.center_top() + egui::vec2(0.0, 16.0);
+        let font = FontId::proportional(16.0);
+        painter.text(top, Align2::CENTER_TOP, NOT_LOADED, font, Color32::WHITE);
+        if let Some(point) = pointer {
+            let lines = plan::tooltip(planner, plan, site, point, data);
+            hover::show(response, lines.unwrap_or_default());
+        }
+        changed
     }
 }
 
@@ -129,6 +262,8 @@ impl OpenMap {
 pub struct MapView {
     open: Option<Box<OpenMap>>,
     job: Option<LoadJob>,
+    planner: Planner,
+    blank: Blank,
 }
 
 /// The save dialog, starting where the last map's save is, else in the game's saves.
@@ -146,42 +281,85 @@ impl MapView {
         self.job.is_some()
     }
 
-    /// Draws the toolbar and the map. `data` names and pictures what the preset knows.
-    pub fn show(&mut self, ui: &mut egui::Ui, data: Option<&DataCache>) -> Option<MapAction> {
+    /// Forgets what was selected in another document.
+    pub fn reset_plan_tools(&mut self) {
+        self.planner.reset();
+        self.blank = Blank::default();
+    }
+
+    /// Draws the toolbar, the build list and the map. `data` names and pictures what the preset
+    /// knows; `plan` is the document's, and `keys` whether the keyboard is the map's.
+    pub fn show(
+        &mut self,
+        ui: &mut egui::Ui,
+        data: Option<&DataCache>,
+        mut plan: Option<&mut Plan>,
+        keys: bool,
+    ) -> MapOutput {
         let loaded = self
             .open
             .as_deref()
             .map(|open| (&open.map.snapshot, open.surfaces.as_slice(), open.surface));
-        let action = match toolbar::show(ui, loaded) {
-            Some(ToolbarAction::Load) => Some(MapAction::Pick),
-            Some(ToolbarAction::Refresh) => Some(MapAction::Refresh),
+        let blank = match (&self.open, plan.as_deref()) {
+            (None, Some(plan)) => self.blank.surface(plan).map(|shown| {
+                let names: Vec<&str> = plan.surfaces.keys().map(String::as_str).collect();
+                (names, shown)
+            }),
+            _ => None,
+        };
+        let mut output = MapOutput::default();
+        match toolbar::show(ui, loaded, blank) {
+            Some(ToolbarAction::Load) => output.action = Some(MapAction::Pick),
+            Some(ToolbarAction::Refresh) => output.action = Some(MapAction::Refresh),
             Some(ToolbarAction::Surface(surface)) => {
                 if let Some(open) = &mut self.open {
                     open.select(surface);
                 }
-                None
             }
-            None => None,
-        };
+            Some(ToolbarAction::PlanSurface(name)) => self.blank.surface = Some(name),
+            None => {}
+        }
+        if let (Some(open), Some(plan)) = (&self.open, plan.as_deref_mut())
+            && let Some(surface) = open.map.snapshot.surface(open.surface)
+        {
+            self.planner.set_surface(&surface.name);
+            let mut edit = Edit {
+                plan,
+                site: Site {
+                    surface: &surface.name,
+                    map: Some(&open.map.snapshot),
+                },
+                save: Some(&open.map.save),
+            };
+            let planner = &mut self.planner;
+            let panel = egui::Panel::left("map-build").resizable(false).exact_size(PANEL_WIDTH);
+            let built = panel.show(ui, |ui| {
+                plan::show_panel(planner, ui, &mut edit, &open.map.snapshot, data)
+            });
+            output.plan_changed |= built.inner.changed;
+            output.recipe = built.inner.recipe;
+        }
         let (area, response) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
         // Uncharted is black.
         ui.painter_at(area).rect_filled(area, 0.0, Color32::BLACK);
-        if let Some(open) = &mut self.open {
-            open.show(ui, data, area, response);
-        }
-        action
+        let shown = Shown {
+            ui,
+            data,
+            area,
+            response,
+            planner: &mut self.planner,
+            plan,
+            keys,
+        };
+        output.plan_changed |= match &mut self.open {
+            Some(open) => open.show(shown),
+            None => self.blank.show(shown),
+        };
+        output
     }
 
-    /// Carries out a toolbar action; `last_save` is the save loaded last.
-    pub fn perform(&mut self, ctx: &egui::Context, action: MapAction, paths: &AppPaths, last_save: &str) {
+    fn start(&mut self, ctx: &egui::Context, save: &Path, refresh: bool, cached_only: bool, paths: &AppPaths) {
         let env = PresetEnv::new(paths, "");
-        let (save, refresh) = match action {
-            MapAction::Pick => (pick_save(&env, last_save), false),
-            MapAction::Refresh => (self.open.as_ref().map(|open| open.map.save.clone()), true),
-        };
-        let Some(save) = save else {
-            return;
-        };
         let data_dir = paths.user.presets.parent().unwrap_or(Path::new(".")).to_path_buf();
         let env = LoadEnv {
             context: SaveReadContext {
@@ -190,9 +368,30 @@ impl MapView {
                 work_dir: env.work_dir,
             },
             data_dir,
+            cached_only,
         };
         let ctx = ctx.clone();
-        self.job = Some(LoadJob::start(&save, refresh, env, move || ctx.request_repaint()));
+        self.job = Some(LoadJob::start(save, refresh, env, move || ctx.request_repaint()));
+    }
+
+    /// Carries out a toolbar action; `last_save` is the save loaded last.
+    pub fn perform(&mut self, ctx: &egui::Context, action: MapAction, paths: &AppPaths, last_save: &str) {
+        let (save, refresh) = match action {
+            MapAction::Pick => (pick_save(&PresetEnv::new(paths, ""), last_save), false),
+            MapAction::Refresh => (self.open.as_ref().map(|open| open.map.save.clone()), true),
+        };
+        if let Some(save) = save {
+            self.start(ctx, &save, refresh, false, paths);
+        }
+    }
+
+    /// Shows the map a plan was made on if it is cached, else no map; Factorio is not run.
+    pub fn show_save_of_plan(&mut self, ctx: &egui::Context, save: &Path, paths: &AppPaths) {
+        if self.open.as_ref().is_some_and(|open| open.map.save == save) {
+            return;
+        }
+        self.open = None;
+        self.start(ctx, save, false, true, paths);
     }
 
     /// Takes in a finished load.
@@ -237,6 +436,8 @@ impl MapView {
 
 #[cfg(test)]
 mod tests {
+    use foreskin_map::geometry::TilePosition;
+    use foreskin_map::plan::{PlanDirection, PlanId, PlanSurface, PlannedEntity};
     use foreskin_map::sprites::SpriteSet;
 
     use super::*;
@@ -251,26 +452,60 @@ mod tests {
         })
     }
 
+    fn planned() -> Plan {
+        let entity = PlannedEntity {
+            id: PlanId(1),
+            name: "transport-belt".into(),
+            position: TilePosition::new(2, 3),
+            direction: PlanDirection::East,
+            recipe: None,
+            size: (1, 1),
+        };
+        let mut plan = Plan::default();
+        let surface = PlanSurface { entities: vec![entity] };
+        plan.surfaces.insert("nauvis".into(), surface);
+        plan
+    }
+
+    fn draw(view: &mut MapView, ctx: &egui::Context, plan: &mut Plan) {
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let shown = view.show(ui, None, Some(&mut *plan), true);
+            assert_eq!(shown.action, None);
+            assert!(!shown.plan_changed);
+        });
+        // There is no painter to hand the font textures to.
+        output.textures_delta.clear();
+    }
+
     /// Both zoom ranges draw without a window.
     #[test]
-    fn draws_a_loaded_map() {
+    fn draws_a_loaded_map_and_its_plan() {
         let open = OpenMap::new(loaded(), None).unwrap();
         let surface = open.surface;
         let mut view = MapView {
             open: Some(Box::new(open)),
-            job: None,
+            ..MapView::default()
         };
         let ctx = egui::Context::default();
+        let mut plan = planned();
         for scale in [1.0, 32.0] {
             let open = view.open.as_mut().unwrap();
             let center = start_position(open.map.snapshot.surface(surface).unwrap());
             open.cameras.insert(surface, Camera { center, scale });
-            let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
-                assert_eq!(view.show(ui, None), None);
-            });
-            // There is no painter to hand the font textures to.
-            output.textures_delta.clear();
+            view.planner.arm("splitter");
+            draw(&mut view, &ctx, &mut plan);
+            view.planner.arm("splitter");
+            draw(&mut view, &ctx, &mut plan);
         }
+    }
+
+    #[test]
+    fn draws_a_plan_without_its_map() {
+        let mut view = MapView::default();
+        let ctx = egui::Context::default();
+        let mut plan = planned();
+        draw(&mut view, &ctx, &mut plan);
+        draw(&mut view, &ctx, &mut Plan::default());
     }
 
     #[test]

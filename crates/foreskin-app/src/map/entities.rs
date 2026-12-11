@@ -10,11 +10,11 @@ use eframe::egui::{
 use foreskin_data::icons::{IconEntry, decode_png};
 use foreskin_data::model::DataCache;
 use foreskin_map::geometry::{CHUNK_SIZE, ChunkPosition, Position};
-use foreskin_map::snapshot::{Entity, EntityDetails, EntityId, EntityPrototype, PrototypeId, SurfaceId};
+use foreskin_map::snapshot::{Entity, EntityDetails, EntityId, EntityPrototype, SurfaceId};
 use foreskin_map::sprites::{Facing, SpriteImage, Variant, variants_of};
 use foreskin_map::view::{entity_box, entity_color, sort_for_drawing, visible_chunks};
 
-use super::camera::Camera;
+use super::camera::{Camera, DETAIL_SCALE};
 use super::job::LoadedMap;
 
 /// How far a sprite may reach from its entity's position, in tiles.
@@ -22,7 +22,7 @@ const SPRITE_REACH: f64 = 24.0;
 /// The share of an inserter's reach covered by the lower half of its arm.
 const HAND_BASE_SHARE: f64 = 0.55;
 
-fn full_uv() -> Rect {
+pub(super) fn full_uv() -> Rect {
     Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0))
 }
 
@@ -42,10 +42,10 @@ fn upload_sprite(ctx: &Context, sprite: &SpriteImage) -> Option<TextureHandle> {
 
 /// Textures of the sprites, decoded when first drawn. Keyed by the image, which variants share.
 #[derive(Default)]
-struct SpriteTextures(HashMap<usize, Option<TextureHandle>>);
+pub struct SpriteTextures(HashMap<usize, Option<TextureHandle>>);
 
 impl SpriteTextures {
-    fn get(&mut self, ctx: &Context, image: &SpriteImage) -> Option<TextureId> {
+    pub(super) fn get(&mut self, ctx: &Context, image: &SpriteImage) -> Option<TextureId> {
         let key = std::ptr::from_ref(image) as usize;
         let texture = self.0.entry(key).or_insert_with(|| upload_sprite(ctx, image));
         texture.as_ref().map(TextureHandle::id)
@@ -54,9 +54,10 @@ impl SpriteTextures {
 
 /// Icons of the entities without a sprite, from the current preset's icon cache.
 #[derive(Default)]
-struct EntityIcons {
+pub struct EntityIcons {
     preset: Option<String>,
-    textures: HashMap<PrototypeId, Option<TextureHandle>>,
+    /// By entity name.
+    textures: HashMap<String, Option<TextureHandle>>,
 }
 
 /// The name of an entity's icon in a preset: the entity's, else the item's of the same name.
@@ -68,17 +69,19 @@ fn icon_name(icons: &HashMap<String, IconEntry>, entity: &str) -> Option<String>
 }
 
 impl EntityIcons {
-    fn get(&mut self, ctx: &Context, data: &DataCache, id: PrototypeId, entity: &str) -> Option<TextureId> {
+    pub(super) fn get(&mut self, ctx: &Context, data: &DataCache, entity: &str) -> Option<TextureId> {
         if self.preset != data.preset_name {
             self.preset.clone_from(&data.preset_name);
             self.textures.clear();
         }
-        let texture = self.textures.entry(id).or_insert_with(|| {
-            let name = icon_name(&data.icons, entity)?;
-            let image = crate::icons::decode(&data.icons, &name)?;
-            Some(ctx.load_texture(name, image, TextureOptions::LINEAR))
-        });
-        texture.as_ref().map(TextureHandle::id)
+        if !self.textures.contains_key(entity) {
+            let texture = icon_name(&data.icons, entity).and_then(|name| {
+                let image = crate::icons::decode(&data.icons, &name)?;
+                Some(ctx.load_texture(name, image, TextureOptions::LINEAR))
+            });
+            self.textures.insert(entity.to_string(), texture);
+        }
+        self.textures.get(entity)?.as_ref().map(TextureHandle::id)
     }
 }
 
@@ -104,7 +107,19 @@ pub struct Frame<'a> {
     pub data: Option<&'a DataCache>,
 }
 
+impl Frame<'_> {
+    /// Whether the zoom is close enough for sprites.
+    pub fn sprites_shown(self) -> bool {
+        self.camera.scale >= DETAIL_SCALE
+    }
+}
+
 impl EntityLayer {
+    /// The sprites uploaded for the shown map, for what else draws them.
+    pub(super) fn textures_mut(&mut self) -> &mut SpriteTextures {
+        &mut self.sprites
+    }
+
     /// Forgets what belongs to one surface.
     pub fn change_surface(&mut self) {
         self.variants.clear();
@@ -167,7 +182,8 @@ impl EntityLayer {
                 paint_box(frame, map, entity, prototype, &mut self.icons);
             }
             if let EntityDetails::Inserter { pickup, drop, .. } = entity.details {
-                paint_hand(frame, map, &mut self.sprites, entity, &prototype.name, (pickup, drop));
+                let (at, name) = (entity.position, &prototype.name);
+                paint_hand(frame, map, &mut self.sprites, at, name, (pickup, drop), Color32::WHITE);
             }
         }
     }
@@ -188,7 +204,7 @@ fn paint_box(frame: Frame<'_>, map: &LoadedMap, entity: &Entity, prototype: &Ent
         .rect_stroke(rect, 0.0, Stroke::new(1.0, Color32::BLACK), StrokeKind::Inside);
     let icon = frame
         .data
-        .and_then(|data| icons.get(frame.painter.ctx(), data, entity.prototype, &prototype.name));
+        .and_then(|data| icons.get(frame.painter.ctx(), data, &prototype.name));
     if let Some(icon) = icon {
         let side = rect.width().min(rect.height()) * 0.8;
         let at = Rect::from_center_size(rect.center(), vec2(side, side));
@@ -202,15 +218,15 @@ fn hand_angle(pickup: Position, drop: Position) -> f32 {
 }
 
 /// The arm, from the inserter's middle towards its drop position.
-fn paint_hand(
+pub(super) fn paint_hand(
     frame: Frame<'_>,
     map: &LoadedMap,
     sprites: &mut SpriteTextures,
-    entity: &Entity,
+    at: Position,
     name: &str,
     (pickup, drop): (Position, Position),
+    tint: Color32,
 ) {
-    let at = entity.position;
     let reach = (drop.x - at.x).hypot(drop.y - at.y);
     let turn = Rot2::from_angle(hand_angle(pickup, drop));
     let pivot = frame.camera.to_screen(frame.area, at);
@@ -231,7 +247,7 @@ fn paint_hand(
         // Drawn pointing north, then turned.
         let rect = Rect::from_min_max(pos2(pivot.x - half, along(to)), pos2(pivot.x + half, along(from)));
         let mut mesh = Mesh::with_texture(texture);
-        mesh.add_rect_with_uv(rect, full_uv(), Color32::WHITE);
+        mesh.add_rect_with_uv(rect, full_uv(), tint);
         mesh.rotate(turn, pivot);
         frame.painter.add(Shape::mesh(mesh));
     }

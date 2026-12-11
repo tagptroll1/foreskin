@@ -7,7 +7,7 @@ use foreskin_map::snapshot::{MapSnapshot, SurfaceId};
 use foreskin_map::view::{NameKind, describe, entity_at};
 
 /// What the preset calls something, if it knows it.
-fn display_name(data: &DataCache, kind: NameKind, name: &str) -> Option<String> {
+pub(super) fn display_name(data: &DataCache, kind: NameKind, name: &str) -> Option<String> {
     let item = || data.items().get(name).map(|&id| data[id].friendly_name().to_string());
     match kind {
         NameKind::Entity => data

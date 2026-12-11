@@ -21,6 +21,12 @@ pub struct MapRequest<'a> {
     pub refresh: bool,
 }
 
+/// The cached map of a save, if it is still that of the file. Factorio is never run.
+pub fn load_cached(data_dir: &Path, save: &Path) -> Option<MapSnapshot> {
+    let modified = fs::metadata(save).and_then(|metadata| metadata.modified()).ok()?;
+    cache::load(data_dir, save, modified)
+}
+
 /// The map of a save, with the sprites of its mods cached for [`sprites::cache::load`]. Blocks
 /// while Factorio runs, if it has to.
 pub fn load_map(

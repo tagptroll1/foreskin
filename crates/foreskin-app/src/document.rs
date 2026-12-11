@@ -1,7 +1,9 @@
 //! The open graph and its file: save baseline, dirty state, window title and the unsaved
-//! changes prompt (the file handling of `MainForm`).
+//! changes prompt (the file handling of `MainForm`). The map plan of the graph is kept in a
+//! `.fmap` file beside it.
 
 use std::fs;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -12,11 +14,18 @@ use foreskin_graph::graph::Graph;
 use foreskin_graph::nodes::Point;
 use foreskin_graph::save::{ViewState, ViewerDocument, build_viewer, read_graph_payload, write_viewer};
 use foreskin_graph::session::{Grid, Session};
+use foreskin_map::plan::{Plan, file as plan_file};
 
 use crate::settings::store::Settings;
 
 pub const EXTENSION: &str = "fjson";
 pub const FILTER_NAME: &str = "Foreskin graph (*.fjson)";
+const PLAN_EXTENSION: &str = "fmap";
+
+/// The plan file of a graph file: `foo.fjson` has `foo.fmap`.
+pub fn plan_path(graph: &Path) -> PathBuf {
+    graph.with_extension(PLAN_EXTENSION)
+}
 
 /// "Foreskin - <file name>[*]".
 pub fn title(path: Option<&Path>, dirty: bool) -> String {
@@ -78,6 +87,13 @@ pub struct Document {
     /// Its `annotations` stay empty: they are in the layer below.
     view: ViewState,
     annotations: AnnotationLayer,
+    plan: Plan,
+    /// The plan as last loaded or saved.
+    plan_baseline: Plan,
+    /// A plan file that could not be read; it is not thrown away.
+    unreadable_plan: Option<PathBuf>,
+    /// To tell the user once, after opening.
+    plan_warning: Option<String>,
     dirty: bool,
 }
 
@@ -96,6 +112,10 @@ impl Document {
             baseline: None,
             view: ViewState::default(),
             annotations: AnnotationLayer::default(),
+            plan: Plan::default(),
+            plan_baseline: Plan::default(),
+            unreadable_plan: None,
+            plan_warning: None,
             dirty: false,
         }
     }
@@ -109,9 +129,67 @@ impl Document {
         saved: &ViewerDocument,
     ) -> anyhow::Result<Self> {
         let mut document = Self::restored(data, settings, paused, saved, true)?;
+        document.read_plan(&plan_path(&path));
         document.path = Some(path);
         document.baseline = Some(document.to_json());
         Ok(document)
+    }
+
+    /// Takes in the plan file of the graph, if there is one.
+    fn read_plan(&mut self, path: &Path) {
+        let read = match fs::read_to_string(path) {
+            Ok(json) => plan_file::from_json(&json).map_err(anyhow::Error::from),
+            Err(error) if error.kind() == ErrorKind::NotFound => return,
+            Err(error) => Err(error.into()),
+        };
+        match read {
+            Ok(plan) => {
+                self.plan_baseline = plan.clone();
+                self.plan = plan;
+            }
+            Err(error) => {
+                let text = format!("Could not read the plan '{}': {error:#}", path.display());
+                log::error!("{text}");
+                self.plan_warning = Some(text);
+                self.unreadable_plan = Some(path.to_path_buf());
+            }
+        }
+    }
+
+    /// Writes the plan file. One that could not be read is left alone while nothing is
+    /// planned, and renamed to `.fmap.bak` before a new plan takes its place.
+    fn write_plan(&mut self, path: &Path) -> anyhow::Result<()> {
+        let context = || format!("Error saving file '{}'", path.display());
+        if self.unreadable_plan.as_deref() == Some(path) {
+            if self.plan.is_empty() {
+                return Ok(());
+            }
+            let backup = path.with_extension("fmap.bak");
+            fs::rename(path, backup).with_context(context)?;
+            self.unreadable_plan = None;
+        }
+        let json = plan_file::to_json(&self.plan).with_context(context)?;
+        fs::write(path, json).with_context(context)?;
+        self.plan_baseline = self.plan.clone();
+        Ok(())
+    }
+
+    pub fn plan(&self) -> &Plan {
+        &self.plan
+    }
+
+    /// Both at once, for the map: what names its plan and the plan.
+    pub fn data_and_plan(&mut self) -> (&DataCache, &mut Plan) {
+        (self.session.data(), &mut self.plan)
+    }
+
+    /// For changes made piece by piece; call [`Document::refresh_dirty`] after them.
+    pub fn plan_mut(&mut self) -> &mut Plan {
+        &mut self.plan
+    }
+
+    pub fn take_plan_warning(&mut self) -> Option<String> {
+        self.plan_warning.take()
     }
 
     /// The graph of `old` on freshly loaded data (`ReloadGraphForCurrentPreset`). The file and
@@ -126,6 +204,9 @@ impl Document {
         let mut document = Self::restored(data, settings, paused, saved, false)?;
         document.path = old.path.clone();
         document.baseline = old.baseline.clone();
+        document.plan = old.plan.clone();
+        document.plan_baseline = old.plan_baseline.clone();
+        document.unreadable_plan = old.unreadable_plan.clone();
         document.refresh_dirty();
         Ok(document)
     }
@@ -215,11 +296,18 @@ impl Document {
         self.session.graph().nodes().next().is_some()
     }
 
+    /// Whether the plan differs from its file; the save of an empty plan does not count.
+    fn plan_modified(&self) -> bool {
+        let (now, saved) = (&self.plan, &self.plan_baseline);
+        (!now.is_empty() || !saved.is_empty()) && now != saved
+    }
+
     fn modified(&self) -> bool {
-        match &self.baseline {
+        let graph = match &self.baseline {
             Some(baseline) => *baseline != self.to_json(),
             None => self.has_nodes(),
-        }
+        };
+        graph || self.plan_modified()
     }
 
     pub fn refresh_dirty(&mut self) {
@@ -229,7 +317,10 @@ impl Document {
     /// `TestGraphSavedStatus`: `None` if the graph can be thrown away without asking.
     pub fn save_prompt(&self) -> Option<SavePrompt> {
         match &self.path {
-            None => self.has_nodes().then_some(SavePrompt::Discard),
+            None => {
+                let unsaved = self.has_nodes() || !self.plan.is_empty();
+                unsaved.then_some(SavePrompt::Discard)
+            }
             Some(path) if !path.is_file() => Some(SavePrompt::Discard),
             Some(_) => self.modified().then_some(SavePrompt::Modified),
         }
@@ -238,10 +329,12 @@ impl Document {
     pub fn save(&mut self, path: PathBuf) -> anyhow::Result<()> {
         let json = self.to_json();
         fs::write(&path, &json).with_context(|| format!("Error saving file '{}'", path.display()))?;
+        let plan = self.write_plan(&plan_path(&path));
         self.path = Some(path);
         self.baseline = Some(json);
-        self.dirty = false;
-        Ok(())
+        // A plan that was not written stays unsaved.
+        self.refresh_dirty();
+        plan
     }
 
     /// "Import Graph": adds the nodes of a graph file at the middle of the view.
@@ -264,6 +357,8 @@ mod tests {
     use foreskin_data::load::{LoadOptions, Preset, load_preset};
     use foreskin_graph::quality::ItemQualityPair;
     use foreskin_graph::save::{Annotation, ShapeAnnotation, TextAnnotation, read_viewer};
+    use foreskin_map::geometry::TilePosition;
+    use foreskin_map::plan::{NewEntity, PlanDirection, Site};
 
     use super::*;
 
@@ -409,6 +504,91 @@ mod tests {
         loaded.set_view(Point::new(0, 0), 0.5);
         loaded.refresh_dirty();
         assert!(loaded.dirty());
+    }
+
+    fn plan_a_belt(document: &mut Document, x: i32) {
+        let site = Site {
+            surface: "nauvis",
+            map: None,
+        };
+        let entry = NewEntity {
+            name: "transport-belt".into(),
+            size: (1, 1),
+            position: TilePosition::new(x, 0),
+            direction: PlanDirection::East,
+            recipe: None,
+        };
+        document.plan_mut().place(site, entry).unwrap();
+        document.refresh_dirty();
+    }
+
+    #[test]
+    fn plan_path_is_beside_the_graph() {
+        assert_eq!(plan_path(Path::new("/a/foo.fjson")), PathBuf::from("/a/foo.fmap"));
+        assert_eq!(plan_path(Path::new("/a/b.v2.fjson")), PathBuf::from("/a/b.v2.fmap"));
+    }
+
+    #[test]
+    fn the_plan_is_saved_beside_the_graph() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("base.fjson");
+        let settings = Settings::default();
+        let mut document = Document::new(vanilla(), &settings, false);
+
+        // A plan alone is something to lose, in memory until the first save.
+        plan_a_belt(&mut document, 0);
+        assert!(document.dirty());
+        assert_eq!(document.save_prompt(), Some(SavePrompt::Discard));
+        document.save(path.clone()).unwrap();
+        assert!(!document.dirty());
+
+        let written = fs::read_to_string(dir.path().join("base.fmap")).unwrap();
+        assert!(written.contains("\"version\": 1"));
+        // The graph file knows nothing of it.
+        let graph = fs::read_to_string(&path).unwrap();
+        assert_eq!(graph, Document::new(vanilla(), &settings, false).to_json());
+
+        let saved = read_viewer(&graph).unwrap();
+        let mut loaded = Document::open(vanilla(), &settings, false, path.clone(), &saved).unwrap();
+        assert_eq!(loaded.plan(), document.plan());
+        assert!(!loaded.dirty());
+        assert_eq!(loaded.save_prompt(), None);
+
+        plan_a_belt(&mut loaded, 1);
+        assert_eq!(loaded.save_prompt(), Some(SavePrompt::Modified));
+        // A preset change keeps it.
+        let old = loaded.viewer_document();
+        let carried = Document::reload(vanilla(), &settings, false, &loaded, &old).unwrap();
+        assert_eq!(carried.plan(), loaded.plan());
+        assert!(carried.dirty());
+
+        loaded.plan_mut().clear();
+        loaded.refresh_dirty();
+        assert!(loaded.dirty());
+        loaded.save(path).unwrap();
+        assert!(!loaded.dirty());
+    }
+
+    #[test]
+    fn an_unreadable_plan_is_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("base.fjson");
+        let plan = dir.path().join("base.fmap");
+        let settings = Settings::default();
+        Document::new(vanilla(), &settings, false).save(path.clone()).unwrap();
+        fs::write(&plan, "{\"version\": 99}").unwrap();
+
+        let saved = read_viewer(&fs::read_to_string(&path).unwrap()).unwrap();
+        let mut document = Document::open(vanilla(), &settings, false, path.clone(), &saved).unwrap();
+        assert!(document.take_plan_warning().is_some());
+        document.save(path.clone()).unwrap();
+        assert_eq!(fs::read_to_string(&plan).unwrap(), "{\"version\": 99}");
+
+        plan_a_belt(&mut document, 0);
+        document.save(path).unwrap();
+        let backup = dir.path().join("base.fmap.bak");
+        assert_eq!(fs::read_to_string(backup).unwrap(), "{\"version\": 99}");
+        assert!(fs::read_to_string(&plan).unwrap().contains("transport-belt"));
     }
 
     #[test]

@@ -1,0 +1,195 @@
+//! Planned entities over the built ones, the ghost of the place tool, the selection and what
+//! the tooltip says.
+
+use std::f32::consts::TAU;
+
+use eframe::egui::emath::Rot2;
+use eframe::egui::{Align2, Color32, FontId, Painter, Rect, Stroke, StrokeKind, vec2};
+use foreskin_data::model::DataCache;
+use foreskin_map::geometry::Position;
+use foreskin_map::plan::{Plan, PlannedEntity, Site, describe_planned, plan_variants};
+use foreskin_map::view::{NameKind, entity_color};
+
+use super::{Drag, Planner, Tool, spanned};
+use crate::map::entities::{EntityIcons, Frame, SpriteTextures, full_uv, paint_hand};
+use crate::map::hover::display_name;
+use crate::map::job::LoadedMap;
+
+/// Multiplied onto the pictures of planned entities: plan and built are told apart.
+const PLANNED: Color32 = Color32::from_rgb(170, 205, 255);
+/// The same for the ghost and a drag's preview, see-through.
+const GHOST: Color32 = Color32::from_rgba_premultiplied(70, 95, 128, 128);
+const BLOCKED: Color32 = Color32::from_rgba_premultiplied(128, 50, 50, 128);
+const SELECTED: Color32 = Color32::from_rgb(255, 210, 40);
+
+fn multiply(color: [u8; 4], tint: Color32) -> Color32 {
+    let [r, g, b, _] = color;
+    let channel = |value: u8, by: u8| ((u16::from(value) * u16::from(by)) / 255) as u8;
+    Color32::from_rgba_premultiplied(
+        channel(r, tint.r()),
+        channel(g, tint.g()),
+        channel(b, tint.b()),
+        tint.a(),
+    )
+}
+
+fn footprint_rect(frame: Frame<'_>, entity: &PlannedEntity) -> Rect {
+    frame.camera.screen_rect(frame.area, entity.footprint().world())
+}
+
+/// What is needed to picture planned entities.
+struct Pictures<'a> {
+    map: Option<&'a LoadedMap>,
+    /// `None` while no map is loaded, so no sprites are.
+    sprites: Option<&'a mut SpriteTextures>,
+}
+
+fn paint_entity(
+    icons: &mut EntityIcons,
+    frame: Frame<'_>,
+    pictures: &mut Pictures<'_>,
+    entity: &PlannedEntity,
+    tint: Color32,
+) {
+    let center = entity.footprint().center();
+    let rect = footprint_rect(frame, entity);
+    let map = pictures.map;
+    let prototype = map.and_then(|map| map.snapshot.prototype(map.snapshot.prototype_id(&entity.name)?));
+    let mut drawn = false;
+    if let (Some(map), Some(prototype), Some(sprites)) = (map, prototype, pictures.sprites.as_deref_mut())
+        && frame.sprites_shown()
+    {
+        for variant in plan_variants(&prototype.kind, entity) {
+            let Some(image) = map.sprites.get(&entity.name, variant) else {
+                continue;
+            };
+            let Some(texture) = sprites.get(frame.painter.ctx(), image) else {
+                continue;
+            };
+            let shifted = Position::new(
+                center.x + f64::from(image.shift[0]),
+                center.y + f64::from(image.shift[1]),
+            );
+            let size = vec2(image.size[0], image.size[1]) * frame.camera.scale as f32;
+            let at = Rect::from_center_size(frame.camera.to_screen(frame.area, shifted), size);
+            frame.painter.image(texture, at, full_uv(), tint);
+            drawn = true;
+        }
+        if let Some(inserter) = prototype.inserter {
+            let turn = Rot2::from_angle(f32::from(entity.direction.direction().0) * TAU / 16.0);
+            let reach = |offset: Position| {
+                let turned = turn * vec2(offset.x as f32, offset.y as f32);
+                Position::new(center.x + f64::from(turned.x), center.y + f64::from(turned.y))
+            };
+            let ends = (reach(inserter.pickup_offset), reach(inserter.drop_offset));
+            paint_hand(frame, map, sprites, center, &entity.name, ends, tint);
+        }
+    }
+    if !drawn {
+        let color = multiply(entity_color(prototype), tint);
+        frame.painter.rect_filled(rect, 0.0, color);
+        let stroke = Stroke::new(1.0, multiply([0, 0, 0, 255], tint));
+        frame.painter.rect_stroke(rect, 0.0, stroke, StrokeKind::Inside);
+        let icon = frame
+            .data
+            .and_then(|data| icons.get(frame.painter.ctx(), data, &entity.name));
+        if let Some(icon) = icon {
+            let side = rect.width().min(rect.height()) * 0.8;
+            let at = Rect::from_center_size(rect.center(), vec2(side, side));
+            frame.painter.image(icon, at, full_uv(), tint);
+        }
+    }
+}
+
+fn outline(frame: Frame<'_>, entity: &PlannedEntity, color: Color32) {
+    let rect = footprint_rect(frame, entity);
+    let stroke = Stroke::new(2.0, color);
+    frame.painter.rect_stroke(rect, 0.0, stroke, StrokeKind::Inside);
+}
+
+/// North to south, so that tall pictures overlap as built ones do.
+fn in_drawing_order(entities: &[PlannedEntity]) -> Vec<&PlannedEntity> {
+    let mut ordered: Vec<&PlannedEntity> = entities.iter().collect();
+    ordered.sort_by_key(|entity| (entity.position.y, entity.position.x));
+    ordered
+}
+
+/// Draws the plan of the shown surface, and over it what the pointer is about to do.
+pub fn paint(
+    planner: &mut Planner,
+    frame: Frame<'_>,
+    map: Option<&LoadedMap>,
+    sprites: Option<&mut SpriteTextures>,
+    plan: &Plan,
+    site: Site<'_>,
+    pointer: Option<Position>,
+) {
+    let mut pictures = Pictures { map, sprites };
+    let shown = frame.camera.visible(frame.area).expanded(8.0);
+    let moving = planner.moving(plan, site);
+    let held = |entity: &&PlannedEntity| moving.is_some() && planner.selection.contains(&entity.id);
+    for entity in in_drawing_order(plan.entities(site.surface)) {
+        if !entity.footprint().world().intersects(shown) || held(&entity) {
+            continue;
+        }
+        paint_entity(&mut planner.icons, frame, &mut pictures, entity, PLANNED);
+        if planner.selection.contains(&entity.id) {
+            outline(frame, entity, SELECTED);
+        }
+    }
+    if let Some((moved, free)) = moving {
+        for entity in &moved {
+            let tint = if free { GHOST } else { BLOCKED };
+            paint_entity(&mut planner.icons, frame, &mut pictures, entity, tint);
+            outline(frame, entity, if free { SELECTED } else { Color32::RED });
+        }
+    }
+    let ghost = pointer.and_then(|point| planner.ghost(plan, site, point));
+    if let Some((ghost, free)) = ghost {
+        let (tint, edge) = if free {
+            (GHOST, Color32::LIGHT_BLUE)
+        } else {
+            (BLOCKED, Color32::RED)
+        };
+        paint_entity(&mut planner.icons, frame, &mut pictures, &ghost, tint);
+        outline(frame, &ghost, edge);
+    }
+    if let Some(Drag::Select { from, to }) = planner.drag {
+        let rect = frame.camera.screen_rect(frame.area, spanned(from, to));
+        let fill = Color32::from_rgba_premultiplied(20, 40, 60, 40);
+        frame.painter.rect_filled(rect, 0.0, fill);
+        let stroke = Stroke::new(1.0, Color32::LIGHT_BLUE);
+        frame.painter.rect_stroke(rect, 0.0, stroke, StrokeKind::Inside);
+    }
+}
+
+/// Why the last command was refused, at the bottom of the map.
+pub fn paint_status(planner: &Planner, painter: &Painter, area: Rect) {
+    let Some(status) = &planner.status else {
+        return;
+    };
+    let at = area.left_bottom() + vec2(8.0, -8.0);
+    let font = FontId::proportional(14.0);
+    let galley = painter.layout_no_wrap(status.clone(), font, Color32::WHITE);
+    let rect = Align2::LEFT_BOTTOM.anchor_size(at, galley.size());
+    painter.rect_filled(rect.expand(4.0), 3.0, Color32::from_rgb(120, 30, 30));
+    painter.galley(rect.min, galley, Color32::WHITE);
+}
+
+/// The tooltip of the planned entity at a point. `Some` and empty while the place tool is
+/// held, which wants no tooltip over its ghost.
+pub fn tooltip(
+    planner: &Planner,
+    plan: &Plan,
+    site: Site<'_>,
+    point: Position,
+    data: Option<&DataCache>,
+) -> Option<Vec<String>> {
+    if planner.tool != Tool::Select {
+        return Some(Vec::new());
+    }
+    let id = plan.entity_at(site.surface, point)?;
+    let entity = plan.entity(site.surface, id)?;
+    let display = |kind: NameKind, name: &str| data.and_then(|data| display_name(data, kind, name));
+    Some(describe_planned(site.map, entity, &display))
+}

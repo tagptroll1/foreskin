@@ -10,7 +10,7 @@ use crate::sprites::Facing;
 const SMALLEST_SIDE: f64 = 0.8;
 
 /// The collision box of an entity turned this way, relative to its position.
-pub fn map_box(prototype: &EntityPrototype, direction: Direction) -> BoundingBox {
+pub fn turned_box(prototype: &EntityPrototype, direction: Direction) -> BoundingBox {
     let (low, high) = (prototype.collision_box.left_top, prototype.collision_box.right_bottom);
     let (left, top, right, bottom) = (low.x, low.y, high.x, high.y);
     let (left, top, right, bottom) = match Facing::of(direction) {
@@ -19,6 +19,17 @@ pub fn map_box(prototype: &EntityPrototype, direction: Direction) -> BoundingBox
         Facing::South => (-right, -bottom, -left, -top),
         Facing::West => (top, -right, bottom, -left),
     };
+    BoundingBox {
+        left_top: Position::new(left, top),
+        right_bottom: Position::new(right, bottom),
+    }
+}
+
+/// [`turned_box`] with sides wide enough to see and to point at.
+pub fn map_box(prototype: &EntityPrototype, direction: Direction) -> BoundingBox {
+    let turned = turned_box(prototype, direction);
+    let (left, top) = (turned.left_top.x, turned.left_top.y);
+    let (right, bottom) = (turned.right_bottom.x, turned.right_bottom.y);
     let widen = |low: f64, high: f64| {
         if high - low < SMALLEST_SIDE {
             let middle = (low + high) / 2.0;

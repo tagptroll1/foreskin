@@ -58,6 +58,23 @@ impl MainWindow {
             if let Some(answer) = response.inner.or(cancelled) {
                 self.answer(ctx, answer);
             }
+        } else if let Some(question) = &self.map.question {
+            let text = question.text();
+            let response = egui::Modal::new(egui::Id::unique("plan-save")).show(ctx, |ui| {
+                ui.set_max_width(420.0);
+                ui.label(text);
+                ui.horizontal(|ui| {
+                    let yes = ui.button("Yes").clicked().then_some(true);
+                    let no = ui.button("No").clicked().then_some(false);
+                    yes.or(no)
+                })
+                .inner
+            });
+            // Closing it otherwise keeps the plan: nothing is lost.
+            let dismissed = response.should_close().then_some(true);
+            if let Some(keep) = response.inner.or(dismissed) {
+                self.answer_save_question(keep);
+            }
         }
     }
 }

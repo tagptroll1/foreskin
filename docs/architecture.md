@@ -65,6 +65,11 @@ connected-component split as `Models/Solver/*.cs`. Treat non-optimal status as "
   `name@version` lines), zstd-compressed: a `u32` header length, a JSON header (format, image
   sizes, entity and variant to image), then the PNG files. Built after a map read when missing,
   empty or refreshing; without one the save is read again.
+- Map plan: `<graph name>.fmap` next to the `.fjson` (`foo.fjson` -> `foo.fmap`), JSON
+  `{"version": 1, "save_ref": {name, path}, "surfaces": {<surface name>: {entities: [...]}}}`.
+  Written on every graph save, read when the graph is opened; unknown fields are ignored, a newer
+  version or unreadable file is left alone (renamed to `.fmap.bak` if a new plan replaces it).
+  The `.fjson` is untouched.
 - Map export (temporary): the `foreskinmap` mod writes `<factorio user data>/script-output/foreskin-map/`:
   `sprites.jsonl` at data stage (one entity's sprite definitions per line), then one
   `surface-<index>.jsonl` per charted surface (one chunk per line) and `index.json`

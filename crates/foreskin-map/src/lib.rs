@@ -2,11 +2,13 @@
 //!
 //! [`load::load_map`] is the entry point. It runs the `foreskinmap` mod on the save
 //! ([`reader`]) unless the [`cache`] already holds the world of the unchanged save. The same
-//! run exports the entity [`sprites`], cached per mod set.
+//! run exports the entity [`sprites`], cached per mod set. What the user plans on the map is a
+//! [`plan`].
 
 pub mod cache;
 pub mod geometry;
 pub mod load;
+pub mod plan;
 pub mod reader;
 pub mod snapshot;
 pub mod sprites;

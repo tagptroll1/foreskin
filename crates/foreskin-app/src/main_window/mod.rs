@@ -146,6 +146,7 @@ impl MainWindow {
             || self.export.is_some()
             || self.properties.is_open()
             || self.map.view.is_loading()
+            || self.map.question.is_some()
     }
 
     fn request(&mut self, ctx: &egui::Context, action: Action) {
@@ -419,7 +420,13 @@ impl MainWindow {
             return;
         };
         match result {
-            Ok(data) => self.loaded(data, pending),
+            Ok(data) => {
+                let opened = matches!(pending, Pending::Open(..));
+                self.loaded(data, pending);
+                if opened {
+                    self.show_plan_map(ctx);
+                }
+            }
             Err(error) => {
                 let name = load.preset_name();
                 log::error!("Failed to load preset '{name}': {error}");
@@ -443,6 +450,7 @@ impl MainWindow {
         self.choosers.close();
         self.editors.discard();
         self.properties.discard();
+        self.map.change_document();
         match pending {
             Pending::New => self.document = Some(Document::new(data, self.settings.get(), self.paused)),
             Pending::Open(path, saved) => self.open_document(data, path, &saved),
@@ -543,7 +551,10 @@ impl eframe::App for MainWindow {
         }
 
         // Windows of the graph stay hidden with it.
-        if !self.map.shown {
+        if self.map.shown {
+            self.show_plan_chooser(&ctx);
+        } else {
+            self.close_plan_chooser();
             self.show_choosers(&ctx);
             self.show_editors(&ctx);
         }

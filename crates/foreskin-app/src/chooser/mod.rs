@@ -9,10 +9,11 @@ mod view;
 
 use eframe::egui::Pos2;
 use foreskin_data::model::{DataCache, DataObject, FRange, GroupId, ItemId, QualityId, RecipeId};
+use foreskin_graph::nodes::{NodeDirection, Point};
 use foreskin_graph::quality::{ItemQualityPair, RecipeQualityPair};
 use foreskin_graph::session::{Connect, Session};
 
-use self::filter::{Filters, GroupList, KeyItem, RecipeControls, RecipeFilters, working_group};
+use self::filter::{Entry, Filters, GroupList, KeyItem, Object, RecipeControls, RecipeFilters, working_group};
 use self::placement::{Metrics, OriginKind, Pick, Picked, Placement};
 use crate::canvas::interact::ChooserRequest;
 use crate::settings::store::Settings;
@@ -56,6 +57,9 @@ pub struct Chooser {
     scrolled: f32,
     /// Not drawn yet.
     fresh: bool,
+    /// Set when choosing the recipe of a machine planned on the map: only these are listed,
+    /// and a pick is handed back instead of adding a node.
+    only: Option<Vec<RecipeId>>,
 }
 
 impl Chooser {
@@ -107,7 +111,18 @@ impl Chooser {
             row: 0,
             scrolled: 0.0,
             fresh: true,
+            only: None,
         }
+    }
+
+    /// Lists only `recipes` and the groups holding one.
+    fn restrict(&mut self, data: &DataCache, recipes: Vec<RecipeId>) {
+        self.groups.retain(|&group| {
+            let mut subgroups = data[group].subgroups.iter();
+            subgroups.any(|&sub| data[sub].recipes.iter().any(|r| recipes.contains(r)))
+        });
+        self.selected = 0;
+        self.only = Some(recipes);
     }
 
     /// The quality picked in the dropdown.
@@ -123,7 +138,7 @@ impl Chooser {
             show_hidden: self.show_hidden,
             show_unavailable,
         };
-        let lists = match &self.kind {
+        let mut lists = match &self.kind {
             Kind::Items { origin } => {
                 let requested = origin.as_ref().map(|(_, items)| items.as_slice());
                 filter::items(data, &self.groups, &common, requested)
@@ -149,6 +164,15 @@ impl Chooser {
                 }
             }
         };
+        if let Some(only) = &self.only {
+            let wanted = |entry: &Entry| matches!(entry.object, Object::Recipe(recipe) if only.contains(&recipe));
+            for list in &mut lists {
+                for row in &mut list.rows {
+                    row.retain(wanted);
+                }
+                list.rows.retain(|row| !row.is_empty());
+            }
+        }
         let selected = working_group(&lists, self.selected);
         if selected != self.selected {
             self.selected = selected;
@@ -164,6 +188,8 @@ pub struct Choosers {
     open: Option<Chooser>,
     /// The group last shown, by name: the next chooser starts there.
     last_group: Option<String>,
+    /// The recipe picked for a planned machine, until [`Choosers::take_picked`].
+    picked: Option<RecipeId>,
 }
 
 impl Choosers {
@@ -181,6 +207,43 @@ impl Choosers {
 
     pub fn close(&mut self) {
         self.open = None;
+    }
+
+    /// A recipe chooser for a machine planned on the map: only `recipes` are listed, and the
+    /// pick is kept for [`Choosers::take_picked`] instead of adding a node.
+    pub fn open_machine_recipes(
+        &mut self,
+        data: &DataCache,
+        anchor: Pos2,
+        recipes: Vec<RecipeId>,
+        settings: &Settings,
+    ) {
+        let controls = RecipeControls {
+            grid: true,
+            ..RecipeControls::default()
+        };
+        // Nothing is placed in the graph.
+        let placement = Placement {
+            item: None,
+            connect: Connect::Disconnected,
+            location: Point::new(0, 0),
+            direction: NodeDirection::default(),
+            offset_to_tabs: false,
+            last_width: 0,
+        };
+        let kind = Kind::Recipes(controls);
+        let last = self.last_group.as_deref();
+        let mut chooser = Chooser::new(data, anchor, kind, placement, settings, last);
+        let last_group = chooser.groups.get(chooser.selected).copied();
+        chooser.restrict(data, recipes);
+        let kept = chooser.groups.iter().position(|&group| Some(group) == last_group);
+        chooser.selected = kept.unwrap_or(0);
+        self.picked = None;
+        self.open = Some(chooser);
+    }
+
+    pub fn take_picked(&mut self) -> Option<RecipeId> {
+        self.picked.take()
     }
 
     /// Answers the canvas or the "Add" buttons. `ctrl` makes a passthrough instead of asking
@@ -334,6 +397,11 @@ impl Choosers {
         let Some(quality) = self.open.as_ref().and_then(Chooser::picked_quality) else {
             return;
         };
+        if self.open.as_ref().is_some_and(|chooser| chooser.only.is_some()) {
+            self.picked = Some(recipe);
+            self.close();
+            return;
+        }
         let pick = Pick::Recipe(RecipeQualityPair::new(recipe, quality));
         self.pick(session, pick, settings, metrics, keep);
     }

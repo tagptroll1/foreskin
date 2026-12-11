@@ -6,7 +6,7 @@ use std::thread;
 
 use foreskin_data::import::savefile::SaveReadContext;
 use foreskin_data::import::{CancelToken, ProcessRunner};
-use foreskin_map::load::{MapRequest, load_map};
+use foreskin_map::load::{MapRequest, load_cached, load_map};
 use foreskin_map::snapshot::MapSnapshot;
 use foreskin_map::sprites::{self, SpriteSet};
 
@@ -17,7 +17,8 @@ pub struct LoadedMap {
     pub sprites: SpriteSet,
 }
 
-/// The map, or the message to show; `Ok(None)` after a cancel.
+/// The map, or the message to show; `Ok(None)` after a cancel, or if only the cache was to be
+/// used and has no current map.
 pub type LoadResult = Result<Option<Box<LoadedMap>>, String>;
 
 /// Where a load reads and caches.
@@ -26,6 +27,8 @@ pub struct LoadEnv {
     pub context: SaveReadContext,
     /// The app's data directory.
     pub data_dir: PathBuf,
+    /// Never run Factorio.
+    pub cached_only: bool,
 }
 
 pub struct LoadJob {
@@ -39,7 +42,15 @@ fn run(save: PathBuf, refresh: bool, env: &LoadEnv, cancel: &CancelToken) -> Loa
         data_dir: &env.data_dir,
         refresh,
     };
-    match load_map(request, &env.context, &ProcessRunner, cancel) {
+    let loaded = if env.cached_only {
+        let Some(snapshot) = load_cached(&env.data_dir, &save) else {
+            return Ok(None);
+        };
+        Ok(snapshot)
+    } else {
+        load_map(request, &env.context, &ProcessRunner, cancel)
+    };
+    match loaded {
         Ok(snapshot) => {
             // Read here too: a large set takes a while.
             let sprites = sprites::cache::load(&env.data_dir, &snapshot.mods).unwrap_or_default();
