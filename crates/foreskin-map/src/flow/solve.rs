@@ -1,0 +1,406 @@
+//! The solver: what can be taken downstream, then what flows.
+#![allow(clippy::needless_range_loop)]
+
+use std::collections::BTreeSet;
+
+use super::model::{Demand, DemandResult, FlowError, FlowResult, NodeFlow, Supply, SupplyResult};
+use super::route::{Route, route};
+use crate::belts::{BeltGraph, Entry, Kind, NodeId, Origin, Side};
+use crate::plan::Priority;
+
+const EPSILON: f64 = 1e-9;
+
+fn index(side: Side) -> usize {
+    match side {
+        Side::Left => 0,
+        Side::Right => 1,
+    }
+}
+
+fn priority_side(priority: Priority) -> Option<usize> {
+    match priority {
+        Priority::None => None,
+        Priority::Left => Some(0),
+        Priority::Right => Some(1),
+    }
+}
+
+fn is_planned(graph: &BeltGraph, id: NodeId) -> bool {
+    graph
+        .node(id)
+        .is_some_and(|node| matches!(node.piece.origin, Origin::Planned(_)))
+}
+
+/// Built belts are not solved: loops among them (a sushi belt) are no concern of the solver.
+fn both_planned(graph: &BeltGraph, a: NodeId, b: NodeId) -> bool {
+    is_planned(graph, a) && is_planned(graph, b)
+}
+
+/// Nodes in an order where every node comes after what hands to it; the nodes left over are on
+/// or behind a loop.
+fn order(graph: &BeltGraph) -> (Vec<NodeId>, Vec<NodeId>) {
+    let count = graph.len();
+    let mut waiting = vec![0usize; count];
+    for (id, _) in graph.nodes() {
+        for edge in graph.successors(id) {
+            if both_planned(graph, id, edge.to) {
+                waiting[edge.to.0] += 1;
+            }
+        }
+    }
+    let mut queue: Vec<NodeId> = (0..count).filter(|&at| waiting[at] == 0).map(NodeId).collect();
+    let mut head = 0;
+    while head < queue.len() {
+        let id = queue[head];
+        head += 1;
+        for edge in graph.successors(id) {
+            if !both_planned(graph, id, edge.to) {
+                continue;
+            }
+            waiting[edge.to.0] -= 1;
+            if waiting[edge.to.0] == 0 {
+                queue.push(edge.to);
+            }
+        }
+    }
+    let left = (0..count).filter(|&at| waiting[at] > 0).map(NodeId).collect();
+    (queue, left)
+}
+
+/// The weakly connected component of every node, as the lowest node id in it.
+fn components(graph: &BeltGraph) -> Vec<usize> {
+    fn find(parent: &mut [usize], mut at: usize) -> usize {
+        while parent[at] != at {
+            parent[at] = parent[parent[at]];
+            at = parent[at];
+        }
+        at
+    }
+    let mut parent: Vec<usize> = (0..graph.len()).collect();
+    for (id, _) in graph.nodes() {
+        for edge in graph.successors(id) {
+            if !both_planned(graph, id, edge.to) {
+                continue;
+            }
+            let (a, b) = (find(&mut parent, id.0), find(&mut parent, edge.to.0));
+            parent[a.max(b)] = a.min(b);
+        }
+    }
+    (0..graph.len()).map(|at| find(&mut parent, at)).collect()
+}
+
+/// A node that is on a loop, found from one that is on or behind it.
+fn on_loop(graph: &BeltGraph, start: NodeId, stuck: &[bool]) -> NodeId {
+    let mut seen = BTreeSet::new();
+    let mut at = start;
+    while seen.insert(at) {
+        let before = graph
+            .predecessors(at)
+            .into_iter()
+            .map(|(from, _)| from)
+            .find(|from| stuck[from.0]);
+        match before {
+            Some(from) => at = from,
+            None => break,
+        }
+    }
+    at
+}
+
+struct Solver<'a> {
+    graph: &'a BeltGraph,
+    items: Vec<String>,
+    /// Per node and item: what its downstream takes per second.
+    absorb: Vec<Vec<f64>>,
+    /// Per node, the demands on it with their item.
+    demands_at: Vec<Vec<(usize, usize)>>,
+}
+
+impl Solver<'_> {
+    fn capacity(&self, id: NodeId) -> f64 {
+        self.graph.node(id).map_or(0.0, |node| node.piece.speed)
+    }
+
+    fn taken_here(&self, id: NodeId, item: usize, demands: &[Demand]) -> f64 {
+        self.demands_at[id.0]
+            .iter()
+            .filter(|&&(_, wanted)| wanted == item)
+            .map(|&(at, _)| demands[at].rate.unwrap_or(f64::INFINITY))
+            .sum()
+    }
+
+    /// What the two outputs of a splitter can take of an item.
+    fn room(&self, id: NodeId, item: usize) -> [f64; 2] {
+        let cap = self.capacity(id);
+        let mut room = [0.0; 2];
+        for edge in self.graph.successors(id) {
+            if let Some(side) = edge.output {
+                room[index(side)] += self.absorb[edge.to.0][item];
+            }
+        }
+        [room[0].min(cap), room[1].min(cap)]
+    }
+
+    fn route_of(&self, id: NodeId, item: usize) -> Route {
+        let Some(node) = self.graph.node(id) else {
+            return Route::Balance;
+        };
+        let piece = &node.piece;
+        let side = priority_side(piece.output_priority);
+        match (&piece.filter, side) {
+            (Some(filter), Some(side)) => {
+                if *filter == self.items[item] {
+                    Route::Only(side)
+                } else {
+                    Route::Only(1 - side)
+                }
+            }
+            (_, Some(side)) => Route::Prefer(side),
+            _ => Route::Balance,
+        }
+    }
+
+    fn fill_absorb(&mut self, id: NodeId, demands: &[Demand]) {
+        let graph = self.graph;
+        let Some(node) = graph.node(id) else {
+            return;
+        };
+        for item in 0..self.items.len() {
+            let taken = if node.piece.kind == Kind::Splitter {
+                let room = self.room(id, item);
+                // What both sides take, by the way the item is routed.
+                let all = route(f64::INFINITY, room, self.route_of(id, item));
+                all[0] + all[1]
+            } else {
+                let after: f64 = graph
+                    .successors(id)
+                    .iter()
+                    .map(|edge| self.absorb[edge.to.0][item])
+                    .sum();
+                (self.taken_here(id, item, demands) + after).min(node.piece.speed)
+            };
+            self.absorb[id.0][item] = taken;
+        }
+    }
+}
+
+/// Solves the flows of a belt graph: what each belt carries of each item, what the splitters
+/// hand to each side, what the demands get and what the supplies cannot put out.
+pub fn solve(graph: &BeltGraph, supplies: &[Supply], demands: &[Demand]) -> FlowResult {
+    let count = graph.len();
+    let items: Vec<String> = supplies
+        .iter()
+        .map(|supply| &supply.item)
+        .chain(demands.iter().map(|demand| &demand.item))
+        .cloned()
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    let item_of = |name: &str| items.iter().position(|item| item == name);
+
+    let (sorted, stuck_nodes) = order(graph);
+    let mut stuck = vec![false; count];
+    for id in &stuck_nodes {
+        stuck[id.0] = true;
+    }
+    let component = components(graph);
+    let mut errors = Vec::new();
+    let mut bad: Vec<usize> = Vec::new();
+    for &id in &stuck_nodes {
+        if bad.contains(&component[id.0]) {
+            continue;
+        }
+        bad.push(component[id.0]);
+        let found = on_loop(graph, id, &stuck);
+        if let Some(node) = graph.node(found) {
+            errors.push(FlowError::Loop {
+                tile: node.piece.footprint.position,
+            });
+        }
+    }
+    let usable = |id: NodeId| !bad.contains(&component[id.0]);
+
+    let mut demands_at = vec![Vec::new(); count];
+    for (at, demand) in demands.iter().enumerate() {
+        if let (Some(list), Some(item)) = (demands_at.get_mut(demand.node.0), item_of(&demand.item)) {
+            list.push((at, item));
+        }
+    }
+    let mut solver = Solver {
+        graph,
+        items: items.clone(),
+        absorb: vec![vec![0.0; items.len()]; count],
+        demands_at,
+    };
+
+    // Backward: what can be taken.
+    let sorted: Vec<NodeId> = sorted.into_iter().filter(|&id| usable(id)).collect();
+    for &id in sorted.iter().rev() {
+        solver.fill_absorb(id, demands);
+    }
+
+    // Forward: what flows. `inflow[node][side][item]`; belts use side 0.
+    let width = items.len();
+    let mut inflow = vec![vec![0.0; width * 2]; count];
+    for supply in supplies {
+        if let (Some(at), Some(item)) = (inflow.get_mut(supply.node.0), item_of(&supply.item))
+            && usable(supply.node)
+        {
+            at[item] += supply.rate.max(0.0);
+        }
+    }
+    let mut nodes = vec![NodeFlow::default(); count];
+    let mut delivered = vec![0.0; demands.len()];
+    for &id in &sorted {
+        let Some(node) = graph.node(id) else {
+            continue;
+        };
+        let cap = node.piece.speed;
+        nodes[id.0].capacity = cap;
+        let mut out = vec![0.0; width];
+        if node.piece.kind == Kind::Splitter {
+            let mut sides = [vec![0.0; width], vec![0.0; width]];
+            let mut accepted = [0.0; 2];
+            for item in 0..width {
+                let (left, right) = (inflow[id.0][item], inflow[id.0][width + item]);
+                let total = left + right;
+                let room = solver.room(id, item);
+                let routed = route(total, room, solver.route_of(id, item));
+                sides[0][item] = routed[0];
+                sides[1][item] = routed[1];
+            }
+            // A side carries at most its capacity of all items together.
+            for side in &mut sides {
+                let sum: f64 = side.iter().sum();
+                if sum > cap + EPSILON {
+                    side.iter_mut().for_each(|value| *value *= cap / sum);
+                }
+            }
+            let priority = priority_side(node.piece.input_priority);
+            for item in 0..width {
+                let (left, right) = (inflow[id.0][item], inflow[id.0][width + item]);
+                let through = sides[0][item] + sides[1][item];
+                let mut taken = [0.0; 2];
+                let total = left + right;
+                if total <= through + EPSILON {
+                    taken = [left, right];
+                } else if let Some(first) = priority {
+                    let wants = [left, right];
+                    taken[first] = wants[first].min(through);
+                    taken[1 - first] = (through - taken[first]).min(wants[1 - first]);
+                } else if total > 0.0 {
+                    taken = [through * left / total, through * right / total];
+                }
+                accepted[0] += taken[0];
+                accepted[1] += taken[1];
+            }
+            let flow = &mut nodes[id.0];
+            flow.splitter_in = accepted;
+            flow.splitter_out = [sides[0].iter().sum(), sides[1].iter().sum()];
+            for item in 0..width {
+                let through = sides[0][item] + sides[1][item];
+                if through > EPSILON {
+                    flow.items.insert(items[item].clone(), through);
+                }
+            }
+            for edge in graph.successors(id) {
+                let Some(side) = edge.output else {
+                    continue;
+                };
+                for item in 0..width {
+                    push(&mut inflow, edge.entry, edge.to, item, width, sides[index(side)][item]);
+                }
+            }
+            continue;
+        }
+
+        let mut carried: Vec<f64> = (0..width)
+            .map(|item| inflow[id.0][item].min(solver.absorb[id.0][item]).max(0.0))
+            .collect();
+        let sum: f64 = carried.iter().sum();
+        if sum > cap + EPSILON {
+            carried.iter_mut().for_each(|value| *value *= cap / sum);
+        }
+        for &(at, item) in &solver.demands_at[id.0] {
+            // What one demand takes the next does not get.
+            let remaining = (carried[item] + out[item]).max(0.0);
+            let take = remaining.min(demands[at].rate.unwrap_or(f64::INFINITY));
+            delivered[at] = take;
+            out[item] -= take;
+        }
+        for item in 0..width {
+            if carried[item] > EPSILON {
+                nodes[id.0].items.insert(items[item].clone(), carried[item]);
+            }
+            let left = (carried[item] + out[item]).max(0.0);
+            if let Some(edge) = graph.successors(id).first() {
+                push(&mut inflow, edge.entry, edge.to, item, width, left);
+            }
+        }
+    }
+
+    let mut supplies_result: Vec<SupplyResult> = supplies
+        .iter()
+        .map(|supply| SupplyResult {
+            offered: supply.rate.max(0.0),
+            backed_up: 0.0,
+        })
+        .collect();
+    // Per belt network (connected component) and item: what is lost is shared by the supplies.
+    let part = |node: NodeId| component.get(node.0).copied();
+    for name in &items {
+        let mut networks: Vec<usize> = supplies
+            .iter()
+            .filter(|supply| supply.item == *name && usable(supply.node))
+            .filter_map(|supply| part(supply.node))
+            .collect();
+        networks.sort_unstable();
+        networks.dedup();
+        for network in networks {
+            let here = |node: NodeId| part(node) == Some(network);
+            let offered: f64 = supplies
+                .iter()
+                .filter(|supply| supply.item == *name && here(supply.node))
+                .map(|supply| supply.rate.max(0.0))
+                .sum();
+            let got: f64 = demands
+                .iter()
+                .enumerate()
+                .filter(|(_, demand)| demand.item == *name && here(demand.node))
+                .map(|(at, _)| delivered[at])
+                .sum();
+            let lost = (offered - got).max(0.0);
+            if lost <= EPSILON || offered <= 0.0 {
+                continue;
+            }
+            for (at, supply) in supplies.iter().enumerate() {
+                if supply.item == *name && here(supply.node) {
+                    supplies_result[at].backed_up = lost * supply.rate.max(0.0) / offered;
+                }
+            }
+        }
+    }
+    let demands_result = demands
+        .iter()
+        .enumerate()
+        .map(|(at, demand)| DemandResult {
+            wanted: demand.rate,
+            delivered: delivered[at],
+        })
+        .collect();
+    FlowResult {
+        nodes,
+        supplies: supplies_result,
+        demands: demands_result,
+        errors,
+    }
+}
+
+/// Adds flow to what a node takes in on an edge.
+fn push(inflow: &mut [Vec<f64>], entry: Entry, to: NodeId, item: usize, width: usize, amount: f64) {
+    let side = match entry {
+        Entry::Splitter(side) => index(side),
+        _ => 0,
+    };
+    inflow[to.0][side * width + item] += amount;
+}

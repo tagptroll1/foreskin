@@ -321,7 +321,7 @@ impl MapView {
             _ => None,
         };
         let mut output = MapOutput::default();
-        match toolbar::show(ui, loaded, blank) {
+        match toolbar::show(ui, loaded, blank, self.planner.show_throughput()) {
             Some(ToolbarAction::Load) => output.action = Some(MapAction::Pick),
             Some(ToolbarAction::Refresh) => output.action = Some(MapAction::Refresh),
             Some(ToolbarAction::Surface(surface)) => {

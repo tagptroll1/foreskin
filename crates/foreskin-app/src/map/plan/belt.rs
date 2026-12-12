@@ -54,7 +54,7 @@ pub(super) struct BeltState {
 }
 
 /// What a plan says of the belts of a surface; the graph is built again when it changes.
-fn fingerprint(plan: &Plan, surface: &str) -> u64 {
+pub(super) fn fingerprint(plan: &Plan, surface: &str) -> u64 {
     let mut hasher = DefaultHasher::new();
     surface.hash(&mut hasher);
     for entity in plan.entities(surface) {
@@ -81,7 +81,7 @@ impl BeltState {
     }
 
     /// The graph of the belts built on the surface and planned on it.
-    fn graph(&mut self, map: &MapSnapshot, surface: &Surface, plan: &Plan) -> &BeltGraph {
+    pub(super) fn graph(&mut self, map: &MapSnapshot, surface: &Surface, plan: &Plan) -> &BeltGraph {
         let count = surface.entities.len();
         let current = matches!(&self.built, Some((name, len, _)) if *name == surface.name && *len == count);
         if !current {

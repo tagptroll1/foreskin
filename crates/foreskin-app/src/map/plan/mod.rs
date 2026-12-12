@@ -4,6 +4,7 @@
 
 mod belt;
 mod blocks;
+mod flow_labels;
 mod input;
 mod paint;
 mod paint_blocks;
@@ -22,6 +23,7 @@ use foreskin_map::view::WorldRect;
 use self::belt::BeltState;
 use self::blocks::BlockTool;
 pub use self::blocks::GraphInfo;
+use self::flow_labels::FlowLabels;
 pub use self::input::{View, handle};
 pub use self::paint::{paint, paint_status, tooltip};
 pub use self::panel::{PANEL_WIDTH, RecipeRequest, show as show_panel};
@@ -124,9 +126,16 @@ pub struct Planner {
     info: GraphInfo,
     /// What the belt tools keep.
     belts: BeltState,
+    /// The throughput numbers on the belts.
+    flow: FlowLabels,
 }
 
 impl Planner {
+    /// The "Show throughput" toggle of the toolbar.
+    pub fn show_throughput(&mut self) -> &mut bool {
+        &mut self.flow.shown
+    }
+
     /// Forgets the selection and tool of another document.
     pub fn reset(&mut self) {
         self.tool = Tool::Select;

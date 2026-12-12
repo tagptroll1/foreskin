@@ -10,7 +10,7 @@ use foreskin_map::geometry::Position;
 use foreskin_map::plan::{Plan, PlannedEntity, Site, describe_planned, plan_variants};
 use foreskin_map::view::{NameKind, entity_color};
 
-use super::{Drag, Planner, Tool, belt, paint_blocks, spanned};
+use super::{Drag, Planner, Tool, belt, flow_labels, paint_blocks, spanned};
 use crate::map::entities::{EntityIcons, Frame, SpriteTextures, full_uv, paint_hand};
 use crate::map::hover::display_name;
 use crate::map::job::LoadedMap;
@@ -146,6 +146,7 @@ pub fn paint(
     }
     paint_blocks::paint(planner, frame, plan, site);
     belt::paint(planner, frame, plan, site, pointer);
+    flow_labels::paint(planner, frame, plan, site);
     if let Some((ghosts, free)) = pointer.and_then(|point| planner.block_ghost(plan, site, point)) {
         let (tint, edge) = if free {
             (GHOST, Color32::LIGHT_BLUE)

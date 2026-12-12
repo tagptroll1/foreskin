@@ -1,0 +1,29 @@
+//! Belt flows: what each belt carries of each item, from what the plan supplies and demands.
+//!
+//! [`solve`] is behavioural, not an optimum, and deterministic:
+//!
+//! 1. Backwards, every node gets the amount of each item its downstream can take: the belt
+//!    capacity, what its successors take, ending at demands. A splitter takes what its two
+//!    outputs take, by how it routes the item.
+//! 2. A splitter shares an item 50/50; a side that takes less gets what it can and the rest goes
+//!    to the other. An output priority side is filled first. Assumption (the game does not
+//!    document blocked filter sides): a filter is the item of the splitter, sent to its output
+//!    priority side only; every other item uses the other side only; neither overflows. A
+//!    filter without an output priority side does nothing.
+//! 3. Forwards from the supplies, each belt carries what comes in, capped by its capacity (all
+//!    items share it) and by what is taken. When a splitter takes less than comes in, the input
+//!    priority side is served first, else both inputs lose in proportion.
+//!
+//! What cannot be placed is spread over the supplies of its item in proportion to their rates
+//! as backed up. Belt loops are not solved: the component with one is left out and reported.
+//! Assumption: a side-load joins the flow of its target, with no limit per lane.
+
+mod model;
+mod route;
+mod solve;
+
+#[cfg(test)]
+mod tests;
+
+pub use model::{Demand, DemandResult, FlowError, FlowResult, NodeFlow, Supply, SupplyResult, format_rate};
+pub use solve::solve;

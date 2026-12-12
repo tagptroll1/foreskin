@@ -34,9 +34,11 @@ pub fn show(
     ui: &mut egui::Ui,
     loaded: Option<Surfaces<'_>>,
     planned: Option<PlanSurfaces<'_>>,
+    throughput: &mut bool,
 ) -> Option<ToolbarAction> {
     let mut action = None;
     ui.horizontal(|ui| {
+        ui.checkbox(throughput, "Show throughput");
         if ui.button("Load map...").clicked() {
             action = Some(ToolbarAction::Load);
         }
