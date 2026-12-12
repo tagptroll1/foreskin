@@ -12,13 +12,15 @@ use super::{SpriteSet, parse_definitions, plan};
 
 /// Cuts the sprites of every entity in `definitions` (the text of `sprites.jsonl`) out of the
 /// mods in `mods_dir` and the game's `data_dir`. An entity that cannot be pictured has no
-/// sprite; if the mods cannot be found, none has. `None` only on cancel.
+/// sprite; if the mods cannot be found, none has. `None` only on cancel. `progress` gets the
+/// done fraction, at most about a hundred times, the last being 1.0.
 pub fn build(
     definitions: &str,
     mods: &BTreeMap<String, String>,
     mods_dir: &Path,
     data_dir: &Path,
     cancel: &CancelToken,
+    progress: &dyn Fn(f32),
 ) -> Option<SpriteSet> {
     let mut names = NameMap::default();
     for (name, version) in mods {
@@ -33,7 +35,14 @@ pub fn build(
         return Some(set);
     };
     let mut images = Images::new(sources);
-    for definition in parse_definitions(definitions) {
+    let definitions = parse_definitions(definitions);
+    let total = definitions.len();
+    // Rounded up so that there are never more than a hundred steps.
+    let step = total.div_ceil(100).max(1);
+    for (index, definition) in definitions.into_iter().enumerate() {
+        if index > 0 && index % step == 0 {
+            progress(index as f32 / total as f32);
+        }
         if cancel.is_cancelled() {
             return None;
         }
@@ -59,5 +68,6 @@ pub fn build(
             log::warn!("Incomplete or no sprite for {}: {problem}", definition.name);
         }
     }
+    progress(1.0);
     Some(set)
 }

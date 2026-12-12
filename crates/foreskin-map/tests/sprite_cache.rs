@@ -47,6 +47,7 @@ fn built(tree: &TempDir) -> SpriteSet {
         &tree.join("mods"),
         &tree.join("data"),
         &CancelToken::new(),
+        &|_| {},
     )
     .unwrap()
 }

@@ -101,7 +101,7 @@ pub fn read_map(
     runner: &dyn FactorioRunner,
     cancel: &CancelToken,
 ) -> Result<MapSnapshot, MapReadError> {
-    Ok(read_with_sprites(save, context, runner, cancel)?.snapshot)
+    Ok(read_with_sprites(save, context, runner, cancel, &mut || {})?.snapshot)
 }
 
 /// Everything one run of the mod exports.
@@ -111,14 +111,15 @@ pub(crate) struct Export {
     pub sprites: Option<String>,
 }
 
-/// [`read_map`] keeping the sprite definitions.
+/// [`read_map`] keeping the sprite definitions. `parsing` is called once Factorio has ended.
 pub(crate) fn read_with_sprites(
     save: &Path,
     context: &SaveReadContext,
     runner: &dyn FactorioRunner,
     cancel: &CancelToken,
+    parsing: &mut dyn FnMut(),
 ) -> Result<Export, MapReadError> {
-    let result = run_and_parse(save, context, runner, cancel);
+    let result = run_and_parse(save, context, runner, cancel, parsing);
     if let Err(error) = &result {
         log::error!("Error reading the map of '{}': {error:?}", save.display());
     }
@@ -130,6 +131,7 @@ fn run_and_parse(
     context: &SaveReadContext,
     runner: &dyn FactorioRunner,
     cancel: &CancelToken,
+    parsing: &mut dyn FnMut(),
 ) -> Result<Export, MapReadError> {
     let user =
         user_data_of_save(save).ok_or_else(|| MapReadError::failed("the save is not below a \"saves\" folder"))?;
@@ -138,6 +140,7 @@ fn run_and_parse(
     remove_output(&output).map_err(MapReadError::failed)?;
     let _remove = RemoveOutput(output.clone());
     run_instrument_mod(save, context, &MAP_MOD, runner, cancel)?;
+    parsing();
     let snapshot = parse_export(&output)?;
     let sprites = fs::read_to_string(output.join("sprites.jsonl"))
         .map_err(|error| log::warn!("No sprites were exported: {error}"))

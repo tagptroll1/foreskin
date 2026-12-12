@@ -9,7 +9,11 @@ use foreskin_data::import::{CancelToken, FactorioRunner};
 use crate::cache;
 use crate::reader::{MapReadError, read_with_sprites};
 use crate::snapshot::MapSnapshot;
-use crate::sprites;
+use crate::sprites::{self, SpriteSet};
+
+mod progress;
+
+pub use progress::{LoadProgress, LoadStage, Stages};
 
 /// What to load and where its caches live.
 #[derive(Debug, Clone, Copy)]
@@ -21,21 +25,38 @@ pub struct MapRequest<'a> {
     pub refresh: bool,
 }
 
-/// The cached map of a save, if it is still that of the file. Factorio is never run.
-pub fn load_cached(data_dir: &Path, save: &Path) -> Option<MapSnapshot> {
+/// The cached map of a save, if it is still that of the file, and the sprites of its mods,
+/// which are empty if none are cached. Factorio is never run.
+pub fn load_cached_with_sprites(
+    data_dir: &Path,
+    save: &Path,
+    progress: &dyn Fn(LoadProgress),
+) -> Option<(MapSnapshot, SpriteSet)> {
+    let mut stages = Stages::new(progress);
+    let snapshot = read_cached_map(data_dir, save, &mut stages)?;
+    // A large set takes a while.
+    stages.enter(LoadStage::ReadingSprites);
+    let set = sprites::cache::load(data_dir, &snapshot.mods).unwrap_or_default();
+    Some((snapshot, set))
+}
+
+fn read_cached_map(data_dir: &Path, save: &Path, stages: &mut Stages<'_>) -> Option<MapSnapshot> {
+    stages.enter(LoadStage::ReadingMapCache);
     let modified = fs::metadata(save).and_then(|metadata| metadata.modified()).ok()?;
     cache::load(data_dir, save, modified)
 }
 
-/// The map of a save, with the sprites of its mods cached for [`sprites::cache::load`]. Blocks
-/// while Factorio runs, if it has to.
+/// The map of a save and the sprites of its mods, which are cached for
+/// [`sprites::cache::load`]. Blocks while Factorio runs, if it has to.
 pub fn load_map(
     request: MapRequest<'_>,
     context: &SaveReadContext,
     runner: &dyn FactorioRunner,
     cancel: &CancelToken,
-) -> Result<MapSnapshot, MapReadError> {
+    progress: &dyn Fn(LoadProgress),
+) -> Result<(MapSnapshot, SpriteSet), MapReadError> {
     let save = request.save;
+    let mut stages = Stages::new(progress);
     // Taken before the read: a save written meanwhile is read again next time.
     let modified = fs::metadata(save)
         .and_then(|metadata| metadata.modified())
@@ -43,47 +64,72 @@ pub fn load_map(
     let cached = if request.refresh {
         None
     } else {
+        stages.enter(LoadStage::ReadingMapCache);
         cache::load(request.data_dir, save, modified)
     };
     // The sprites are only exported while Factorio runs, so without them it has to.
-    if let Some(snapshot) = cached
-        && sprites::cache::load(request.data_dir, &snapshot.mods).is_some()
-    {
-        return Ok(snapshot);
+    let mut sprites_read = false;
+    if let Some(snapshot) = cached {
+        stages.enter(LoadStage::ReadingSprites);
+        sprites_read = true;
+        if let Some(set) = sprites::cache::load(request.data_dir, &snapshot.mods) {
+            return Ok((snapshot, set));
+        }
     }
-    let export = read_with_sprites(save, context, runner, cancel)?;
+    stages.enter(LoadStage::RunningFactorio);
+    let export = read_with_sprites(save, context, runner, cancel, &mut || {
+        stages.enter(LoadStage::ReadingExport)
+    })?;
     let snapshot = export.snapshot;
+    stages.enter(LoadStage::StoringMapCache);
     if let Err(error) = cache::store(request.data_dir, save, modified, &snapshot) {
         log::error!("Could not cache the map of '{}': {error}", save.display());
     }
-    cache_sprites(request, &snapshot, export.sprites.as_deref(), cancel)?;
-    Ok(snapshot)
+    let definitions = export.sprites.as_deref();
+    let set = cache_sprites(request, &snapshot, definitions, sprites_read, cancel, &mut stages)?;
+    Ok((snapshot, set))
 }
 
-/// Makes the sprites of the save's mods unless they are cached. A cache without sprites is
+/// The sprites of the save's mods, made unless they are cached. A cache without sprites is
 /// stored when they cannot be made, so the save is not read again just for them.
 fn cache_sprites(
     request: MapRequest<'_>,
     snapshot: &MapSnapshot,
     definitions: Option<&str>,
+    // The cache was already read and had none, so reading it again would find none.
+    already_read: bool,
     cancel: &CancelToken,
-) -> Result<(), MapReadError> {
-    let cached = sprites::cache::load(request.data_dir, &snapshot.mods);
-    if !request.refresh && cached.is_some_and(|set| !set.is_empty()) {
-        return Ok(());
+    stages: &mut Stages<'_>,
+) -> Result<SpriteSet, MapReadError> {
+    if !request.refresh && !already_read {
+        stages.enter(LoadStage::ReadingSprites);
+        if let Some(set) = sprites::cache::load(request.data_dir, &snapshot.mods)
+            && !set.is_empty()
+        {
+            return Ok(set);
+        }
     }
     let user = user_data_of_save(request.save);
     let set = match (definitions, user, game_data_dir(user)) {
         (Some(definitions), Some(user), Some(game)) => {
-            sprites::build(definitions, &snapshot.mods, &user.join("mods"), &game, cancel)
-                .ok_or(MapReadError::Cancelled)?
+            stages.enter(LoadStage::BuildingSprites);
+            sprites::build(
+                definitions,
+                &snapshot.mods,
+                &user.join("mods"),
+                &game,
+                cancel,
+                &|fraction| stages.fraction(fraction),
+            )
+            .ok_or(MapReadError::Cancelled)?
         }
-        _ => sprites::SpriteSet::default(),
+        _ => SpriteSet::default(),
     };
+    stages.enter(LoadStage::StoringSprites);
     if let Err(error) = sprites::cache::store(request.data_dir, &snapshot.mods, &set) {
         log::error!("Could not cache the sprites: {error}");
     }
-    Ok(())
+    Ok(set)
 }
 
 /// `data` of the install that last used the user data directory.

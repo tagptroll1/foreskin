@@ -8,6 +8,7 @@ mod hover;
 mod input;
 mod job;
 mod plan;
+mod progress;
 mod tiles;
 mod toolbar;
 
@@ -447,18 +448,10 @@ impl MapView {
 
     /// The window shown while a map loads.
     pub fn show_progress(&mut self, ctx: &egui::Context) {
-        let Some(job) = &self.job else {
+        let Some(job) = &mut self.job else {
             return;
         };
-        let cancelled = egui::Modal::new(egui::Id::unique("map-load"))
-            .show(ctx, |ui| {
-                ui.set_width(300.0);
-                ui.label("Loading map...");
-                ui.add(egui::ProgressBar::new(0.0).animate(true));
-                ui.button("Cancel").clicked()
-            })
-            .inner;
-        if cancelled {
+        if progress::show(ctx, job) {
             job.cancel();
             self.job = None;
         }

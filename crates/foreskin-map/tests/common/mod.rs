@@ -1,3 +1,6 @@
+#[allow(dead_code)] // not every test crate runs the fake game
+pub mod fake;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
