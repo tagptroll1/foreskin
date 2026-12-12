@@ -107,6 +107,24 @@ fn six_furnaces_fed_by_inserters_leave_the_rest_on_the_belt() {
 }
 
 #[test]
+fn an_inserter_on_the_tile_of_a_sink_still_gets_its_share() {
+    let plan = furnace_row(1);
+    // The belt ends in a sink on the tile the inserter takes from; the sink is listed first.
+    let graph = belt_row(1);
+    let rate = |_| ORE_PER_FURNACE;
+    let supplies = [supply(&graph, 1, "iron-ore", 15.0)];
+    let given = inserter_flow(&graph, &plan, SURFACE, &[feeder(0, INSERTER)], &supplies, rate);
+    let mut all_supplies = supplies.to_vec();
+    all_supplies.extend(given.supplies.clone());
+    let mut demands = vec![demand(&graph, 1, "iron-ore", None)];
+    demands.extend(given.demands.clone());
+    let result = solved(&graph, &all_supplies, &demands);
+    let report = given.reports(&result, 1, 1)[0];
+    near(report.moved.unwrap(), ORE_PER_FURNACE);
+    near(result.demands[0].delivered, 15.0 - ORE_PER_FURNACE);
+}
+
+#[test]
 fn a_slow_inserter_moves_its_maximum_and_says_what_the_machine_wants() {
     let plan = furnace_row(1);
     let graph = belt_row(2);

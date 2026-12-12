@@ -377,3 +377,173 @@ pub(super) fn paint(planner: &mut Planner, frame: Frame<'_>, plan: &Plan, site: 
         frame.painter.galley(rect.min, galley, label.color);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use foreskin_map::belts::planned_pieces;
+    use foreskin_map::geometry::{BoundingBox, CHUNK_SIZE, ChunkPosition};
+    use foreskin_map::plan::block::{Marker, Port};
+    use foreskin_map::plan::{
+        BeltPort, Block, BlockId, Flow, NewEntity, PlanDirection, PlanLink, PlanSurface, Priority, Settings,
+    };
+    use foreskin_map::snapshot::{Chunk, EntityPrototype, MapSnapshot, Surface, TileId, TilePrototype, TileRun};
+
+    use super::*;
+
+    const SURFACE: &str = "nauvis";
+    /// Blue belt: 0.09375 tiles per tick.
+    const BLUE: f64 = 0.093_75;
+
+    /// Grass on the chunk 0,0 with a blue belt and a blue splitter.
+    fn map() -> MapSnapshot {
+        let prototypes = [("belt", "transport-belt", (1, 1)), ("splitter", "splitter", (2, 1))]
+            .iter()
+            .map(|&(name, kind, (tile_width, tile_height))| EntityPrototype {
+                name: name.into(),
+                kind: kind.into(),
+                tile_width,
+                tile_height,
+                collision_box: BoundingBox::default(),
+                map_color: None,
+                belt_speed: Some(BLUE),
+                inserter: None,
+                max_underground_distance: None,
+            })
+            .collect();
+        let tiles = vec![TilePrototype {
+            name: "grass".into(),
+            map_color: None,
+        }];
+        let chunk = Chunk {
+            position: ChunkPosition::new(0, 0),
+            tiles: vec![TileRun {
+                tile: TileId(0),
+                count: (CHUNK_SIZE * CHUNK_SIZE) as u16,
+            }],
+            entities: 0..0,
+        };
+        let surface = Surface {
+            game_index: 1,
+            name: SURFACE.into(),
+            label: "Nauvis".into(),
+            zone: None,
+            chunks: vec![chunk],
+            entities: Vec::new(),
+        };
+        MapSnapshot::new(BTreeMap::new(), vec![surface], prototypes, tiles)
+    }
+
+    /// A 45/s block output port on the belt along y 0 into an east splitter at x 3; the outputs
+    /// run on along y 0 and y 1 to x 5, as the app plans them and builds the graph from the plan.
+    /// `sinks` says on which of them a sink marker stands.
+    fn labels_after_splitter(priority: Priority, sinks: [bool; 2]) -> Vec<Label> {
+        let snapshot = map();
+        let site = Site {
+            surface: SURFACE,
+            map: Some(&snapshot),
+        };
+        let mut plan = Plan::default();
+        let mut place = |name: &str, size, x, y, settings| {
+            let entry = NewEntity {
+                name: name.into(),
+                size,
+                position: TilePosition::new(x, y),
+                direction: PlanDirection::East,
+                recipe: None,
+                settings,
+            };
+            plan.place(site, entry).unwrap()
+        };
+        let first = place("belt", (1, 1), 0, 0, None);
+        for x in 1..3 {
+            place("belt", (1, 1), x, 0, None);
+        }
+        let settings = Settings::Splitter {
+            input_priority: Priority::None,
+            output_priority: priority,
+            filter: None,
+        };
+        place("splitter", (2, 1), 3, 0, Some(settings));
+        for (x, y) in [(4, 0), (5, 0), (4, 1), (5, 1)] {
+            place("belt", (1, 1), x, y, None);
+        }
+        let belt_ports = [BeltPort {
+            port: PortRef {
+                block: BlockId(1),
+                port: 0,
+            },
+            belt: first,
+        }];
+        let graph = BeltGraph::build(planned_pieces(&snapshot, plan.entities(SURFACE)), &belt_ports);
+        let port = |kind| Port {
+            kind,
+            flow: Flow::item("iron-plate"),
+            slot: None,
+        };
+        let marker = |x, y| Marker {
+            flow: Flow::item("iron-plate"),
+            position: TilePosition::new(x, y),
+        };
+        let from = PortRef {
+            block: BlockId(1),
+            port: 0,
+        };
+        let links: Vec<_> = sinks
+            .iter()
+            .enumerate()
+            .filter(|(_, on)| **on)
+            .map(|(row, _)| PlanLink {
+                from,
+                to: LinkTarget::Sink(marker(5, row as i32)),
+            })
+            .collect();
+        let surface: &mut PlanSurface = plan.surfaces.entry(SURFACE.into()).or_default();
+        surface.blocks.push(Block {
+            id: BlockId(1),
+            name: "Plates".into(),
+            members: Vec::new(),
+            recipe: None,
+            machine: None,
+            graph_node: None,
+            ports: vec![port(PortKind::Output)],
+        });
+        surface.links = links;
+        surface.belt_ports = belt_ports.to_vec();
+        let mut info = GraphInfo::default();
+        info.rates.insert(BlockId(1), vec![45.0]);
+        compute(&graph, &plan, SURFACE, &info, &[])
+    }
+
+    /// The texts of the labels on the tiles of one row, left to right.
+    fn row(labels: &[Label], y: f64) -> Vec<String> {
+        let mut found: Vec<_> = labels
+            .iter()
+            .filter(|label| (label.at.y - (y + 0.5)).abs() < 1e-9)
+            .collect();
+        found.sort_by(|a, b| a.at.x.total_cmp(&b.at.x));
+        found.iter().map(|label| label.text.clone()).collect()
+    }
+
+    #[test]
+    fn a_full_belt_into_a_splitter_halves_on_each_output() {
+        let labels = labels_after_splitter(Priority::None, [true, true]);
+        assert_eq!(row(&labels, 0.0), ["45/45", "22.5/45", "22.5/45"], "{labels:?}");
+        assert_eq!(row(&labels, 1.0), ["22.5/45", "22.5/45"], "{labels:?}");
+    }
+
+    #[test]
+    fn output_priority_sends_everything_to_its_side() {
+        let labels = labels_after_splitter(Priority::Left, [true, true]);
+        assert_eq!(row(&labels, 0.0), ["45/45", "45/45", "45/45"], "{labels:?}");
+        assert_eq!(row(&labels, 1.0), Vec::<String>::new(), "{labels:?}");
+    }
+
+    #[test]
+    fn one_connected_output_gets_it_all() {
+        let labels = labels_after_splitter(Priority::None, [true, false]);
+        assert_eq!(row(&labels, 0.0), ["45/45", "45/45", "45/45"], "{labels:?}");
+        assert_eq!(row(&labels, 1.0), Vec::<String>::new(), "{labels:?}");
+    }
+}

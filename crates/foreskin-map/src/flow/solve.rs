@@ -321,7 +321,11 @@ pub fn solve(graph: &BeltGraph, supplies: &[Supply], demands: &[Demand]) -> Flow
         if sum > cap + EPSILON {
             carried.iter_mut().for_each(|value| *value *= cap / sum);
         }
-        for &(at, item) in &solver.demands_at[id.0] {
+        // Limited demands take their share first; an unlimited one (a sink) only gets what is left,
+        // whatever the order the demands were given in.
+        let mut here = solver.demands_at[id.0].clone();
+        here.sort_by_key(|&(at, _)| demands[at].rate.is_none());
+        for (at, item) in here {
             // What one demand takes the next does not get.
             let remaining = (carried[item] + out[item]).max(0.0);
             let take = remaining.min(demands[at].rate.unwrap_or(f64::INFINITY));

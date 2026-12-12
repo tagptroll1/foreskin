@@ -46,7 +46,9 @@ pub struct MapSnapshot {
 
 impl MapSnapshot {
     /// Both tables must be sorted by name.
-    pub(crate) fn new(
+    ///
+    /// Tests and callers outside the crate build snapshots with it.
+    pub fn new(
         mods: BTreeMap<String, String>,
         surfaces: Vec<Surface>,
         prototypes: Vec<EntityPrototype>,
