@@ -128,6 +128,222 @@ fn escape_puts_things_down_one_at_a_time() {
     assert_eq!(planner.tool, Tool::Select);
 }
 
+fn machine(name: &str, size: (u32, u32), at: TilePosition, direction: PlanDirection) -> NewEntity {
+    NewEntity {
+        name: name.into(),
+        size,
+        position: at,
+        direction,
+        recipe: None,
+        settings: None,
+    }
+}
+
+#[test]
+fn q_clears_tool_selection_and_drag_at_once() {
+    let (mut planner, plan) = setup();
+    planner.selection = vec![PlanId(1)];
+    planner.arm("splitter");
+    planner.selection = vec![PlanId(1)];
+    planner.drag = Some(Drag::Select {
+        from: at(0.0, 0.0),
+        to: at(1.0, 1.0),
+    });
+    planner.clear_or_pipette(&plan, SITE, Some(at(0.5, 0.5)));
+    assert_eq!(planner.tool, Tool::Select);
+    assert!(planner.selection.is_empty());
+    assert!(planner.drag.is_none());
+
+    // A selection alone is cleared, without picking what is under the pointer.
+    planner.selection = vec![PlanId(1)];
+    planner.clear_or_pipette(&plan, SITE, Some(at(0.5, 0.5)));
+    assert!(planner.selection.is_empty());
+    assert_eq!(planner.tool, Tool::Select);
+}
+
+#[test]
+fn q_picks_the_planned_entity_under_the_pointer() {
+    let (mut planner, mut plan) = setup();
+    plan.place(
+        SITE,
+        machine(
+            "assembling-machine-1",
+            (3, 3),
+            TilePosition::new(10, 10),
+            PlanDirection::East,
+        ),
+    )
+    .unwrap();
+
+    planner.clear_or_pipette(&plan, SITE, Some(at(11.5, 11.5)));
+    assert_eq!(
+        planner.tool,
+        Tool::Place {
+            name: "assembling-machine-1".into(),
+            direction: PlanDirection::East
+        }
+    );
+
+    planner.clear_or_pipette(&plan, SITE, Some(at(11.5, 11.5)));
+    assert_eq!(planner.tool, Tool::Select);
+    planner.clear_or_pipette(&plan, SITE, Some(at(0.5, 0.5)));
+    assert!(matches!(&planner.tool, Tool::Belt { name, .. } if name == "transport-belt"));
+
+    planner.clear_or_pipette(&plan, SITE, None);
+    assert_eq!(planner.tool, Tool::Select);
+    // Empty ground does nothing.
+    planner.clear_or_pipette(&plan, SITE, Some(at(30.5, 30.5)));
+    assert_eq!(planner.tool, Tool::Select);
+    assert!(planner.selection.is_empty());
+}
+
+/// Grass on chunk 0,0 with built entities: a west assembler, an east one, a belt and a cliff.
+fn built_map() -> foreskin_map::snapshot::MapSnapshot {
+    use foreskin_map::geometry::{BoundingBox, CHUNK_SIZE, ChunkPosition, Direction};
+    use foreskin_map::snapshot::{
+        Chunk, Entity, EntityDetails, EntityPrototype, MapSnapshot, Surface, TileId, TilePrototype, TileRun,
+    };
+
+    let prototype = |name: &str, kind: &str, half: f64| EntityPrototype {
+        name: name.into(),
+        kind: kind.into(),
+        tile_width: 1,
+        tile_height: 1,
+        collision_box: BoundingBox {
+            left_top: Position::new(-half, -half),
+            right_bottom: Position::new(half, half),
+        },
+        map_color: None,
+        belt_speed: None,
+        inserter: None,
+        max_underground_distance: None,
+    };
+    let prototypes = vec![
+        prototype("assembling-machine-1", "assembling-machine", 1.4),
+        prototype("cliff", "cliff", 1.4),
+        prototype("fast-belt", "transport-belt", 0.4),
+    ];
+    let entity = |prototype: u32, x: f64, direction: Direction| Entity {
+        prototype: foreskin_map::snapshot::PrototypeId(prototype),
+        position: Position::new(x, 10.5),
+        direction,
+        details: EntityDetails::Plain,
+    };
+    let entities = vec![
+        entity(0, 5.5, Direction::EAST),
+        entity(0, 12.5, Direction::WEST),
+        entity(1, 18.5, Direction::NORTH),
+        entity(2, 24.5, Direction::SOUTH),
+    ];
+    let chunk = Chunk {
+        position: ChunkPosition::new(0, 0),
+        tiles: vec![TileRun {
+            tile: TileId(0),
+            count: (CHUNK_SIZE * CHUNK_SIZE) as u16,
+        }],
+        entities: 0..entities.len() as u32,
+    };
+    let surface = Surface {
+        game_index: 1,
+        name: "nauvis".into(),
+        label: "Nauvis".into(),
+        zone: None,
+        chunks: vec![chunk],
+        entities,
+    };
+    let tiles = vec![TilePrototype {
+        name: "grass".into(),
+        map_color: None,
+    }];
+    MapSnapshot::new(Default::default(), vec![surface], prototypes, tiles)
+}
+
+#[test]
+fn q_picks_the_built_entity_under_the_pointer() {
+    let snapshot = built_map();
+    let site = Site {
+        surface: "nauvis",
+        map: Some(&snapshot),
+    };
+    let plan = Plan::default();
+    let mut planner = Planner::default();
+    planner.set_surface("nauvis");
+
+    planner.clear_or_pipette(&plan, site, Some(at(5.5, 10.5)));
+    assert_eq!(
+        planner.tool,
+        Tool::Place {
+            name: "assembling-machine-1".into(),
+            direction: PlanDirection::East
+        }
+    );
+    planner.clear_or_pipette(&plan, site, None);
+    planner.clear_or_pipette(&plan, site, Some(at(12.5, 10.5)));
+    assert_eq!(
+        planner.tool,
+        Tool::Place {
+            name: "assembling-machine-1".into(),
+            direction: PlanDirection::West
+        }
+    );
+    planner.clear_or_pipette(&plan, site, None);
+
+    planner.clear_or_pipette(&plan, site, Some(at(24.5, 10.5)));
+    assert!(matches!(&planner.tool, Tool::Belt { name, .. } if name == "fast-belt"));
+    planner.clear_or_pipette(&plan, site, None);
+    assert_eq!(planner.tool, Tool::Select);
+
+    // A built type that cannot be planned, and empty ground, do nothing.
+    planner.clear_or_pipette(&plan, site, Some(at(18.5, 10.5)));
+    assert_eq!(planner.tool, Tool::Select);
+    planner.clear_or_pipette(&plan, site, Some(at(30.5, 30.5)));
+    assert_eq!(planner.tool, Tool::Select);
+}
+
+#[test]
+fn shift_r_turns_back_and_blocked_turns_change_nothing() {
+    let (mut planner, mut plan) = setup();
+    let inserter = plan
+        .place(
+            SITE,
+            machine("inserter", (1, 1), TilePosition::new(0, 5), PlanDirection::North),
+        )
+        .unwrap();
+    planner.selection = vec![inserter];
+    assert!(planner.rotate_back(&mut edit(&mut plan)));
+    assert_eq!(plan.entity("nauvis", inserter).unwrap().direction, PlanDirection::West);
+    assert!(planner.rotate(&mut edit(&mut plan)));
+    assert_eq!(plan.entity("nauvis", inserter).unwrap().direction, PlanDirection::North);
+
+    let splitter = plan
+        .place(
+            SITE,
+            machine("splitter", (2, 1), TilePosition::new(0, 20), PlanDirection::North),
+        )
+        .unwrap();
+    plan.place(
+        SITE,
+        machine("transport-belt", (1, 1), TilePosition::new(0, 21), PlanDirection::North),
+    )
+    .unwrap();
+    planner.selection = vec![splitter];
+    let before = plan.clone();
+    assert!(!planner.rotate_back(&mut edit(&mut plan)));
+    assert!(planner.status.is_some());
+    assert_eq!(plan, before);
+
+    // In hand it turns the held direction.
+    planner.arm("splitter");
+    planner.rotate_back(&mut edit(&mut plan));
+    assert!(matches!(
+        planner.tool,
+        Tool::Place {
+            direction: PlanDirection::West,
+            ..
+        }
+    ));
+}
+
 fn furnace(x: i32, recipe: Option<&str>) -> NewEntity {
     NewEntity {
         name: "stone-furnace".into(),

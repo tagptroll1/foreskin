@@ -100,6 +100,25 @@ impl Edit<'_> {
     }
 }
 
+/// The name and direction of the built entity under `at`, if its type can be planned.
+fn built_under(site: Site<'_>, at: Position) -> Option<(String, PlanDirection)> {
+    let (map, _, surface) = site.charted()?;
+    let id = foreskin_map::view::entity_at(map, surface, at)?;
+    let entity = surface.entity(id)?;
+    let prototype = map.prototype(entity.prototype)?;
+    if !foreskin_map::plan::is_plannable(&prototype.kind) {
+        return None;
+    }
+    // Sixteen steps round; the nearest quarter.
+    let direction = match (entity.direction.0.wrapping_add(2) / 4) % 4 {
+        1 => PlanDirection::East,
+        2 => PlanDirection::South,
+        3 => PlanDirection::West,
+        _ => PlanDirection::North,
+    };
+    Some((prototype.name.clone(), direction))
+}
+
 fn whole_tiles(from: Position, to: Position) -> TilePosition {
     TilePosition::new((to.x - from.x).round() as i32, (to.y - from.y).round() as i32)
 }
@@ -320,6 +339,60 @@ impl Planner {
         }
         let result = edit.apply(|plan, site| plan.rotate(site, &self.selection));
         self.report(result).is_some()
+    }
+
+    /// Shift+R: like [`Planner::rotate`], a quarter turn counter-clockwise.
+    pub fn rotate_back(&mut self, edit: &mut Edit<'_>) -> bool {
+        if let Tool::Place { direction, .. } = &mut self.tool {
+            *direction = direction.turned_back();
+            return false;
+        }
+        if self.selection.is_empty() {
+            return false;
+        }
+        let result = edit.apply(|plan, site| plan.rotate_back(site, &self.selection));
+        self.report(result).is_some()
+    }
+
+    /// Q: puts the tool down and clears the selection, with any drag or pending underground
+    /// output, all at once. Else picks the entity under `at` (see [`Planner::pipette`]).
+    pub fn clear_or_pipette(&mut self, plan: &Plan, site: Site<'_>, at: Option<Position>) {
+        if self.tool != Tool::Select || !self.selection.is_empty() {
+            self.tool = Tool::Select;
+            self.selection.clear();
+            self.drag = None;
+            self.status = None;
+            self.belts.forget();
+        } else if let Some(at) = at {
+            self.pipette(plan, site, at);
+        }
+    }
+
+    /// Takes the planned entity under `at` into hand, else the built one if it can be planned;
+    /// its direction is kept. Belts arm the belt tool. Nothing there: nothing happens.
+    pub fn pipette(&mut self, plan: &Plan, site: Site<'_>, at: Position) {
+        let planned = plan
+            .entity_at(site.surface, at)
+            .and_then(|id| plan.entity(site.surface, id))
+            .map(|found| (found.name.clone(), found.direction));
+        let picked = planned.or_else(|| built_under(site, at));
+        let Some((name, direction)) = picked else {
+            return;
+        };
+        // Without a loaded map the type is unknown: the names of the belts then stand for it.
+        let is_belt = match site.kind(&name) {
+            Some(kind) => kind == "transport-belt",
+            None => name.ends_with("transport-belt"),
+        };
+        if is_belt {
+            self.arm_belt(&name);
+        } else {
+            self.tool = Tool::Place { name, direction };
+        }
+        self.selection.clear();
+        self.drag = None;
+        self.status = None;
+        self.belts.forget();
     }
 
     pub fn delete(&mut self, edit: &mut Edit<'_>) -> bool {

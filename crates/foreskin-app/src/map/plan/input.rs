@@ -1,8 +1,10 @@
-//! Pointer and keys on the map: left click and drag select, place and move; R rotates, Delete
-//! removes, Ctrl+G and Ctrl+Shift+G group and ungroup a block, Ctrl+C and Ctrl+V copy and
-//! paste, with a block in hand + and - change its columns and G its gap, S makes the belt under
-//! the pointer a splitter, a right click on a link opens its menu, Esc and a right click
-//! put the tool down. Panning (middle and right drag) and zooming are `map::input`.
+//! Pointer and keys on the map: left click and drag select, place and move; R rotates and
+//! Shift+R rotates back, Q puts the tool down and clears the selection, or else picks the
+//! planned or built entity under the pointer into hand, Delete removes, Ctrl+G and
+//! Ctrl+Shift+G group and ungroup a block, Ctrl+C and Ctrl+V copy and paste, with a block in
+//! hand + and - change its columns and G its gap, S makes the belt under the pointer a
+//! splitter, a right click on a link opens its menu, Esc and a right click put the tool down.
+//! Panning (middle and right drag) and zooming are `map::input`.
 
 use eframe::egui::{self, Event, Key, PointerButton, Pos2, Rect};
 use foreskin_data::model::DataCache;
@@ -39,6 +41,11 @@ fn apply_event(
                 planner.delete(edit) || at.is_some_and(|at| planner.delete_link_at(edit, at))
             }
             Key::R if modifiers.is_none() => planner.rotate(edit),
+            Key::R if modifiers.shift && !modifiers.command && !modifiers.alt => planner.rotate_back(edit),
+            Key::Q if modifiers.is_none() => {
+                planner.clear_or_pipette(edit.plan, edit.site, at);
+                false
+            }
             Key::S if modifiers.is_none() => at.is_some_and(|at| planner.splitter_here(edit, at)),
             Key::G if modifiers.command && modifiers.shift => planner.ungroup(edit),
             Key::G if modifiers.command => planner.group(edit, data),

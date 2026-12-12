@@ -1,7 +1,7 @@
 //! What changes a plan. A command either does all it was asked to or leaves the plan as it
 //! was and says why.
 
-use super::footprint::{snap, turned_position};
+use super::footprint::{snap, turned_back_position, turned_position};
 use super::model::{Plan, PlanDirection, PlanId, PlannedEntity};
 use super::rules::{PlanError, Site};
 use super::settings::Settings;
@@ -124,6 +124,20 @@ impl Plan {
         for entity in &mut turned {
             entity.position = turned_position(entity.position, entity.size, entity.direction);
             entity.direction = entity.direction.turned();
+        }
+        self.replace(site, turned)
+    }
+
+    /// A quarter turn counter-clockwise of each entry about its own centre; refused as a whole
+    /// when any would not fit, like [`Plan::rotate`].
+    pub fn rotate_back(&mut self, site: Site<'_>, ids: &[PlanId]) -> Result<(), PlanError> {
+        let mut turned = self.selected(site.surface, ids);
+        if turned.is_empty() {
+            return Err(PlanError::Unknown);
+        }
+        for entity in &mut turned {
+            entity.position = turned_back_position(entity.position, entity.size, entity.direction);
+            entity.direction = entity.direction.turned_back();
         }
         self.replace(site, turned)
     }
@@ -255,6 +269,32 @@ mod tests {
         assert_eq!(error.to_string(), "Blocked by belt at 0, 1");
         let direction = plan.entity("nauvis", splitter).unwrap().direction;
         assert_eq!(direction, PlanDirection::South);
+    }
+
+    #[test]
+    fn rotate_back_undoes_rotate_or_not_at_all() {
+        let snapshot = map();
+        let site = site(&snapshot);
+        let mut plan = Plan::default();
+        let splitter = plan.place(site, new_entity("splitter", at(0, 0))).unwrap();
+        plan.rotate(site, &[splitter]).unwrap();
+        plan.rotate_back(site, &[splitter]).unwrap();
+        let entity = plan.entity("nauvis", splitter).unwrap();
+        assert_eq!((entity.position, entity.direction), (at(0, 0), PlanDirection::North));
+
+        plan.rotate_back(site, &[splitter]).unwrap();
+        let entity = plan.entity("nauvis", splitter).unwrap();
+        assert_eq!(entity.direction, PlanDirection::West);
+        plan.rotate_back(site, &[splitter]).unwrap();
+        plan.rotate_back(site, &[splitter]).unwrap();
+        plan.rotate(site, &[splitter]).unwrap();
+        // Facing south again; a belt where the turn back to east would not fit.
+        plan.place(site, new_entity("belt", at(0, 1))).unwrap();
+        let before = plan.entity("nauvis", splitter).unwrap().clone();
+        let error = plan.rotate_back(site, &[splitter]).unwrap_err();
+        assert_eq!(error.to_string(), "Blocked by belt at 0, 1");
+        assert_eq!(plan.entity("nauvis", splitter), Some(&before));
+        assert_eq!(plan.rotate_back(site, &[PlanId(99)]), Err(PlanError::Unknown));
     }
 
     #[test]

@@ -80,6 +80,14 @@ pub fn turned_position(position: TilePosition, size: (u32, u32), from: PlanDirec
     TilePosition::new(position.x.saturating_add(shift), position.y.saturating_sub(shift))
 }
 
+/// Where the top left goes when a footprint facing `from` turns a quarter back (counter-
+/// clockwise): the exact inverse of [`turned_position`].
+pub fn turned_back_position(position: TilePosition, size: (u32, u32), from: PlanDirection) -> TilePosition {
+    let (width, height) = turned_size(size, from.turned_back());
+    let shift = (width as i32 - height as i32) / 2;
+    TilePosition::new(position.x.saturating_sub(shift), position.y.saturating_add(shift))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

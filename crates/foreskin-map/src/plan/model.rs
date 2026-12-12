@@ -38,6 +38,16 @@ impl PlanDirection {
         }
     }
 
+    /// A quarter turn counter-clockwise.
+    pub fn turned_back(self) -> Self {
+        match self {
+            Self::North => Self::West,
+            Self::East => Self::North,
+            Self::South => Self::East,
+            Self::West => Self::South,
+        }
+    }
+
     /// A half turn.
     pub fn opposite(self) -> Self {
         self.turned().turned()
