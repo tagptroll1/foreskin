@@ -5,6 +5,7 @@ mod camera;
 mod entities;
 pub mod graph_link;
 mod hover;
+mod icons;
 mod input;
 mod job;
 mod plan;

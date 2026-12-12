@@ -29,7 +29,7 @@ pub use self::input::{View, handle};
 pub use self::paint::{paint, paint_status, tooltip};
 pub use self::panel::{PANEL_WIDTH, RecipeRequest, show as show_panel};
 
-use super::entities::EntityIcons;
+use super::icons::{EntityIcons, RecipeIcons};
 
 /// What loading a save means for the document's plan.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -142,6 +142,7 @@ pub struct Planner {
     /// The text of the build list's filter.
     search: String,
     icons: EntityIcons,
+    recipe_icons: RecipeIcons,
     /// What the graph says of the blocks, from the app.
     info: GraphInfo,
     /// What the belt tools keep.

@@ -7,7 +7,7 @@ use eframe::egui::{
     Color32, ColorImage, Context, Mesh, Painter, Rect, Shape, Stroke, StrokeKind, TextureHandle, TextureId,
     TextureOptions, pos2, vec2,
 };
-use foreskin_data::icons::{IconEntry, decode_png};
+use foreskin_data::icons::decode_png;
 use foreskin_data::model::DataCache;
 use foreskin_map::geometry::Position;
 use foreskin_map::snapshot::{Entity, EntityDetails, EntityId, EntityPrototype, SurfaceId};
@@ -15,6 +15,7 @@ use foreskin_map::sprites::{Facing, SpriteImage, Variant, variants_of};
 use foreskin_map::view::{ChunkRange, entity_box, entity_color, regrown_range, sort_for_drawing};
 
 use super::camera::{Camera, DETAIL_SCALE};
+use super::icons::{EntityIcons, RecipeIcons};
 use super::job::LoadedMap;
 
 /// How far a sprite may reach from its entity's position, in tiles.
@@ -73,43 +74,25 @@ impl SpriteTextures {
     }
 }
 
-/// Icons of the entities without a sprite, from the current preset's icon cache.
-#[derive(Default)]
-pub struct EntityIcons {
-    preset: Option<String>,
-    /// By entity name.
-    textures: HashMap<String, Option<TextureHandle>>,
+/// Draws a machine's recipe icon over it: centred, half the box's smaller side.
+pub(super) fn paint_recipe_icon(frame: Frame<'_>, icons: &mut RecipeIcons, rect: Rect, recipe: &str, tint: Color32) {
+    let Some(icon) = frame.data.and_then(|data| icons.get(frame.painter.ctx(), data, recipe)) else {
+        return;
+    };
+    frame.painter.image(icon, recipe_icon_rect(rect), full_uv(), tint);
 }
 
-/// The name of an entity's icon in a preset: the entity's, else the item's of the same name.
-fn icon_name(icons: &HashMap<String, IconEntry>, entity: &str) -> Option<String> {
-    ["icon.e.", "icon.i."]
-        .into_iter()
-        .map(|prefix| format!("{prefix}{entity}"))
-        .find(|name| icons.get(name).is_some_and(|icon| !icon.png.is_empty()))
-}
-
-impl EntityIcons {
-    pub(super) fn get(&mut self, ctx: &Context, data: &DataCache, entity: &str) -> Option<TextureId> {
-        if self.preset != data.preset_name {
-            self.preset.clone_from(&data.preset_name);
-            self.textures.clear();
-        }
-        if !self.textures.contains_key(entity) {
-            let texture = icon_name(&data.icons, entity).and_then(|name| {
-                let image = crate::icons::decode(&data.icons, &name)?;
-                Some(ctx.load_texture(name, image, TextureOptions::LINEAR))
-            });
-            self.textures.insert(entity.to_string(), texture);
-        }
-        self.textures.get(entity)?.as_ref().map(TextureHandle::id)
-    }
+/// Square, centred, half the smaller side of the machine's box.
+fn recipe_icon_rect(rect: Rect) -> Rect {
+    let side = rect.width().min(rect.height()) * 0.5;
+    Rect::from_center_size(rect.center(), vec2(side, side))
 }
 
 #[derive(Default)]
 pub struct EntityLayer {
     sprites: SpriteTextures,
     icons: EntityIcons,
+    recipe_icons: RecipeIcons,
     /// The pictures of the entities drawn so far; finding the neighbours takes a while.
     variants: HashMap<EntityId, Vec<Variant>>,
     /// The chunks `order` holds the entities of.
@@ -202,6 +185,10 @@ impl EntityLayer {
             if !drawn {
                 paint_box(frame, map, entity, prototype, &mut self.icons);
             }
+            if let EntityDetails::Crafter { recipe } = &entity.details {
+                let rect = frame.camera.screen_rect(frame.area, entity_box(&map.snapshot, entity));
+                paint_recipe_icon(frame, &mut self.recipe_icons, rect, recipe, Color32::WHITE);
+            }
             if let EntityDetails::Inserter { pickup, drop, .. } = entity.details {
                 let (at, name) = (entity.position, &prototype.name);
                 paint_hand(frame, map, &mut self.sprites, at, name, (pickup, drop), Color32::WHITE);
@@ -290,6 +277,14 @@ mod tests {
         assert_eq!(angle(-1.0, 0.0), -FRAC_PI_2);
     }
 
+    #[test]
+    fn recipe_icon_is_centred_at_half_the_smaller_side() {
+        let rect = Rect::from_min_size(pos2(10.0, 20.0), vec2(80.0, 40.0));
+        let icon = recipe_icon_rect(rect);
+        assert_eq!(icon.size(), vec2(20.0, 20.0));
+        assert_eq!(icon.center(), rect.center());
+    }
+
     fn tiny_sprite() -> SpriteImage {
         let mut png = Vec::new();
         image::RgbaImage::new(1, 1)
@@ -324,22 +319,5 @@ mod tests {
         frame(&mut sprites);
         assert_eq!(sprites.textures.len(), images.len());
         assert!(sprites.textures.values().all(Option::is_some));
-    }
-
-    #[test]
-    fn entity_icons_before_item_icons() {
-        let icon = |png: &[u8]| IconEntry {
-            png: png.to_vec(),
-            color: [0; 4],
-        };
-        let icons = HashMap::from([
-            ("icon.e.a".to_string(), icon(&[1])),
-            ("icon.i.a".to_string(), icon(&[1])),
-            ("icon.e.b".to_string(), icon(&[])),
-            ("icon.i.b".to_string(), icon(&[1])),
-        ]);
-        assert_eq!(icon_name(&icons, "a").as_deref(), Some("icon.e.a"));
-        assert_eq!(icon_name(&icons, "b").as_deref(), Some("icon.i.b"));
-        assert_eq!(icon_name(&icons, "c"), None);
     }
 }

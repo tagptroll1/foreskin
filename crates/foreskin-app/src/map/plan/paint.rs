@@ -11,8 +11,9 @@ use foreskin_map::plan::{BeltTiles, Plan, PlannedEntity, Site, describe_planned,
 use foreskin_map::view::{NameKind, entity_color};
 
 use super::{Drag, Planner, Tool, belt, flow_labels, inserters, paint_blocks, spanned};
-use crate::map::entities::{EntityIcons, Frame, SpriteTextures, full_uv, paint_hand};
+use crate::map::entities::{Frame, SpriteTextures, full_uv, paint_hand, paint_recipe_icon};
 use crate::map::hover::display_name;
+use crate::map::icons::{EntityIcons, RecipeIcons};
 use crate::map::job::LoadedMap;
 
 /// Multiplied onto the pictures of planned entities: plan and built are told apart.
@@ -45,7 +46,7 @@ struct Pictures<'a> {
 }
 
 fn paint_entity(
-    icons: &mut EntityIcons,
+    (icons, recipe_icons): (&mut EntityIcons, &mut RecipeIcons),
     frame: Frame<'_>,
     pictures: &mut Pictures<'_>,
     entity: &PlannedEntity,
@@ -100,6 +101,11 @@ fn paint_entity(
             frame.painter.image(icon, at, full_uv(), tint);
         }
     }
+    if let Some(recipe) = &entity.recipe
+        && frame.sprites_shown()
+    {
+        paint_recipe_icon(frame, recipe_icons, rect, recipe, tint);
+    }
 }
 
 fn outline(frame: Frame<'_>, entity: &PlannedEntity, color: Color32) {
@@ -139,7 +145,8 @@ pub fn paint(
         if !entity.footprint().world().intersects(shown) || held(&entity) {
             continue;
         }
-        paint_entity(&mut planner.icons, frame, &mut pictures, entity, tiles, PLANNED);
+        let icons = (&mut planner.icons, &mut planner.recipe_icons);
+        paint_entity(icons, frame, &mut pictures, entity, tiles, PLANNED);
         if planner.selection.contains(&entity.id) {
             outline(frame, entity, SELECTED);
         }
@@ -147,7 +154,8 @@ pub fn paint(
     if let Some((moved, free)) = moving {
         for entity in &moved {
             let tint = if free { GHOST } else { BLOCKED };
-            paint_entity(&mut planner.icons, frame, &mut pictures, entity, None, tint);
+            let icons = (&mut planner.icons, &mut planner.recipe_icons);
+            paint_entity(icons, frame, &mut pictures, entity, None, tint);
             outline(frame, entity, if free { SELECTED } else { Color32::RED });
         }
     }
@@ -161,7 +169,8 @@ pub fn paint(
             (BLOCKED, Color32::RED)
         };
         for ghost in &ghosts {
-            paint_entity(&mut planner.icons, frame, &mut pictures, ghost, None, tint);
+            let icons = (&mut planner.icons, &mut planner.recipe_icons);
+            paint_entity(icons, frame, &mut pictures, ghost, None, tint);
             outline(frame, ghost, edge);
         }
     }
@@ -172,7 +181,8 @@ pub fn paint(
         } else {
             (BLOCKED, Color32::RED)
         };
-        paint_entity(&mut planner.icons, frame, &mut pictures, &ghost, None, tint);
+        let icons = (&mut planner.icons, &mut planner.recipe_icons);
+        paint_entity(icons, frame, &mut pictures, &ghost, None, tint);
         outline(frame, &ghost, edge);
         inserters::paint_markers(frame, site, &ghost);
     }
