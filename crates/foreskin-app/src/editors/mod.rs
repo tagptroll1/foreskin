@@ -42,12 +42,23 @@ struct Open {
     epoch: u32,
     /// Where the panel and the recipe card go, once the panel has been measured.
     placed: Option<(ScreenRect, Option<ScreenRect>)>,
+    /// Counts opens, so each gets its own egui memory.
+    serial: u64,
+    /// The panel has been laid out once, so its size can be measured.
+    warmed: bool,
+}
+
+impl Open {
+    fn id(&self) -> eframe::egui::Id {
+        eframe::egui::Id::unique(("node-editor", self.serial))
+    }
 }
 
 /// The editor that is open, if any.
 #[derive(Debug, Default)]
 pub struct Editors {
     open: Option<Open>,
+    opened: u64,
 }
 
 impl Editors {
@@ -68,10 +79,14 @@ impl Editors {
             FlowEditor::open(session, node).map(Editor::Flow)
         };
         let epoch = session.epoch();
+        self.opened += 1;
+        let serial = self.opened;
         self.open = editor.map(|editor| Open {
             editor,
             epoch,
             placed: None,
+            serial,
+            warmed: false,
         });
     }
 

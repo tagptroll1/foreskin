@@ -57,6 +57,41 @@ fn arrow(painter: &egui::Painter, tip: Pos2, panel: Rect) {
     ));
 }
 
+/// The framed, scrolling panel at `position`, as tall as its content up to `max_height`;
+/// returns its rect. `id` must be new for each open editor: egui remembers the size of an
+/// Area and the content size of a ScrollArea by id, and a size remembered from another
+/// editor would show this one cut short. `measuring` draws it invisible.
+pub(super) fn show_panel(
+    ctx: &egui::Context,
+    id: egui::Id,
+    position: Pos2,
+    measuring: bool,
+    max_height: f32,
+    content: impl FnOnce(&mut egui::Ui),
+) -> Rect {
+    egui::Area::new(id)
+        .order(Order::Middle)
+        .fixed_pos(position)
+        .show(ctx, |ui| {
+            if measuring {
+                ui.set_invisible();
+            }
+            // An Area hands its content only the size it had last frame, so content that grew
+            // (a Grid's first frame is a sizing pass, then real rows) would stay cut short.
+            ui.set_max_height(max_height.max(1.0) + 2.0 * f32::from(PADDING));
+            egui::Frame::new()
+                .fill(BACKGROUND)
+                .inner_margin(PADDING)
+                .show(ui, |ui| {
+                    egui::ScrollArea::vertical()
+                        .max_height(max_height.max(1.0))
+                        .show(ui, content);
+                });
+        })
+        .response
+        .rect
+}
+
 impl Editors {
     /// Draws the open editor over `viewer` (the canvas) and does what is clicked.
     pub fn show(
@@ -98,36 +133,25 @@ impl Editors {
             data: session.data(),
             textures,
         };
-        let area = egui::Area::new(egui::Id::unique("node-editor"))
-            .order(Order::Middle)
-            .fixed_pos(position)
-            .show(ctx, |ui| {
-                // Measured before it is shown, to be placed.
-                if fresh {
-                    ui.set_invisible();
-                }
-                egui::Frame::new()
-                    .fill(BACKGROUND)
-                    .inner_margin(PADDING)
-                    .show(ui, |ui| {
-                        let height = viewer.height() - 2.0 * (DEFAULT_MARGIN + i32::from(PADDING)) as f32;
-                        egui::ScrollArea::vertical()
-                            .max_height(height.max(1.0))
-                            .show(ui, |ui| match &open.editor {
-                                Editor::Recipe(editor) => {
-                                    ui.set_width(RECIPE_WIDTH);
-                                    recipe_commands = recipe::show(ui, editor, session, &mut painting);
-                                }
-                                Editor::Flow(editor) => {
-                                    ui.set_width(FLOW_WIDTH);
-                                    flow_commands = flow_view::show(ui, editor, session);
-                                }
-                            });
-                    });
-            });
-        let panel = area.response.rect;
+        let max_height = viewer.height() - 2.0 * (DEFAULT_MARGIN + i32::from(PADDING)) as f32;
+        let panel = show_panel(ctx, open.id(), position, fresh, max_height, |ui| match &open.editor {
+            Editor::Recipe(editor) => {
+                ui.set_width(RECIPE_WIDTH);
+                recipe_commands = recipe::show(ui, editor, session, &mut painting);
+            }
+            Editor::Flow(editor) => {
+                ui.set_width(FLOW_WIDTH);
+                flow_commands = flow_view::show(ui, editor, session);
+            }
+        });
 
         if fresh {
+            // The first frame of a new Area only lays it out; measure on the next one.
+            if !open.warmed {
+                open.warmed = true;
+                ctx.request_repaint();
+                return;
+            }
             let size = (panel.width().ceil() as i32, panel.height().ceil() as i32);
             open.placed = Some(match card {
                 Some(recipe) => {
@@ -200,4 +224,73 @@ fn draw_card(
     // The card draws its own arrow, left of itself.
     let anchor = pos2(area.left() - ARROW as f32, area.center().y);
     recipe_card(painter, data, &mut icon, recipe, anchor, abbreviate);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const MAX: f32 = 300.0;
+
+    /// One frame of the panel with `content` points of content; its rect.
+    fn frame(ctx: &egui::Context, id: egui::Id, measuring: bool, content: f32) -> Rect {
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1000.0, 800.0))),
+            ..Default::default()
+        };
+        let mut rect = Rect::NOTHING;
+        // `run_pass` repeats a pass egui asks to discard, as the app's frame loop does.
+        let mut output = ctx.run_pass(input, |ctx| {
+            rect = show_panel(ctx, id, pos2(10.0, 10.0), measuring, MAX, |ui| {
+                ui.set_width(100.0);
+                ui.allocate_space(vec2(100.0, content));
+            });
+        });
+        // No renderer takes the texture uploads; dropping them unhandled panics.
+        output.textures_delta.clear();
+        rect
+    }
+
+    /// What `Editors::show` does for a newly opened editor: lay it out, measure, show.
+    fn open(ctx: &egui::Context, serial: u64, content: f32) -> Rect {
+        let id = egui::Id::unique(("node-editor", serial));
+        frame(ctx, id, true, content);
+        let measured = frame(ctx, id, true, content);
+        let shown = frame(ctx, id, false, content);
+        assert_eq!(measured.height(), shown.height());
+        shown
+    }
+
+    fn expected(content: f32) -> f32 {
+        content.min(MAX) + 2.0 * f32::from(PADDING)
+    }
+
+    #[test]
+    fn every_open_fits_its_content_whatever_was_open_before() {
+        let ctx = egui::Context::default();
+        for (serial, content) in [(1, 60.0), (2, 250.0), (3, 20.0), (4, 900.0), (5, 120.0)] {
+            let rect = open(&ctx, serial, content);
+            assert!(
+                (rect.height() - expected(content)).abs() < 1.0,
+                "open {serial}: {} for {content}",
+                rect.height()
+            );
+        }
+    }
+
+    #[test]
+    fn content_growing_while_open_resizes_the_panel() {
+        let ctx = egui::Context::default();
+        let id = egui::Id::unique(("node-editor", 1u64));
+        open(&ctx, 1, 80.0);
+        let mut rect = Rect::NOTHING;
+        for _ in 0..3 {
+            rect = frame(&ctx, id, false, 200.0);
+        }
+        assert!((rect.height() - expected(200.0)).abs() < 1.0, "{}", rect.height());
+        for _ in 0..3 {
+            rect = frame(&ctx, id, false, 50.0);
+        }
+        assert!((rect.height() - expected(50.0)).abs() < 1.0, "{}", rect.height());
+    }
 }
