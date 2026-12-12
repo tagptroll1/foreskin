@@ -16,7 +16,12 @@
 //!
 //! What cannot be placed is spread over the supplies of its item in proportion to their rates
 //! as backed up. Belt loops are not solved: the component with one is left out and reported.
-//! Assumption: a side-load joins the flow of its target, with no limit per lane.
+//! Assumption: a side-load ([`Entry::SideLoad`](crate::belts::Entry)) fills only the lane on its
+//! side: at most `capacity / 2 - straight_in / 2` of the target belt (what comes straight in is
+//! spread evenly over both lanes), each side its own lane; the rest backs up. A curve (side into a
+//! belt with nothing behind it) fills the whole belt. Downstream of the joining tile only totals
+//! are tracked. The backward pass uses the straight flow the forward pass found, and the two are
+//! repeated (a few rounds at most) until that settles.
 //!
 //! Inserters between a belt and a block's machine are supplies and demands too, see
 //! [`inserter_flow`]. A demand without an item takes up to its rate of all items together, in

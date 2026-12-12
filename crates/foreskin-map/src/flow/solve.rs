@@ -5,10 +5,14 @@ use std::collections::BTreeSet;
 
 use super::model::{Demand, DemandResult, FlowError, FlowResult, NodeFlow, Supply, SupplyResult};
 use super::route::{Route, route};
-use crate::belts::{BeltGraph, Entry, Kind, NodeId, Origin, Side};
+use crate::belts::{BeltGraph, Edge, Entry, Kind, NodeId, Origin, Side};
 use crate::plan::Priority;
 
 const EPSILON: f64 = 1e-9;
+/// How often the backward and forward pass are repeated at most to settle the side-load lanes.
+/// Each round fixes the lane room one side-load deeper, so chains of that depth settle; beyond
+/// it the last round is returned (its totals still respect every lane limit).
+const SETTLE_ROUNDS: usize = 8;
 
 fn index(side: Side) -> usize {
     match side {
@@ -114,6 +118,8 @@ struct Solver<'a> {
     absorb: Vec<Vec<f64>>,
     /// Per node: what its downstream takes per second of all items together.
     absorb_total: Vec<f64>,
+    /// Per node: what the last forward pass found coming straight in (all items together).
+    straight: Vec<f64>,
     /// Per node, the demands on it with their item; `None` is any item.
     demands_at: Vec<Vec<(usize, Option<usize>)>>,
 }
@@ -145,13 +151,37 @@ impl Solver<'_> {
             .sum()
     }
 
+    /// What a side-load can add to a belt: half the belt less half of what comes straight in.
+    fn lane_room(&self, id: NodeId) -> f64 {
+        (self.capacity(id) / 2.0 - self.straight[id.0] / 2.0).max(0.0)
+    }
+
+    /// What the edge's target takes of an item through it: a side-load fills one lane.
+    fn edge_absorb(&self, edge: &Edge, item: usize) -> f64 {
+        let taken = self.absorb[edge.to.0][item];
+        if edge.entry == Entry::SideLoad {
+            taken.min(self.lane_room(edge.to))
+        } else {
+            taken
+        }
+    }
+
+    fn edge_absorb_total(&self, edge: &Edge) -> f64 {
+        let taken = self.absorb_total[edge.to.0];
+        if edge.entry == Entry::SideLoad {
+            taken.min(self.lane_room(edge.to))
+        } else {
+            taken
+        }
+    }
+
     /// What the two outputs of a splitter can take of an item.
     fn room(&self, id: NodeId, item: usize) -> [f64; 2] {
         let cap = self.capacity(id);
         let mut room = [0.0; 2];
         for edge in self.graph.successors(id) {
             if let Some(side) = edge.output {
-                room[index(side)] += self.absorb[edge.to.0][item];
+                room[index(side)] += self.edge_absorb(edge, item);
             }
         }
         [room[0].min(cap), room[1].min(cap)]
@@ -191,7 +221,7 @@ impl Solver<'_> {
                 let after: f64 = graph
                     .successors(id)
                     .iter()
-                    .map(|edge| self.absorb[edge.to.0][item])
+                    .map(|edge| self.edge_absorb(edge, item))
                     .sum();
                 (self.taken_here(id, item, demands) + after).min(node.piece.speed)
             };
@@ -200,13 +230,13 @@ impl Solver<'_> {
         let after: f64 = graph
             .successors(id)
             .iter()
-            .map(|edge| self.absorb_total[edge.to.0])
+            .map(|edge| self.edge_absorb_total(edge))
             .sum();
         self.absorb_total[id.0] = if node.piece.kind == Kind::Splitter {
             let mut sides = [0.0; 2];
             for edge in graph.successors(id) {
                 if let Some(side) = edge.output {
-                    sides[index(side)] += self.absorb_total[edge.to.0];
+                    sides[index(side)] += self.edge_absorb_total(edge);
                 }
             }
             let cap = node.piece.speed;
@@ -220,6 +250,27 @@ impl Solver<'_> {
 /// Solves the flows of a belt graph: what each belt carries of each item, what the splitters
 /// hand to each side, what the demands get and what the supplies cannot put out.
 pub fn solve(graph: &BeltGraph, supplies: &[Supply], demands: &[Demand]) -> FlowResult {
+    // The room of a side-load depends on what comes straight in, which only the forward pass
+    // knows; the passes are repeated with what it found until that settles.
+    let mut straight = vec![0.0; graph.len()];
+    let (mut result, mut found) = solve_once(graph, supplies, demands, &straight);
+    for _ in 1..SETTLE_ROUNDS {
+        let settled = found
+            .iter()
+            .zip(&straight)
+            .all(|(new, old)| (new - old).abs() <= EPSILON);
+        if settled {
+            break;
+        }
+        straight = found;
+        (result, found) = solve_once(graph, supplies, demands, &straight);
+    }
+    result
+}
+
+/// One backward and forward pass, with the straight flow per belt assumed for the side-load lanes;
+/// gives the result and the straight flow per belt it found.
+fn solve_once(graph: &BeltGraph, supplies: &[Supply], demands: &[Demand], straight: &[f64]) -> (FlowResult, Vec<f64>) {
     let count = graph.len();
     let items: Vec<String> = supplies
         .iter()
@@ -268,18 +319,20 @@ pub fn solve(graph: &BeltGraph, supplies: &[Supply], demands: &[Demand]) -> Flow
         items: items.clone(),
         absorb: vec![vec![0.0; items.len()]; count],
         absorb_total: vec![0.0; count],
+        straight: straight.to_vec(),
         demands_at,
     };
 
-    // Backward: what can be taken.
     let sorted: Vec<NodeId> = sorted.into_iter().filter(|&id| usable(id)).collect();
+    // Backward: what can be taken.
     for &id in sorted.iter().rev() {
         solver.fill_absorb(id, demands);
     }
 
-    // Forward: what flows. `inflow[node][side][item]`; belts use side 0.
+    // Forward: what flows. `inflow[node][slot][item]`, slots as in `slot_of`.
     let width = items.len();
-    let mut inflow = vec![vec![0.0; width * 2]; count];
+    let mut inflow = vec![vec![0.0; width * 4]; count];
+    let mut straight_found = vec![0.0; count];
     for supply in supplies {
         if let (Some(at), Some(item)) = (inflow.get_mut(supply.node.0), item_of(&supply.item))
             && usable(supply.node)
@@ -348,12 +401,32 @@ pub fn solve(graph: &BeltGraph, supplies: &[Supply], demands: &[Demand]) -> Flow
                     continue;
                 };
                 for item in 0..width {
-                    push(&mut inflow, edge.entry, edge.to, item, width, sides[index(side)][item]);
+                    push(
+                        &mut inflow,
+                        slot_of(graph, id, edge),
+                        edge.to,
+                        item,
+                        width,
+                        sides[index(side)][item],
+                    );
                 }
             }
             continue;
         }
 
+        // A side-load fills one lane: half the belt minus half of what comes straight in.
+        let straight: f64 = inflow[id.0][..width].iter().sum::<f64>().min(cap);
+        straight_found[id.0] = straight;
+        let room = (cap / 2.0 - straight / 2.0).max(0.0);
+        for lane in 2..4 {
+            let slots = lane * width..(lane + 1) * width;
+            let sum: f64 = inflow[id.0][slots.clone()].iter().sum();
+            let scale = if sum > EPSILON { (room / sum).min(1.0) } else { 0.0 };
+            for item in 0..width {
+                let value = inflow[id.0][lane * width + item] * scale;
+                inflow[id.0][item] += value;
+            }
+        }
         let mut carried: Vec<f64> = (0..width)
             .map(|item| inflow[id.0][item].min(solver.absorb[id.0][item]).max(0.0))
             .collect();
@@ -401,10 +474,11 @@ pub fn solve(graph: &BeltGraph, supplies: &[Supply], demands: &[Demand]) -> Flow
             }
             let left = (carried[item] + out[item]).max(0.0);
             if let Some(edge) = graph.successors(id).first() {
-                push(&mut inflow, edge.entry, edge.to, item, width, left);
+                push(&mut inflow, slot_of(graph, id, edge), edge.to, item, width, left);
             }
         }
     }
+    let found = straight_found;
 
     let mut supplies_result: Vec<SupplyResult> = supplies
         .iter()
@@ -455,19 +529,32 @@ pub fn solve(graph: &BeltGraph, supplies: &[Supply], demands: &[Demand]) -> Flow
             delivered: delivered[at],
         })
         .collect();
-    FlowResult {
+    let result = FlowResult {
         nodes,
         supplies: supplies_result,
         demands: demands_result,
         errors,
+    };
+    (result, found)
+}
+
+/// The slot of a node's inflow an edge adds to: 0 and 1 are the input sides of a splitter (belts
+/// use 0 for what comes straight in), 2 and 3 the two side-load lanes of a belt.
+fn slot_of(graph: &BeltGraph, from: NodeId, edge: &Edge) -> usize {
+    match edge.entry {
+        Entry::Splitter(side) => index(side),
+        Entry::SideLoad => {
+            let turned = match (graph.node(from), graph.node(edge.to)) {
+                (Some(from), Some(to)) => from.piece.direction == to.piece.direction.turned(),
+                _ => true,
+            };
+            if turned { 2 } else { 3 }
+        }
+        _ => 0,
     }
 }
 
-/// Adds flow to what a node takes in on an edge.
-fn push(inflow: &mut [Vec<f64>], entry: Entry, to: NodeId, item: usize, width: usize, amount: f64) {
-    let side = match entry {
-        Entry::Splitter(side) => index(side),
-        _ => 0,
-    };
-    inflow[to.0][side * width + item] += amount;
+/// Adds flow to what a node takes in on a slot.
+fn push(inflow: &mut [Vec<f64>], slot: usize, to: NodeId, item: usize, width: usize, amount: f64) {
+    inflow[to.0][slot * width + item] += amount;
 }

@@ -335,3 +335,132 @@ fn rates_are_shown_with_one_decimal() {
     assert_eq!(format_rate(3.75), "3.8");
     assert_eq!(format_rate(0.04), "0");
 }
+
+/// East belt 1 at 1,0 with belt 5 after it; belt 2 behind it, belt 3 side-loading from the north
+/// and belt 4 from the south, as listed in `with`.
+fn lane_layout(with: &[u32]) -> BeltGraph {
+    use PlanDirection::{East, North, South};
+    let all = [
+        belt(1, 1, 0, East),
+        belt(2, 0, 0, East),
+        belt(3, 1, -1, South),
+        belt(4, 1, 1, North),
+        belt(5, 2, 0, East),
+    ];
+    let pieces = all.into_iter().filter(
+        |piece| matches!(piece.origin, Origin::Planned(PlanId(id)) if id == 1 || id == 5 || with.contains(&id)),
+    );
+    BeltGraph::build(pieces.collect(), &[])
+}
+
+fn sink(graph: &BeltGraph) -> Demand {
+    Demand {
+        node: id_of(graph, 5),
+        item: None,
+        rate: None,
+    }
+}
+
+#[test]
+fn side_load_into_a_full_line_delivers_nothing() {
+    let graph = lane_layout(&[2, 3]);
+    let result = solved(
+        &graph,
+        &[
+            supply(&graph, 2, "iron-plate", 15.0),
+            supply(&graph, 3, "copper-plate", 15.0),
+        ],
+        &[sink(&graph)],
+    );
+    let target = result.node(id_of(&graph, 1)).unwrap();
+    near(target.total(), 15.0);
+    near(target.item("copper-plate"), 0.0);
+    near(result.supplies[0].backed_up, 0.0);
+    near(result.supplies[1].backed_up, 15.0);
+}
+
+#[test]
+fn side_load_with_nothing_behind_but_the_other_side_fills_one_lane() {
+    let graph = lane_layout(&[3, 4]);
+    let result = solved(&graph, &[supply(&graph, 3, "iron-plate", 15.0)], &[sink(&graph)]);
+    near(result.node(id_of(&graph, 1)).unwrap().total(), 7.5);
+    near(result.supplies[0].backed_up, 7.5);
+}
+
+#[test]
+fn side_load_adds_to_what_a_lane_has_room_for() {
+    let graph = lane_layout(&[2, 3]);
+    let result = solved(
+        &graph,
+        &[
+            supply(&graph, 2, "iron-plate", 6.0),
+            supply(&graph, 3, "copper-plate", 10.0),
+        ],
+        &[sink(&graph)],
+    );
+    near(result.node(id_of(&graph, 1)).unwrap().total(), 10.5);
+    near(result.supplies[0].backed_up, 0.0);
+    near(result.supplies[1].backed_up, 5.5);
+}
+
+#[test]
+fn side_loads_from_both_sides_get_a_lane_each() {
+    let graph = lane_layout(&[3, 4]);
+    let result = solved(
+        &graph,
+        &[
+            supply(&graph, 3, "iron-plate", 10.0),
+            supply(&graph, 4, "iron-plate", 10.0),
+        ],
+        &[sink(&graph)],
+    );
+    near(result.node(id_of(&graph, 1)).unwrap().total(), 15.0);
+    near(result.supplies[0].backed_up, 2.5);
+    near(result.supplies[1].backed_up, 2.5);
+}
+
+#[test]
+fn a_curve_fills_the_whole_belt() {
+    let graph = lane_layout(&[3]);
+    let result = solved(&graph, &[supply(&graph, 3, "iron-plate", 15.0)], &[sink(&graph)]);
+    near(result.node(id_of(&graph, 1)).unwrap().total(), 15.0);
+    near(result.supplies[0].backed_up, 0.0);
+}
+
+#[test]
+fn a_splitter_avoids_an_output_that_side_loads_into_a_full_line() {
+    use PlanDirection::{East, North};
+    // Belt 1 feeds splitter 10 at 1,0. Its left output (belt 2, turning north) side-loads into
+    // belt 4, which belt 5 keeps full; its right output is belt 3, a sink. Belt 6 ends the line.
+    let graph = BeltGraph::build(
+        vec![
+            belt(1, 0, 0, East),
+            splitter(10, 1, 0),
+            belt(2, 2, 0, North),
+            belt(3, 2, 1, East),
+            belt(4, 2, -1, East),
+            belt(5, 1, -1, East),
+            belt(6, 3, -1, East),
+        ],
+        &[],
+    );
+    let any = |id| Demand {
+        node: id_of(&graph, id),
+        item: None,
+        rate: None,
+    };
+    let result = solved(
+        &graph,
+        &[
+            supply(&graph, 1, "copper-plate", 15.0),
+            supply(&graph, 5, "iron-plate", 15.0),
+        ],
+        &[any(3), any(6)],
+    );
+    let splitter = result.node(id_of(&graph, 10)).unwrap();
+    near(splitter.splitter_out[0], 0.0);
+    near(splitter.splitter_out[1], 15.0);
+    near(result.node(id_of(&graph, 4)).unwrap().item("iron-plate"), 15.0);
+    near(result.supplies[0].backed_up, 0.0);
+    near(result.supplies[1].backed_up, 0.0);
+}
