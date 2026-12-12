@@ -19,4 +19,4 @@ pub use order::{DrawLayer, draw_layer, sort_for_drawing};
 pub use raster::{entity_color, entity_pixels, tile_color, tile_pixels};
 pub use shape::{entity_box, map_box, turned_box};
 pub use surfaces::{SurfaceEntry, surface_order};
-pub use visible::{WorldRect, chunk_rect, start_position, surface_bounds, visible_chunks};
+pub use visible::{ChunkRange, WorldRect, chunk_rect, regrown_range, start_position, surface_bounds, visible_chunks};

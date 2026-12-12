@@ -13,6 +13,7 @@ mod toolbar;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use eframe::egui::{self, Align2, Color32, FontId, Sense};
 use foreskin_data::import::savefile::{SaveReadContext, default_save_location};
@@ -32,6 +33,8 @@ use crate::presets::PresetEnv;
 
 pub use self::plan::{GraphInfo, RecipeRequest, SaveChange, save_change};
 
+/// Drawing slower than this is logged, with the time of each layer.
+const SLOW_FRAME: Duration = Duration::from_millis(16);
 const NOTHING_CHARTED: &str = "Nothing is charted on any surface of this save, so there is no map to show.";
 pub const NOT_LOADED: &str = "Map not loaded. Use Load map... to show the save.";
 
@@ -161,7 +164,10 @@ impl OpenMap {
         }
 
         let painter = ui.painter_at(area);
+        let started = Instant::now();
+        self.entities.textures_mut().begin_frame();
         self.tiles.paint(&painter, &self.map.snapshot, surface, camera, area);
+        let tiles_done = Instant::now();
         let frame = Frame {
             painter: &painter,
             camera,
@@ -171,11 +177,22 @@ impl OpenMap {
         if camera.scale >= DETAIL_SCALE {
             self.entities.paint(frame, &self.map, self.surface);
         }
+        let entities_done = Instant::now();
         let pointer = response.hover_pos().map(|cursor| camera.to_world(area, cursor));
         if let Some(plan) = plan.as_deref() {
             let sprites = Some(self.entities.textures_mut());
             plan::paint(planner, frame, Some(&self.map), sprites, plan, site, pointer);
             plan::paint_status(planner, &painter, area);
+        }
+        let finished = Instant::now();
+        if finished - started > SLOW_FRAME {
+            let ms = |from: Instant, to: Instant| (to - from).as_millis();
+            log::debug!(
+                "map frame: tiles {} ms, entities {} ms, plan {} ms",
+                ms(started, tiles_done),
+                ms(tiles_done, entities_done),
+                ms(entities_done, finished)
+            );
         }
         if let Some(point) = pointer {
             let planned = plan.as_deref();

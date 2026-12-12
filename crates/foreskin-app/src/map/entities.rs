@@ -9,16 +9,20 @@ use eframe::egui::{
 };
 use foreskin_data::icons::{IconEntry, decode_png};
 use foreskin_data::model::DataCache;
-use foreskin_map::geometry::{CHUNK_SIZE, ChunkPosition, Position};
+use foreskin_map::geometry::Position;
 use foreskin_map::snapshot::{Entity, EntityDetails, EntityId, EntityPrototype, SurfaceId};
 use foreskin_map::sprites::{Facing, SpriteImage, Variant, variants_of};
-use foreskin_map::view::{entity_box, entity_color, sort_for_drawing, visible_chunks};
+use foreskin_map::view::{ChunkRange, entity_box, entity_color, regrown_range, sort_for_drawing};
 
 use super::camera::{Camera, DETAIL_SCALE};
 use super::job::LoadedMap;
 
 /// How far a sprite may reach from its entity's position, in tiles.
 const SPRITE_REACH: f64 = 24.0;
+/// Chunks kept sorted beyond the needed ones, so that small pans do not sort again.
+const ORDER_MARGIN: i32 = 2;
+/// Sprite images decoded in one frame at most; the rest wait for the next.
+const SPRITE_UPLOADS_PER_FRAME: usize = 32;
 /// The share of an inserter's reach covered by the lower half of its arm.
 const HAND_BASE_SHARE: f64 = 0.55;
 
@@ -42,13 +46,30 @@ fn upload_sprite(ctx: &Context, sprite: &SpriteImage) -> Option<TextureHandle> {
 
 /// Textures of the sprites, decoded when first drawn. Keyed by the image, which variants share.
 #[derive(Default)]
-pub struct SpriteTextures(HashMap<usize, Option<TextureHandle>>);
+pub struct SpriteTextures {
+    textures: HashMap<usize, Option<TextureHandle>>,
+    /// Decodes done since the frame began.
+    decoded: usize,
+}
 
 impl SpriteTextures {
+    /// Starts a frame's decode budget. Called once a frame, not by `get`.
+    pub(super) fn begin_frame(&mut self) {
+        self.decoded = 0;
+    }
+
+    /// `None` for an image that failed to decode, or that waits for the budget of a later frame.
     pub(super) fn get(&mut self, ctx: &Context, image: &SpriteImage) -> Option<TextureId> {
         let key = std::ptr::from_ref(image) as usize;
-        let texture = self.0.entry(key).or_insert_with(|| upload_sprite(ctx, image));
-        texture.as_ref().map(TextureHandle::id)
+        if !self.textures.contains_key(&key) {
+            if self.decoded >= SPRITE_UPLOADS_PER_FRAME {
+                ctx.request_repaint();
+                return None;
+            }
+            self.decoded += 1;
+            self.textures.insert(key, upload_sprite(ctx, image));
+        }
+        self.textures.get(&key)?.as_ref().map(TextureHandle::id)
     }
 }
 
@@ -92,7 +113,7 @@ pub struct EntityLayer {
     /// The pictures of the entities drawn so far; finding the neighbours takes a while.
     variants: HashMap<EntityId, Vec<Variant>>,
     /// The chunks `order` holds the entities of.
-    chunks: Option<(ChunkPosition, ChunkPosition)>,
+    chunks: Option<ChunkRange>,
     /// In drawing order.
     order: Vec<EntityId>,
 }
@@ -132,12 +153,12 @@ impl EntityLayer {
             return;
         };
         let view = frame.camera.visible(frame.area).expanded(SPRITE_REACH);
-        // Entities are taken by whole chunks, so the order only changes when the chunks do.
-        let range = view.expanded(f64::from(CHUNK_SIZE)).chunk_range();
-        if self.chunks != Some(range) {
-            self.chunks = Some(range);
+        // Entities are taken by whole chunks around the view, and sorted again only once the view
+        // leaves them. Those outside the view are skipped below.
+        if let Some((first, last)) = regrown_range(self.chunks, view.chunk_range(), ORDER_MARGIN) {
+            self.chunks = Some((first, last));
             self.order.clear();
-            let found = visible_chunks(surface, view.expanded(f64::from(CHUNK_SIZE)));
+            let found = surface.chunks_between(first, last);
             self.order
                 .extend(found.flat_map(|chunk| chunk.entities.clone()).map(EntityId));
             sort_for_drawing(&map.snapshot, surface, &mut self.order);
@@ -267,6 +288,42 @@ mod tests {
         assert_eq!(angle(1.0, 0.0), FRAC_PI_2);
         assert_eq!(angle(0.0, 1.0), PI);
         assert_eq!(angle(-1.0, 0.0), -FRAC_PI_2);
+    }
+
+    fn tiny_sprite() -> SpriteImage {
+        let mut png = Vec::new();
+        image::RgbaImage::new(1, 1)
+            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .unwrap();
+        SpriteImage {
+            png,
+            width: 1,
+            height: 1,
+            size: [1.0, 1.0],
+            shift: [0.0, 0.0],
+        }
+    }
+
+    #[test]
+    fn sprites_are_decoded_within_a_budget_a_frame() {
+        let images: Vec<_> = (0..SPRITE_UPLOADS_PER_FRAME + 5).map(|_| tiny_sprite()).collect();
+        let mut sprites = SpriteTextures::default();
+        let ctx = Context::default();
+        let frame = |sprites: &mut SpriteTextures| {
+            let mut output = ctx.run_ui(eframe::egui::RawInput::default(), |ui| {
+                sprites.begin_frame();
+                for image in &images {
+                    sprites.get(ui.ctx(), image);
+                }
+            });
+            // Nothing paints here, so the uploads are not applied.
+            output.textures_delta.clear();
+        };
+        frame(&mut sprites);
+        assert_eq!(sprites.textures.len(), SPRITE_UPLOADS_PER_FRAME);
+        frame(&mut sprites);
+        assert_eq!(sprites.textures.len(), images.len());
+        assert!(sprites.textures.values().all(Option::is_some));
     }
 
     #[test]

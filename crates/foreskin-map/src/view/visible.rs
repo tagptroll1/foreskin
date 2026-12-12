@@ -45,6 +45,23 @@ impl WorldRect {
     }
 }
 
+/// First and last chunk, both included.
+pub type ChunkRange = (ChunkPosition, ChunkPosition);
+
+/// The range to hold when `needed` is not fully inside `held`: `needed` grown by `margin` chunks
+/// on every side, so that small pans do not ask again. `None` while `held` still covers it.
+pub fn regrown_range(held: Option<ChunkRange>, needed: ChunkRange, margin: i32) -> Option<ChunkRange> {
+    let inside = held.is_some_and(|(first, last)| {
+        first.x <= needed.0.x && first.y <= needed.0.y && needed.1.x <= last.x && needed.1.y <= last.y
+    });
+    (!inside).then(|| {
+        (
+            ChunkPosition::new(needed.0.x - margin, needed.0.y - margin),
+            ChunkPosition::new(needed.1.x + margin, needed.1.y + margin),
+        )
+    })
+}
+
 /// The tiles of a chunk.
 pub fn chunk_rect(position: ChunkPosition) -> WorldRect {
     let size = f64::from(CHUNK_SIZE);
@@ -108,6 +125,20 @@ mod tests {
             [(-1, -1), (0, -1), (0, 0), (1, 0), (0, 1)]
         );
         assert!(visible(&surface, rect((64.0, 64.0), (96.0, 96.0))).is_empty());
+    }
+
+    #[test]
+    fn the_held_range_is_regrown_only_when_left() {
+        let range = |a: (i32, i32), b: (i32, i32)| (ChunkPosition::new(a.0, a.1), ChunkPosition::new(b.0, b.1));
+        let needed = range((0, 0), (3, 3));
+        let held = regrown_range(None, needed, 2).unwrap();
+        assert_eq!(held, range((-2, -2), (5, 5)));
+        // Panning two chunks either way stays inside.
+        assert_eq!(regrown_range(Some(held), range((2, 2), (5, 5)), 2), None);
+        assert_eq!(regrown_range(Some(held), range((-2, -2), (1, 1)), 2), None);
+        // One more chunk leaves it.
+        let past = range((3, 0), (6, 3));
+        assert_eq!(regrown_range(Some(held), past, 2), Some(range((1, -2), (8, 5))));
     }
 
     #[test]
