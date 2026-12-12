@@ -4,14 +4,17 @@ use std::collections::BTreeMap;
 
 use eframe::egui::{self, Pos2, vec2};
 use foreskin_data::model::DataCache;
+use foreskin_map::belts;
 use foreskin_map::plan::{BlockId, PlanId, is_crafter, is_plannable};
 use foreskin_map::snapshot::MapSnapshot;
 use foreskin_map::view::NameKind;
 
-use super::{Edit, Planner, Tool};
+use super::{Edit, Planner, Tool, belt};
 use crate::map::hover::display_name;
 
 pub const PANEL_WIDTH: f32 = 240.0;
+/// The prototype type of belts, which are drawn by dragging.
+const BELT: &str = "transport-belt";
 const ICON: f32 = 16.0;
 
 /// A planned machine whose recipe is to be chosen.
@@ -53,6 +56,11 @@ pub(super) fn build_list(
     for prototype in snapshot.prototypes().iter().filter(|p| is_plannable(&p.kind)) {
         let named = |data: &DataCache| display_name(data, NameKind::Entity, &prototype.name);
         let shown = data.and_then(named).unwrap_or_else(|| prototype.name.clone());
+        let shown = if prototype.kind == BELT {
+            belts::label(&shown, prototype)
+        } else {
+            shown
+        };
         if shown.to_lowercase().contains(&search) || prototype.name.contains(&search) {
             let group = groups.entry(group_title(&prototype.kind)).or_default();
             group.push((shown, prototype.name.clone()));
@@ -145,6 +153,9 @@ fn selection(planner: &mut Planner, ui: &mut egui::Ui, edit: &mut Edit<'_>, data
             }
         });
     }
+    if belt::has_settings(edit.plan, edit.site.surface, id) {
+        output.changed |= belt::inspector(planner, ui, edit, data, id);
+    }
     ui.separator();
     output
 }
@@ -163,7 +174,7 @@ pub fn show(
     let groups = build_list(snapshot, data, &planner.search);
     let searching = !planner.search.is_empty();
     let held = match &planner.tool {
-        Tool::Place { name, .. } => Some(name.clone()),
+        Tool::Place { name, .. } | Tool::Belt { name, .. } => Some(name.clone()),
         Tool::Select | Tool::PlaceBlock(_) => None,
     };
     let mut picked = None;
@@ -192,7 +203,12 @@ pub fn show(
         }
     });
     if let Some(name) = picked {
-        planner.arm(&name);
+        let prototype = snapshot.prototype_id(&name).and_then(|id| snapshot.prototype(id));
+        if prototype.is_some_and(|prototype| prototype.kind == BELT) {
+            planner.arm_belt(&name);
+        } else {
+            planner.arm(&name);
+        }
     }
     output
 }

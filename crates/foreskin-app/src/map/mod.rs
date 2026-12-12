@@ -474,6 +474,7 @@ mod tests {
             direction: PlanDirection::East,
             recipe: None,
             size: (1, 1),
+            settings: None,
         };
         let mut plan = Plan::default();
         let surface = PlanSurface {

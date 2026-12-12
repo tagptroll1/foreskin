@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use super::commands::NewEntity;
 use super::model::{Plan, PlanDirection, PlanId};
 use super::rules::{PlanError, Site};
+use super::settings::Settings;
 use crate::geometry::TilePosition;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -17,6 +18,8 @@ struct Copied {
     direction: PlanDirection,
     #[serde(default)]
     recipe: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    settings: Option<Settings>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -40,6 +43,7 @@ impl Clipboard {
                 size: entity.size,
                 direction: entity.direction,
                 recipe: entity.recipe,
+                settings: entity.settings,
             })
             .collect();
         Some(Self { version: 1, entries })
@@ -68,6 +72,7 @@ impl Clipboard {
                     position: TilePosition::new(x, y),
                     direction: entry.direction,
                     recipe: entry.recipe.clone(),
+                    settings: entry.settings.clone(),
                 }
             })
             .collect()

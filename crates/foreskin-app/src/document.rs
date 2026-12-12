@@ -517,6 +517,7 @@ mod tests {
             position: TilePosition::new(x, 0),
             direction: PlanDirection::East,
             recipe: None,
+            settings: None,
         };
         document.plan_mut().place(site, entry).unwrap();
         document.refresh_dirty();

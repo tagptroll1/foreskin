@@ -69,7 +69,7 @@ pub(super) fn port_at(plan: &Plan, surface: &str, point: Position) -> Option<Por
 }
 
 /// The tile of a port of a block of the surface.
-fn port_tile(plan: &Plan, surface: &str, port: PortRef) -> Option<TilePosition> {
+pub(super) fn port_tile(plan: &Plan, surface: &str, port: PortRef) -> Option<TilePosition> {
     let block = plan.block(surface, port.block)?;
     let bounds = plan.block_bounds(surface, port.block)?;
     port_tiles(block, bounds).get(port.port as usize).copied()
@@ -83,6 +83,19 @@ pub(super) fn link_tiles(plan: &Plan, surface: &str, link: &PlanLink) -> Option<
         LinkTarget::Sink(marker) | LinkTarget::Source(marker) => marker.position,
     };
     Some((from, to))
+}
+
+/// The link whose end marker or middle is on the tile of the point.
+pub(super) fn link_index_at(plan: &Plan, surface: &str, point: Position) -> Option<usize> {
+    let tile = point.tile();
+    let hit = |link: &PlanLink| {
+        let Some((from, to)) = link_tiles(plan, surface, link) else {
+            return false;
+        };
+        let middle = TilePosition::new((from.x + to.x) / 2, (from.y + to.y) / 2);
+        to == tile || middle == tile
+    };
+    plan.links(surface).iter().position(hit)
 }
 
 impl Planner {

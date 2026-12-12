@@ -2,6 +2,7 @@
 //! them. The rules and commands are `foreskin_map::plan`; `input` reads egui, `panel` is the
 //! "Build" side panel and `paint` draws.
 
+mod belt;
 mod blocks;
 mod input;
 mod paint;
@@ -18,6 +19,7 @@ use foreskin_map::plan::{
 };
 use foreskin_map::view::WorldRect;
 
+use self::belt::BeltState;
 use self::blocks::BlockTool;
 pub use self::blocks::GraphInfo;
 pub use self::input::{View, handle};
@@ -54,6 +56,11 @@ pub enum Tool {
     },
     /// The machines of a graph node, placed as a block.
     PlaceBlock(Box<BlockTool>),
+    /// Belts drawn by dragging; `start` is the output port a belt is drawn from.
+    Belt {
+        name: String,
+        start: Option<PortRef>,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -66,6 +73,8 @@ enum Drag {
     Link { from: PortRef, to: Position },
     /// A port moved along the outline of its block.
     Port { port: PortRef, to: Position },
+    /// A belt path from one tile to another.
+    Belt { from: Position, to: Position },
 }
 
 /// The plan being edited and the surface it is shown on.
@@ -113,6 +122,8 @@ pub struct Planner {
     icons: EntityIcons,
     /// What the graph says of the blocks, from the app.
     info: GraphInfo,
+    /// What the belt tools keep.
+    belts: BeltState,
 }
 
 impl Planner {
@@ -122,6 +133,7 @@ impl Planner {
         self.selection.clear();
         self.drag = None;
         self.status = None;
+        self.belts.forget();
     }
 
     pub fn set_surface(&mut self, surface: &str) {
@@ -130,6 +142,7 @@ impl Planner {
             self.selection.clear();
             self.drag = None;
             self.status = None;
+            self.belts.forget();
         }
     }
 
@@ -147,6 +160,7 @@ impl Planner {
         self.selection.clear();
         self.drag = None;
         self.status = None;
+        self.belts.pending = None;
     }
 
     fn report<R>(&mut self, result: Result<R, PlanError>) -> Option<R> {
@@ -173,15 +187,25 @@ impl Planner {
 
     /// A left click; `extend` (Ctrl or Shift) adds to or takes from the selection.
     pub fn click(&mut self, edit: &mut Edit<'_>, point: Position, extend: bool) -> bool {
+        if matches!(self.tool, Tool::Place { .. })
+            && let Some(input) = self.belts.pending
+        {
+            return self.finish_underground(edit, input, point);
+        }
         match &self.tool {
             Tool::Place { name, direction } => {
                 let Some(entry) = NewEntity::at(edit.site, name, point, *direction) else {
                     return false;
                 };
                 let result = edit.apply(|plan, site| plan.place(site, entry));
-                self.report(result).is_some()
+                let placed = self.report(result);
+                if let Some(id) = placed {
+                    self.wait_for_output(edit.plan, id);
+                }
+                placed.is_some()
             }
             Tool::PlaceBlock(_) => self.place_block_at(edit, point),
+            Tool::Belt { .. } => self.finish_belt(edit, point, point),
             Tool::Select => {
                 self.status = None;
                 match edit.plan.entity_at(edit.site.surface, point) {
@@ -198,6 +222,11 @@ impl Planner {
     /// A left drag begins: on a planned entity it moves the selection, on empty ground it
     /// draws the selection rectangle.
     pub fn press(&mut self, plan: &Plan, point: Position, shift: bool) {
+        if matches!(self.tool, Tool::Belt { .. }) {
+            self.status = None;
+            self.drag = Some(Drag::Belt { from: point, to: point });
+            return;
+        }
         if self.tool != Tool::Select {
             return;
         }
@@ -218,8 +247,13 @@ impl Planner {
     }
 
     pub fn drag_to(&mut self, point: Position) {
-        if let Some(Drag::Select { to, .. } | Drag::Move { to, .. } | Drag::Link { to, .. } | Drag::Port { to, .. }) =
-            &mut self.drag
+        if let Some(
+            Drag::Select { to, .. }
+            | Drag::Move { to, .. }
+            | Drag::Link { to, .. }
+            | Drag::Port { to, .. }
+            | Drag::Belt { to, .. },
+        ) = &mut self.drag
         {
             *to = point;
         }
@@ -227,6 +261,13 @@ impl Planner {
 
     /// The drag ends at `point`; with the place tool that is a click.
     pub fn release(&mut self, edit: &mut Edit<'_>, point: Position, extend: bool) -> bool {
+        if matches!(self.tool, Tool::Belt { .. }) {
+            let from = match self.drag.take() {
+                Some(Drag::Belt { from, .. }) => from,
+                _ => point,
+            };
+            return self.finish_belt(edit, from, point);
+        }
         if self.tool != Tool::Select {
             return self.click(edit, point, extend);
         }
@@ -254,7 +295,7 @@ impl Planner {
             }
             Some(Drag::Link { from, to }) => self.finish_link(edit, from, to),
             Some(Drag::Port { port, to }) => self.finish_port_move(edit, port, to),
-            None => false,
+            Some(Drag::Belt { .. }) | None => false,
         }
     }
 
@@ -307,6 +348,7 @@ impl Planner {
     /// Esc or a right click: puts the tool down, else drops the drag, else the selection.
     pub fn escape(&mut self) {
         self.status = None;
+        self.belts.forget();
         if self.tool != Tool::Select {
             self.tool = Tool::Select;
         } else if self.drag.is_some() {
@@ -321,6 +363,9 @@ impl Planner {
         let Tool::Place { name, direction } = &self.tool else {
             return None;
         };
+        if self.belts.pending.is_some() {
+            return self.output_ghost(plan, site, point);
+        }
         let ghost = NewEntity::at(site, name, point, *direction)?.planned(PlanId(0));
         let free = site.check(plan, std::slice::from_ref(&ghost), &[]).is_ok();
         Some((ghost, free))

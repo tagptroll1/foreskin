@@ -13,6 +13,7 @@ pub mod footprint;
 pub mod look;
 pub mod model;
 pub mod rules;
+pub mod settings;
 
 #[cfg(test)]
 mod testing;
@@ -22,5 +23,6 @@ pub use clipboard::Clipboard;
 pub use commands::NewEntity;
 pub use footprint::Footprint;
 pub use look::{describe_planned, is_crafter, is_plannable, plan_variants};
-pub use model::{Plan, PlanDirection, PlanId, PlanSurface, PlannedEntity, SaveRef};
+pub use model::{BeltPort, Plan, PlanDirection, PlanId, PlanSurface, PlannedEntity, SaveRef};
 pub use rules::{PlanError, Site};
+pub use settings::{Priority, Settings, UndergroundKind};

@@ -4,6 +4,7 @@
 use super::footprint::{snap, turned_position};
 use super::model::{Plan, PlanDirection, PlanId, PlannedEntity};
 use super::rules::{PlanError, Site};
+use super::settings::Settings;
 use crate::geometry::{Position, TilePosition};
 use crate::view::WorldRect;
 
@@ -17,6 +18,8 @@ pub struct NewEntity {
     pub position: TilePosition,
     pub direction: PlanDirection,
     pub recipe: Option<String>,
+    /// Underground kind or splitter settings.
+    pub settings: Option<Settings>,
 }
 
 impl NewEntity {
@@ -32,6 +35,7 @@ impl NewEntity {
             position: snap(point, size, direction),
             direction,
             recipe: None,
+            settings: Settings::for_kind(&prototype.kind),
         })
     }
 
@@ -43,13 +47,14 @@ impl NewEntity {
             direction: self.direction,
             recipe: self.recipe.clone(),
             size: self.size,
+            settings: self.settings.clone(),
         }
     }
 }
 
 impl Plan {
     /// Adds new entries, all or none.
-    pub(super) fn add(&mut self, site: Site<'_>, entries: &[NewEntity]) -> Result<Vec<PlanId>, PlanError> {
+    pub(crate) fn add(&mut self, site: Site<'_>, entries: &[NewEntity]) -> Result<Vec<PlanId>, PlanError> {
         let first = self.next_id();
         let added: Vec<PlannedEntity> = entries
             .iter()
@@ -128,6 +133,7 @@ impl Plan {
         let found = self.surfaces.get_mut(surface).ok_or(PlanError::Unknown)?;
         let before = found.entities.len();
         found.entities.retain(|entity| !ids.contains(&entity.id));
+        found.belt_ports.retain(|joined| !ids.contains(&joined.belt));
         let removed = before - found.entities.len();
         self.forget_members(surface, ids);
         if self
@@ -148,6 +154,16 @@ impl Plan {
         let mut entities = found.into_iter().flat_map(|found| &mut found.entities);
         let entity = entities.find(|entity| entity.id == id);
         entity.ok_or(PlanError::Unknown)?.recipe = recipe;
+        Ok(())
+    }
+
+    /// Replaces the settings of an underground belt or splitter. A filter puts the output
+    /// priority on a side, see [`Settings::normalized`].
+    pub fn set_settings(&mut self, surface: &str, id: PlanId, settings: Option<Settings>) -> Result<(), PlanError> {
+        let found = self.surfaces.get_mut(surface);
+        let mut entities = found.into_iter().flat_map(|found| &mut found.entities);
+        let entity = entities.find(|entity| entity.id == id);
+        entity.ok_or(PlanError::Unknown)?.settings = settings.map(Settings::normalized);
         Ok(())
     }
 

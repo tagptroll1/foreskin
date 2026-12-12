@@ -243,6 +243,7 @@ mod tests {
             position: foreskin_map::geometry::TilePosition::new(0, 0),
             direction: foreskin_map::plan::PlanDirection::North,
             recipe: Some("iron-plate".into()),
+            settings: None,
         };
         let spec = GridSpec { columns: 3, gap: false };
         let placed = plan.place_block(site, &machine, 6, spec, "Stone furnace", &io);
@@ -320,6 +321,7 @@ mod tests {
             position: foreskin_map::geometry::TilePosition::new(0, 0),
             direction: foreskin_map::plan::PlanDirection::North,
             recipe: Some(placement.recipe.clone()),
+            settings: None,
         };
         let columns = foreskin_map::plan::block::default_columns(placement.count);
         let spec = GridSpec { columns, gap: true };

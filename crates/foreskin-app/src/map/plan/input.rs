@@ -1,13 +1,14 @@
 //! Pointer and keys on the map: left click and drag select, place and move; R rotates, Delete
 //! removes, Ctrl+G and Ctrl+Shift+G group and ungroup a block, Ctrl+C and Ctrl+V copy and
-//! paste, with a block in hand + and - change its columns and G its gap, Esc and a right click
+//! paste, with a block in hand + and - change its columns and G its gap, S makes the belt under
+//! the pointer a splitter, a right click on a link opens its menu, Esc and a right click
 //! put the tool down. Panning (middle and right drag) and zooming are `map::input`.
 
 use eframe::egui::{self, Event, Key, PointerButton, Pos2, Rect};
 use foreskin_data::model::DataCache;
 use foreskin_map::geometry::Position;
 
-use super::{Edit, Planner, Tool};
+use super::{Edit, Planner, Tool, belt};
 use crate::map::camera::Camera;
 
 /// Where on the screen the map is.
@@ -38,6 +39,7 @@ fn apply_event(
                 planner.delete(edit) || at.is_some_and(|at| planner.delete_link_at(edit, at))
             }
             Key::R if modifiers.is_none() => planner.rotate(edit),
+            Key::S if modifiers.is_none() => at.is_some_and(|at| planner.splitter_here(edit, at)),
             Key::G if modifiers.command && modifiers.shift => planner.ungroup(edit),
             Key::G if modifiers.command => planner.group(edit, data),
             Key::G if modifiers.is_none() => {
@@ -112,8 +114,12 @@ pub fn handle(
     {
         changed |= planner.click(edit, at, extend);
     }
-    if response.secondary_clicked() && planner.tool != Tool::Select {
-        planner.escape();
+    if response.secondary_clicked() {
+        if planner.tool != Tool::Select {
+            planner.escape();
+        } else if let (Some(at), Some(screen)) = (pointer, response.interact_pointer_pos()) {
+            planner.open_link_menu(edit.plan, at, screen);
+        }
     }
 
     if keys && ui.memory(|m| m.focused().is_none()) {
@@ -122,5 +128,6 @@ pub fn handle(
             changed |= apply_event(planner, ui.ctx(), edit, &found, at, data);
         }
     }
+    belt::show_link_menu(planner, ui.ctx(), edit.plan);
     changed
 }

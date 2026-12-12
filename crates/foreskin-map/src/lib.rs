@@ -5,6 +5,7 @@
 //! run exports the entity [`sprites`], cached per mod set. What the user plans on the map is a
 //! [`plan`].
 
+pub mod belts;
 pub mod cache;
 pub mod geometry;
 pub mod load;

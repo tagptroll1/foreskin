@@ -46,6 +46,8 @@ pub enum PlanError {
     Space(TilePosition),
     #[error("Uncharted at {}, {}", .0.x, .0.y)]
     Uncharted(TilePosition),
+    #[error("Too far: max {0} tiles")]
+    TooFar(u32),
     #[error("No such planned building")]
     Unknown,
     #[error(transparent)]

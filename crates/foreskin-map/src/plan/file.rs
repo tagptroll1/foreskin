@@ -62,6 +62,7 @@ mod tests {
             direction: PlanDirection::West,
             recipe: Some("iron-gear-wheel".into()),
             size: (3, 3),
+            settings: None,
         });
         plan
     }
@@ -115,6 +116,54 @@ mod tests {
         let json = to_json(&plan).unwrap();
         let value: serde_json::Value = serde_json::from_str(&json).unwrap();
         assert_eq!(value["surfaces"]["Nauvis Orbit"]["blocks"][0]["graph_node"], 14);
+        assert_eq!(from_json(&json).unwrap(), plan);
+    }
+
+    #[test]
+    fn splitter_settings_and_underground_kind_survive_the_round_trip() {
+        use super::super::block::{BlockId, PortRef};
+        use super::super::model::BeltPort;
+        use super::super::settings::{Priority, Settings, UndergroundKind};
+
+        let mut plan = plan();
+        let surface = plan.surfaces.get_mut("Nauvis Orbit").unwrap();
+        let extra = |id: u32, name: &str, settings: Settings| PlannedEntity {
+            id: PlanId(id),
+            name: name.into(),
+            position: at(id as i32, 0),
+            direction: PlanDirection::South,
+            recipe: None,
+            size: (1, 1),
+            settings: Some(settings),
+        };
+        let splitter = Settings::Splitter {
+            input_priority: Priority::Left,
+            output_priority: Priority::Right,
+            filter: Some("iron-plate".into()),
+        };
+        let output = Settings::Underground {
+            kind: UndergroundKind::Output,
+        };
+        surface.entities.push(extra(10, "splitter", splitter));
+        surface.entities.push(extra(11, "underground-belt", output));
+        let port = PortRef {
+            block: BlockId(2),
+            port: 1,
+        };
+        let belt = PlanId(10);
+        surface.belt_ports.push(BeltPort { port, belt });
+
+        let json = to_json(&plan).unwrap();
+        let value: serde_json::Value = serde_json::from_str(&json).unwrap();
+        let entities = &value["surfaces"]["Nauvis Orbit"]["entities"];
+        assert_eq!(entities[0].get("settings"), None);
+        assert_eq!(entities[1]["settings"]["type"], "splitter");
+        assert_eq!(entities[1]["settings"]["input_priority"], "left");
+        assert_eq!(entities[1]["settings"]["output_priority"], "right");
+        assert_eq!(entities[1]["settings"]["filter"], "iron-plate");
+        assert_eq!(entities[2]["settings"]["type"], "underground");
+        assert_eq!(entities[2]["settings"]["kind"], "output");
+        assert_eq!(value["version"], 1);
         assert_eq!(from_json(&json).unwrap(), plan);
     }
 

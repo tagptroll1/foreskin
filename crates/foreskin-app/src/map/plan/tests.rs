@@ -17,6 +17,7 @@ fn belt(x: i32) -> NewEntity {
         position: TilePosition::new(x, 0),
         direction: PlanDirection::North,
         recipe: None,
+        settings: None,
     }
 }
 
@@ -134,6 +135,7 @@ fn furnace(x: i32, recipe: Option<&str>) -> NewEntity {
         position: TilePosition::new(x, 10),
         direction: PlanDirection::North,
         recipe: recipe.map(Into::into),
+        settings: None,
     }
 }
 

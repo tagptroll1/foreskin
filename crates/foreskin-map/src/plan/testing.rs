@@ -34,6 +34,7 @@ pub(super) fn new_entity(name: &str, position: TilePosition) -> NewEntity {
         position,
         direction: PlanDirection::North,
         recipe: None,
+        settings: None,
     }
 }
 

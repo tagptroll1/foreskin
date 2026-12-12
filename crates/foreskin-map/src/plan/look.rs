@@ -1,6 +1,7 @@
 //! How planned entities are drawn and told about, and which prototypes can be planned.
 
 use super::model::PlannedEntity;
+use super::settings::{Settings, UndergroundKind};
 use crate::snapshot::{Entity, EntityDetails, MapSnapshot};
 use crate::sprites::{Links, Variant};
 use crate::view::{NameKind, describe, direction_name};
@@ -30,8 +31,10 @@ pub fn is_crafter(kind: &str) -> bool {
 /// The pictures of a planned entity, which has no neighbours to join.
 pub fn plan_variants(kind: &str, entity: &PlannedEntity) -> Vec<Variant> {
     let facing = entity.direction.facing();
+    let exit = matches!(entity.settings, Some(Settings::Underground { kind }) if kind == UndergroundKind::Output);
     vec![match kind {
         "transport-belt" => Variant::BeltStraight(facing),
+        "underground-belt" if exit => Variant::UndergroundOut(facing),
         "underground-belt" => Variant::UndergroundIn(facing),
         "pipe" | "infinity-pipe" => Variant::Pipe(Links::NONE),
         _ => Variant::Facing(facing),

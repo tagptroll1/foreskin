@@ -85,6 +85,7 @@ impl Plan {
         };
         for surface in self.surfaces.values_mut() {
             surface.links.retain(|link| !touches(link));
+            surface.belt_ports.retain(|joined| joined.port.block != block);
         }
     }
 }
