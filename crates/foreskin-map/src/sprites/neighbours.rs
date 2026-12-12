@@ -61,9 +61,8 @@ impl<'a> Map<'a> {
     /// The direction of travel of a belt on `side` of `tile` that outputs onto it.
     fn feeder(&self, tile: TilePosition, side: Facing) -> Option<Facing> {
         self.next_to(tile, side).find_map(|(kind, other)| {
-            let travel = Facing::of(other.direction);
-            let outputs = BELT_LIKE.contains(&kind) && !is_underground(other, UndergroundKind::Input);
-            (outputs && travel == side.opposite()).then_some(travel)
+            let entrance = is_underground(other, UndergroundKind::Input);
+            feeding_travel(kind, entrance, Facing::of(other.direction), side)
         })
     }
 
@@ -89,11 +88,7 @@ impl<'a> Map<'a> {
         let behind = self.feeder(tile, facing.opposite());
         let right = self.feeder(tile, facing.turned(1));
         let left = self.feeder(tile, facing.turned(3));
-        let body = match (behind, left, right) {
-            (None, Some(from), None) | (None, None, Some(from)) => Variant::BeltCurve { from, to: facing },
-            _ => Variant::BeltStraight(facing),
-        };
-        let mut variants = vec![body];
+        let mut variants = vec![belt_body(facing, behind, left, right)];
         if behind.or(left).or(right).is_none() {
             variants.push(Variant::BeltStart(facing));
         }
@@ -119,6 +114,25 @@ impl<'a> Map<'a> {
             "pipe-to-ground" => Facing::of(other.direction) == side.opposite(),
             _ => false,
         })
+    }
+}
+
+pub fn is_belt_like(kind: &str) -> bool {
+    BELT_LIKE.contains(&kind)
+}
+
+/// The travel of a neighbour on `side` of a tile if it outputs onto the tile: belt-like, not an
+/// underground entrance, and travelling towards the tile.
+pub fn feeding_travel(kind: &str, entrance: bool, travel: Facing, side: Facing) -> Option<Facing> {
+    (BELT_LIKE.contains(&kind) && !entrance && travel == side.opposite()).then_some(travel)
+}
+
+/// As in the game: a belt fed from exactly one side and not from behind turns the corner.
+/// Each feeder is the travel of the belt-like neighbour feeding from that side.
+pub fn belt_body(facing: Facing, behind: Option<Facing>, left: Option<Facing>, right: Option<Facing>) -> Variant {
+    match (behind, left, right) {
+        (None, Some(from), None) | (None, None, Some(from)) => Variant::BeltCurve { from, to: facing },
+        _ => Variant::BeltStraight(facing),
     }
 }
 

@@ -7,7 +7,7 @@ use eframe::egui::emath::Rot2;
 use eframe::egui::{Align2, Color32, FontId, Painter, Rect, Stroke, StrokeKind, vec2};
 use foreskin_data::model::DataCache;
 use foreskin_map::geometry::Position;
-use foreskin_map::plan::{Plan, PlannedEntity, Site, describe_planned, plan_variants};
+use foreskin_map::plan::{BeltTiles, Plan, PlannedEntity, Site, describe_planned, plan_variants};
 use foreskin_map::view::{NameKind, entity_color};
 
 use super::{Drag, Planner, Tool, belt, flow_labels, inserters, paint_blocks, spanned};
@@ -49,6 +49,7 @@ fn paint_entity(
     frame: Frame<'_>,
     pictures: &mut Pictures<'_>,
     entity: &PlannedEntity,
+    tiles: Option<&BeltTiles<'_>>,
     tint: Color32,
 ) {
     let center = entity.footprint().center();
@@ -59,7 +60,7 @@ fn paint_entity(
     if let (Some(map), Some(prototype), Some(sprites)) = (map, prototype, pictures.sprites.as_deref_mut())
         && frame.sprites_shown()
     {
-        for variant in plan_variants(&prototype.kind, entity) {
+        for variant in plan_variants(&prototype.kind, entity, tiles) {
             let Some(image) = map.sprites.get(&entity.name, variant) else {
                 continue;
             };
@@ -125,6 +126,12 @@ pub fn paint(
     pointer: Option<Position>,
 ) {
     let mut pictures = Pictures { map, sprites };
+    let kind_of = |name: &str| {
+        let snapshot = &map?.snapshot;
+        Some(snapshot.prototype(snapshot.prototype_id(name)?)?.kind.as_str())
+    };
+    let tiles = BeltTiles::new(plan.entities(site.surface), kind_of);
+    let tiles = Some(&tiles);
     let shown = frame.camera.visible(frame.area).expanded(8.0);
     let moving = planner.moving(plan, site);
     let held = |entity: &&PlannedEntity| moving.is_some() && planner.selection.contains(&entity.id);
@@ -132,7 +139,7 @@ pub fn paint(
         if !entity.footprint().world().intersects(shown) || held(&entity) {
             continue;
         }
-        paint_entity(&mut planner.icons, frame, &mut pictures, entity, PLANNED);
+        paint_entity(&mut planner.icons, frame, &mut pictures, entity, tiles, PLANNED);
         if planner.selection.contains(&entity.id) {
             outline(frame, entity, SELECTED);
         }
@@ -140,7 +147,7 @@ pub fn paint(
     if let Some((moved, free)) = moving {
         for entity in &moved {
             let tint = if free { GHOST } else { BLOCKED };
-            paint_entity(&mut planner.icons, frame, &mut pictures, entity, tint);
+            paint_entity(&mut planner.icons, frame, &mut pictures, entity, None, tint);
             outline(frame, entity, if free { SELECTED } else { Color32::RED });
         }
     }
@@ -154,7 +161,7 @@ pub fn paint(
             (BLOCKED, Color32::RED)
         };
         for ghost in &ghosts {
-            paint_entity(&mut planner.icons, frame, &mut pictures, ghost, tint);
+            paint_entity(&mut planner.icons, frame, &mut pictures, ghost, None, tint);
             outline(frame, ghost, edge);
         }
     }
@@ -165,7 +172,7 @@ pub fn paint(
         } else {
             (BLOCKED, Color32::RED)
         };
-        paint_entity(&mut planner.icons, frame, &mut pictures, &ghost, tint);
+        paint_entity(&mut planner.icons, frame, &mut pictures, &ghost, None, tint);
         outline(frame, &ghost, edge);
         inserters::paint_markers(frame, site, &ghost);
     }

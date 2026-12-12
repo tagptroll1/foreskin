@@ -22,7 +22,7 @@ pub use block::{Block, BlockError, BlockId, Flow, GridSpec, LinkTarget, PlanLink
 pub use clipboard::Clipboard;
 pub use commands::NewEntity;
 pub use footprint::Footprint;
-pub use look::{describe_planned, is_crafter, is_plannable, plan_variants};
+pub use look::{BeltTiles, describe_planned, is_crafter, is_plannable, plan_variants};
 pub use model::{BeltPort, Plan, PlanDirection, PlanId, PlanSurface, PlannedEntity, SaveRef};
 pub use rules::{PlanError, Site};
 pub use settings::{Priority, Settings, UndergroundKind};

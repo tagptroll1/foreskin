@@ -16,7 +16,7 @@ mod variant;
 pub use build::build;
 pub use cache::{SpriteImage, SpriteSet};
 pub use definition::{Definition, parse_definitions};
-pub use neighbours::variants_of;
+pub use neighbours::{belt_body, feeding_travel, is_belt_like, variants_of};
 pub use params::{Layer, layers};
 pub use plan::plan;
 pub use variant::{Facing, Links, Variant};
