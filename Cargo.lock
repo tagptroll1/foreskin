@@ -1355,6 +1355,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "foreskin-mcp"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "foreskin-app",
+ "foreskin-data",
+ "foreskin-graph",
+ "log",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "form_urlencoded"
 version = "1.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"

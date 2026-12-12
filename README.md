@@ -203,6 +203,41 @@ normal play) can be shown, but are best left off.
 transparent background and whether to limit it to the view. The grid is not exported. Images
 are raster, so very large graphs make very large files; export parts of a big factory instead.
 
+## MCP server
+
+`foreskin-mcp` lets an LLM client (Claude Code, Claude Desktop, ...) build production graphs:
+load a preset, search items and recipes, add and edit nodes, links, rates, assemblers, modules,
+beacons and fuel, solve, and save a `.fjson` you then open in Foreskin. It is a separate program
+speaking [MCP](https://modelcontextprotocol.io) over stdio; it has no link to a running app and
+only reads the app's settings (current preset, new graph defaults). Node graphs only, not the map.
+It logs to `foreskin-mcp.log` next to the app's log.
+
+```sh
+claude mcp add foreskin -- foreskin-mcp
+```
+
+From a checkout: `claude mcp add foreskin -- cargo run --release -q -p foreskin-mcp`.
+
+Tools (ids are the node and link numbers `get_graph` shows; items and recipes go by internal
+name; rates are in the graph's rate unit, named in every result):
+
+| Tool | Does |
+|---|---|
+| `list_presets` | Presets and the app's current one |
+| `new_graph`, `open_graph`, `save_graph` | Start, open or save the graph (one graph is open at a time) |
+| `search_items`, `search_recipes` | Find internal names; recipes with ingredients, products, time, machines |
+| `get_graph`, `solve` | All nodes, links, rates, errors and warnings (`solve` solves first) |
+| `add_node`, `add_link`, `delete_nodes`, `delete_link`, `auto_connect` | Build the graph |
+| `set_node` | Rate and rate type, direction, low priority, key node, position |
+| `set_recipe_node` | Assembler, fuel, modules, beacon and its modules, extra productivity |
+| `apply_fix` | A fix a node offers for an error or warning |
+| `perf_stats`, `perf_benchmark`, `perf_scale_graph` | Performance work: CPU, memory and time per tool call; timing of solve, view building, save and load; bigger graphs to stress them |
+
+Typical flow: `new_graph` -> `search_items` -> `add_node` a consumer of what you want and
+`set_node` its rate -> `add_node` recipe nodes connected to its inputs, going upstream ->
+`add_node` suppliers for raw resources -> `solve` -> `save_graph`. Ask for example "Plan
+60 electronic circuits a minute and save it to ~/circuits.fjson".
+
 ## Build
 
 Needs stable Rust, cmake and a C++ compiler (the HiGHS LP solver builds from source).
@@ -224,6 +259,7 @@ Test: `cargo test --workspace`. Lint: `cargo clippy --workspace --all-targets --
 | `crates/foreskin-data` | Factorio data model, preset loading and import, FOIC icon cache |
 | `crates/foreskin-graph` | Production graph, nodes, LP solver, `.fjson` saves |
 | `crates/foreskin-app` | egui desktop app (`foreskin` binary) |
+| `crates/foreskin-mcp` | MCP server for LLM clients (`foreskin-mcp` binary) |
 | `assets/` | Bundled presets, graphics, Factorio export mods (shipped next to the binary) |
 | `tests/fixtures/` | Test data from Foreman (Pyanodon / SE+Krastorio presets, sample graphs) |
 

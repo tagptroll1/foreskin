@@ -21,6 +21,7 @@ The C# source is upstream: <https://github.com/DanielKote/Foreman2> at rev
 | `foreskin-graph` | Graph + nodes (`graph`, `nodes`), selectors, solver (`solver`), `.fjson` saves (`save`), editing session (`session`) | egui |
 | `foreskin-map` | Planning map (Foreskin only): snapshot model and queries (`snapshot`), reading a save with the `foreskinmap` mod (`reader`), disk cache (`cache`), positions (`geometry`), entity sprites and their cache (`sprites`) | egui, graph |
 | `foreskin-app` | egui/eframe UI only: canvas, panels, forms, settings store | - |
+| `foreskin-mcp` | stdio MCP tool layer (`foreskin-mcp` binary, Foreskin only): hand-rolled JSON-RPC 2.0 (`protocol`), tool schemas (`schema`), tools over `Document`/`Session` (`tools`), timing and process numbers (`perf`). Reuses the app crate's `Document`, settings, paths and preset choice; reads the settings, never writes them | - |
 
 Logic that does not need egui lives in data/graph so it is unit-tested there.
 
@@ -56,7 +57,8 @@ connected-component split as `Models/Solver/*.cs`. Treat non-optimal status as "
   via `CARGO_MANIFEST_DIR`). Holds `presets/`, `graphics/`, `mods/`, `baseCustom.json`.
 - User data via the `directories` crate (`ProjectDirs::from("", "", "Foreskin")`):
   settings `config_dir/settings.json`, imported presets `data_dir/presets/`, log
-  `data_dir/foreskin.log`. Preset list = bundled + user presets (user wins on name clash).
+  `data_dir/foreskin.log` (`data_dir/foreskin-mcp.log` for the MCP server). Preset list =
+  bundled + user presets (user wins on name clash).
 - Settings: one serde struct with the same settings and defaults as
   `Properties/Settings.settings`, saved on change.
 - Map cache: `data_dir/maps/<save file stem>.fmapdata`, zstd-compressed serde JSON holding a
