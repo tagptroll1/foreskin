@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use super::Variant;
 
 /// Raised whenever sprites are made differently, so older caches are made again.
-const FORMAT: u32 = 1;
+const FORMAT: u32 = 2;
 /// Larger lengths in a file mean it is damaged.
 const MAX_LENGTH: u32 = 256 * 1024 * 1024;
 

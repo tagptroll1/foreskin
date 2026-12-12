@@ -103,18 +103,23 @@ pub fn plan(definition: &Definition) -> Vec<(Variant, Vec<Layer>)> {
         }
         kind @ ("underground-belt" | "loader" | "loader-1x1") => {
             let structure = graphics.get("structure");
-            let hood = |key: &str, facing: Facing| -> Option<Vec<Layer>> {
+            // The belt under it runs in `facing`; the structure frame is `frame`.
+            let hood = |key: &str, facing: Facing, frame: Facing| -> Option<Vec<Layer>> {
                 let mut found: Vec<Layer> = belt_under(graphics, facing, [0.0; 2]).into_iter().collect();
-                found.extend(layers(structure?.get(key)?, facing)?);
+                found.extend(layers(structure?.get(key)?, frame)?);
                 Some(found)
             };
             for facing in Facing::ALL {
                 if kind == "underground-belt" {
-                    add(Variant::UndergroundIn(facing), hood("direction_in", facing));
-                    add(Variant::UndergroundOut(facing), hood("direction_out", facing));
+                    // Assumption: the structure frames are keyed by the side the hood faces,
+                    // the opposite of the direction of travel (the entrance's hood is on the
+                    // travel side, the exit's on the back side), for both kinds.
+                    let frame = facing.turned(2);
+                    add(Variant::UndergroundIn(facing), hood("direction_in", facing, frame));
+                    add(Variant::UndergroundOut(facing), hood("direction_out", facing, frame));
                 } else {
                     // The export does not tell which way a loader moves items.
-                    add(Variant::Facing(facing), hood("direction_in", facing));
+                    add(Variant::Facing(facing), hood("direction_in", facing, facing));
                 }
             }
         }

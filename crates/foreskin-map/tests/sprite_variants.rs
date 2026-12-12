@@ -227,6 +227,46 @@ fn belt_rows_have_defaults_and_overrides() {
 }
 
 #[test]
+fn underground_hoods_face_against_travel() {
+    let belt = json!({"animation_set": {"filename": "belt", "size": 64, "direction_count": 20}});
+    let sides = |name: &str| {
+        json!({"north": {"filename": format!("{name}_n"), "size": 8},
+               "east": {"filename": format!("{name}_e"), "size": 8},
+               "south": {"filename": format!("{name}_s"), "size": 8},
+               "west": {"filename": format!("{name}_w"), "size": 8}})
+    };
+    let structure = json!({"direction_in": sides("in"), "direction_out": sides("out")});
+    let graphics = json!({"belt_animation_set": belt, "structure": structure});
+    let planned = plan(&definition("underground-belt", graphics));
+    assert_eq!(planned.len(), 8);
+    let names = |variant: Variant| -> Vec<String> {
+        let (_, layers) = planned.iter().find(|(v, _)| *v == variant).unwrap();
+        layers.iter().map(|l| l.filename.clone()).collect()
+    };
+    for (facing, hood) in [(East, "w"), (West, "e"), (North, "s"), (South, "n")] {
+        assert_eq!(
+            names(Variant::UndergroundIn(facing)),
+            ["belt".to_string(), format!("in_{hood}")]
+        );
+        assert_eq!(
+            names(Variant::UndergroundOut(facing)),
+            ["belt".to_string(), format!("out_{hood}")]
+        );
+    }
+    // The belt under the hood still runs in the direction of travel.
+    let (_, layers) = planned
+        .iter()
+        .find(|(v, _)| *v == Variant::UndergroundIn(East))
+        .unwrap();
+    assert_eq!(layers[0].y / layers[0].height, 0);
+    let (_, layers) = planned
+        .iter()
+        .find(|(v, _)| *v == Variant::UndergroundIn(North))
+        .unwrap();
+    assert_eq!(layers[0].y / layers[0].height, 2);
+}
+
+#[test]
 fn a_splitter_lies_on_two_belts() {
     let set = json!({"animation_set": {"filename": "belt", "size": 64, "direction_count": 20}});
     let structure = json!({"north": {"filename": "n", "size": 8}, "east": {"filename": "e", "size": 8}});
