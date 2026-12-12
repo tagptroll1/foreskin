@@ -140,6 +140,79 @@ fn a_slow_inserter_moves_its_maximum_and_says_what_the_machine_wants() {
     near(report.moved.unwrap(), INSERTER);
 }
 
+/// An inserter off the belt at 0,0 onto the ground at 0,5, outside every block.
+fn loose(max: f64) -> PlacedInserter {
+    PlacedInserter {
+        id: PlanId(401),
+        pickup: TilePosition::new(0, 0),
+        drop: TilePosition::new(0, 5),
+        max,
+    }
+}
+
+/// Solves a belt of 4 ending in a sink with the loose inserter on its first tile.
+fn loose_run(supplies: &[(&str, f64)], max: f64) -> (InserterReport, FlowResult, BeltGraph) {
+    let plan = furnace_row(1);
+    let graph = belt_row(4);
+    let mut belt_supplies = Vec::new();
+    for &(item, rate) in supplies {
+        belt_supplies.push(supply(&graph, 1, item, rate));
+    }
+    let supplies = belt_supplies;
+    let given = inserter_flow(&graph, &plan, SURFACE, &[loose(max)], &supplies, |_| 0.0);
+    assert_eq!((given.supplies.len(), given.demands.len()), (0, 1));
+    let mut sinks: Vec<_> = ["iron-ore", "copper-ore"]
+        .iter()
+        .map(|item| demand(&graph, 4, item, None))
+        .collect();
+    let offset = sinks.len();
+    sinks.extend(given.demands.clone());
+    let result = solved(&graph, &supplies, &sinks);
+    let report = given.reports(&result, 0, offset)[0];
+    (report, result, graph)
+}
+
+#[test]
+fn a_loose_inserter_takes_its_maximum_off_the_belt() {
+    let (report, result, graph) = loose_run(&[("iron-ore", 15.0)], 2.3);
+    near(report.moved.unwrap(), 2.3);
+    assert_eq!(report.wanted, None);
+    near(result.node(id_of(&graph, 1)).unwrap().total(), 15.0);
+    near(result.node(id_of(&graph, 4)).unwrap().total(), 12.7);
+}
+
+#[test]
+fn a_loose_inserter_takes_the_mix_in_proportion() {
+    let (report, result, graph) = loose_run(&[("iron-ore", 10.0), ("copper-ore", 5.0)], 3.0);
+    near(report.moved.unwrap(), 3.0);
+    let end = result.node(id_of(&graph, 4)).unwrap();
+    near(end.item("iron-ore"), 8.0);
+    near(end.item("copper-ore"), 4.0);
+}
+
+#[test]
+fn a_loose_inserter_on_an_empty_belt_moves_nothing() {
+    let (report, _, _) = loose_run(&[], 3.0);
+    near(report.moved.unwrap(), 0.0);
+}
+
+#[test]
+fn a_loose_inserter_alone_on_a_belt_carries_only_what_it_takes() {
+    let plan = furnace_row(1);
+    let graph = belt_row(1);
+    let supplies = [
+        supply(&graph, 1, "iron-ore", 10.0),
+        supply(&graph, 1, "copper-ore", 5.0),
+    ];
+    let given = inserter_flow(&graph, &plan, SURFACE, &[loose(3.0)], &supplies, |_| 0.0);
+    let result = solved(&graph, &supplies, &given.demands);
+    let flow = result.node(id_of(&graph, 1)).unwrap();
+    near(flow.item("iron-ore"), 2.0);
+    near(flow.item("copper-ore"), 1.0);
+    near(given.reports(&result, 0, 0)[0].moved.unwrap(), 3.0);
+    near(result.supplies[0].backed_up + result.supplies[1].backed_up, 12.0);
+}
+
 #[test]
 fn an_output_inserter_puts_the_product_on_the_belt_and_others_only_have_a_maximum() {
     let plan = furnace_row(2);

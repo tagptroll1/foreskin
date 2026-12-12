@@ -4,7 +4,9 @@
 //! Assumptions: an inserter wants what its machine needs of the item, the block's port rate over
 //! the member count, shared by the inserters of that machine, never more than its own maximum.
 //! When a recipe has several ingredients on the belt, it takes them in the recipe's ratio. An
-//! inserter between anything else (machine to machine, a chest, the ground) only has its maximum.
+//! inserter that picks up from a planned belt and does not drop into a machine of a block (a
+//! chest, the ground, a built entity) takes its maximum off the belt, of all items in proportion
+//! to what arrives. Any other inserter (machine to machine) only has its maximum.
 
 use std::collections::{HashMap, HashSet};
 
@@ -144,6 +146,18 @@ pub fn inserter_flow(
             supplies: Vec::new(),
             demands: Vec::new(),
         };
+        if job.is_none()
+            && let Some(node) = belt_at(inserter.pickup)
+        {
+            // Off a belt into a chest, the ground or a machine outside the blocks: it takes what
+            // it can of whatever the belt carries.
+            used.demands.push(found.demands.len());
+            found.demands.push(Demand {
+                node,
+                item: None,
+                rate: Some(inserter.max),
+            });
+        }
         if let Some(job) = job
             && let Some(block) = blocks.get(job.block)
         {
@@ -169,7 +183,7 @@ pub fn inserter_flow(
                             used.demands.push(found.demands.len());
                             found.demands.push(Demand {
                                 node,
-                                item,
+                                item: Some(item),
                                 rate: Some(rate),
                             });
                         }

@@ -19,7 +19,9 @@
 //! Assumption: a side-load joins the flow of its target, with no limit per lane.
 //!
 //! Inserters between a belt and a block's machine are supplies and demands too, see
-//! [`inserter_flow`].
+//! [`inserter_flow`]. A demand without an item takes up to its rate of all items together, in
+//! proportion to what arrives; planned inserters off a belt into anything but a block machine are
+//! such demands at their maximum.
 
 mod inserters;
 mod model;

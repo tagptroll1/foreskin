@@ -46,7 +46,7 @@ pub(super) fn supply(graph: &BeltGraph, id: u32, item: &str, rate: f64) -> Suppl
 pub(super) fn demand(graph: &BeltGraph, id: u32, item: &str, rate: Option<f64>) -> Demand {
     Demand {
         node: id_of(graph, id),
-        item: item.into(),
+        item: Some(item.into()),
         rate,
     }
 }

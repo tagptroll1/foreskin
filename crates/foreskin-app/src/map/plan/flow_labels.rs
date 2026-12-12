@@ -12,7 +12,7 @@ use foreskin_map::belts::{BeltGraph, Kind, NodeId, Side, side_of};
 use foreskin_map::flow::{Demand, FlowResult, InserterReport, Supply, format_rate, inserter_flow, solve};
 use foreskin_map::geometry::{Position, TilePosition};
 use foreskin_map::inserter::{self, PlacedInserter, rate_text as per_second};
-use foreskin_map::plan::{LinkTarget, Plan, PortKind, PortRef, Site};
+use foreskin_map::plan::{LinkTarget, Plan, PortKind, PortRef, Priority, Site};
 
 use super::blocks::{GraphInfo, port_tile};
 use super::{Planner, belt};
@@ -137,7 +137,7 @@ fn inputs(graph: &BeltGraph, plan: &Plan, surface: &str, info: &GraphInfo) -> In
             PortKind::Input => {
                 found.demands.push(Demand {
                     node: id,
-                    item: port.flow.name.clone(),
+                    item: Some(port.flow.name.clone()),
                     rate: Some(rate),
                 });
                 found.demand_at.push(at);
@@ -158,7 +158,7 @@ fn inputs(graph: &BeltGraph, plan: &Plan, surface: &str, info: &GraphInfo) -> In
                 if let Some(node) = belt_at(marker.position) {
                     found.demands.push(Demand {
                         node,
-                        item: marker.flow.name.clone(),
+                        item: Some(marker.flow.name.clone()),
                         rate: None,
                     });
                     found.demand_at.push(center(marker.position));
@@ -236,9 +236,15 @@ fn splitter_labels(graph: &BeltGraph, result: &FlowResult, labels: &mut Vec<Labe
         let Some(flow) = result.node(id).filter(|_| node.piece.kind == Kind::Splitter) else {
             continue;
         };
+        let overflow = match node.piece.output_priority {
+            Priority::None => None,
+            Priority::Left => Some(1),
+            Priority::Right => Some(0),
+        };
         for (index, side) in [(0, Side::Left), (1, Side::Right)] {
             let carried = flow.splitter_out[index];
-            if carried <= EPSILON {
+            let is_overflow = overflow == Some(index);
+            if carried <= EPSILON && !is_overflow {
                 continue;
             }
             let Some(tile) = node
@@ -249,7 +255,11 @@ fn splitter_labels(graph: &BeltGraph, result: &FlowResult, labels: &mut Vec<Labe
             else {
                 continue;
             };
-            let (text, color) = ratio(carried, flow.capacity);
+            let (text, color) = if is_overflow {
+                (format!("overflow {}/s", format_rate(carried.max(0.0))), NORMAL)
+            } else {
+                ratio(carried, flow.capacity)
+            };
             labels.push(Label {
                 at: center(tile),
                 dy: 0.0,
@@ -439,6 +449,17 @@ mod tests {
     /// run on along y 0 and y 1 to x 5, as the app plans them and builds the graph from the plan.
     /// `sinks` says on which of them a sink marker stands.
     fn labels_after_splitter(priority: Priority, sinks: [bool; 2]) -> Vec<Label> {
+        labels_after_splitter_with(priority, sinks, 45.0, None)
+    }
+
+    /// As [`labels_after_splitter`], with the block putting out `supplied` and, when `taken` is
+    /// given, an input port of the block on the end of the upper output taking that much.
+    fn labels_after_splitter_with(
+        priority: Priority,
+        sinks: [bool; 2],
+        supplied: f64,
+        taken: Option<f64>,
+    ) -> Vec<Label> {
         let snapshot = map();
         let site = Site {
             surface: SURFACE,
@@ -466,16 +487,26 @@ mod tests {
             filter: None,
         };
         place("splitter", (2, 1), 3, 0, Some(settings));
+        let mut ends = Vec::new();
         for (x, y) in [(4, 0), (5, 0), (4, 1), (5, 1)] {
-            place("belt", (1, 1), x, y, None);
+            ends.push(place("belt", (1, 1), x, y, None));
         }
-        let belt_ports = [BeltPort {
+        let mut belt_ports = vec![BeltPort {
             port: PortRef {
                 block: BlockId(1),
                 port: 0,
             },
             belt: first,
         }];
+        if taken.is_some() {
+            belt_ports.push(BeltPort {
+                port: PortRef {
+                    block: BlockId(1),
+                    port: 1,
+                },
+                belt: ends[1],
+            });
+        }
         let graph = BeltGraph::build(planned_pieces(&snapshot, plan.entities(SURFACE)), &belt_ports);
         let port = |kind| Port {
             kind,
@@ -507,12 +538,12 @@ mod tests {
             recipe: None,
             machine: None,
             graph_node: None,
-            ports: vec![port(PortKind::Output)],
+            ports: vec![port(PortKind::Output), port(PortKind::Input)],
         });
         surface.links = links;
-        surface.belt_ports = belt_ports.to_vec();
+        surface.belt_ports = belt_ports.clone();
         let mut info = GraphInfo::default();
-        info.rates.insert(BlockId(1), vec![45.0]);
+        info.rates.insert(BlockId(1), vec![supplied, taken.unwrap_or(0.0)]);
         compute(&graph, &plan, SURFACE, &info, &[])
     }
 
@@ -537,7 +568,17 @@ mod tests {
     fn output_priority_sends_everything_to_its_side() {
         let labels = labels_after_splitter(Priority::Left, [true, true]);
         assert_eq!(row(&labels, 0.0), ["45/45", "45/45", "45/45"], "{labels:?}");
-        assert_eq!(row(&labels, 1.0), Vec::<String>::new(), "{labels:?}");
+        assert_eq!(row(&labels, 1.0), ["overflow 0/s"], "{labels:?}");
+    }
+
+    #[test]
+    fn overflow_shows_what_the_priority_side_cannot_take() {
+        // 15 supplied, the priority (upper) side takes 10 of it with an input port.
+        let labels = labels_after_splitter_with(Priority::Left, [false, true], 15.0, Some(10.0));
+        assert_eq!(row(&labels, 1.0), ["overflow 5/s", "5/45"], "{labels:?}");
+        // The priority side takes all of it.
+        let labels = labels_after_splitter_with(Priority::Left, [false, true], 15.0, Some(15.0));
+        assert_eq!(row(&labels, 1.0)[0], "overflow 0/s", "{labels:?}");
     }
 
     #[test]

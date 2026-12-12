@@ -13,11 +13,12 @@ pub struct Supply {
     pub rate: f64,
 }
 
-/// An item a belt end takes off, per second; `None` takes all it gets.
+/// An item a belt end takes off, per second; `None` takes all it gets. Without an item it takes
+/// up to `rate` of all items together, in proportion to what arrives.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Demand {
     pub node: NodeId,
-    pub item: String,
+    pub item: Option<String>,
     pub rate: Option<f64>,
 }
 
