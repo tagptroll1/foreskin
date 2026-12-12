@@ -3,6 +3,7 @@
 use eframe::egui;
 use foreskin_data::model::{DataCache, DataObject};
 use foreskin_map::geometry::Position;
+use foreskin_map::inserter::{HandSizes, max_line, max_rate};
 use foreskin_map::snapshot::{MapSnapshot, SurfaceId};
 use foreskin_map::view::{NameKind, describe, entity_at};
 
@@ -22,13 +23,28 @@ pub(super) fn display_name(data: &DataCache, kind: NameKind, name: &str) -> Opti
 }
 
 /// The entity at a point, else the tile; nothing off the charted world.
-pub fn lines(snapshot: &MapSnapshot, surface: SurfaceId, point: Position, data: Option<&DataCache>) -> Vec<String> {
+pub fn lines(
+    snapshot: &MapSnapshot,
+    surface: SurfaceId,
+    point: Position,
+    data: Option<&DataCache>,
+    hands: HandSizes,
+) -> Vec<String> {
     let Some(charted) = snapshot.surface(surface) else {
         return Vec::new();
     };
     let display = |kind: NameKind, name: &str| data.and_then(|data| display_name(data, kind, name));
     match entity_at(snapshot, charted, point).and_then(|id| charted.entity(id)) {
-        Some(entity) => describe(snapshot, entity, &display),
+        Some(entity) => {
+            let mut lines = describe(snapshot, entity, &display);
+            // No flow is solved for built inserters: what they can move, by the setting or their
+            // own override.
+            let prototype = snapshot.prototype(entity.prototype);
+            if let Some(inserter) = prototype.and_then(|prototype| prototype.inserter) {
+                lines.push(max_line(max_rate(&inserter, hands, entity.details.hand_override())));
+            }
+            lines
+        }
         None => snapshot
             .tile_at(surface, point.tile())
             .map(|tile| tile.name.clone())

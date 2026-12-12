@@ -20,6 +20,12 @@ pub enum Settings {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         filter: Option<String>,
     },
+    /// A planned inserter; without settings it uses the app's hand size setting.
+    Inserter {
+        /// Items per swing instead of the setting.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        hand_size: Option<u32>,
+    },
 }
 
 impl Settings {
@@ -55,7 +61,18 @@ impl Settings {
                 output_priority: Priority::Left,
                 filter: Some(filter),
             },
+            Self::Inserter { hand_size } => Self::Inserter {
+                hand_size: hand_size.map(|size| size.clamp(1, crate::inserter::MAX_HAND_SIZE)),
+            },
             other => other,
+        }
+    }
+
+    /// The hand size override of an inserter's settings.
+    pub fn hand_size(settings: Option<&Self>) -> Option<u32> {
+        match settings {
+            Some(Self::Inserter { hand_size }) => *hand_size,
+            _ => None,
         }
     }
 

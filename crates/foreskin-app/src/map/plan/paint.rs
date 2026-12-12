@@ -10,7 +10,7 @@ use foreskin_map::geometry::Position;
 use foreskin_map::plan::{Plan, PlannedEntity, Site, describe_planned, plan_variants};
 use foreskin_map::view::{NameKind, entity_color};
 
-use super::{Drag, Planner, Tool, belt, flow_labels, paint_blocks, spanned};
+use super::{Drag, Planner, Tool, belt, flow_labels, inserters, paint_blocks, spanned};
 use crate::map::entities::{EntityIcons, Frame, SpriteTextures, full_uv, paint_hand};
 use crate::map::hover::display_name;
 use crate::map::job::LoadedMap;
@@ -167,6 +167,7 @@ pub fn paint(
         };
         paint_entity(&mut planner.icons, frame, &mut pictures, &ghost, tint);
         outline(frame, &ghost, edge);
+        inserters::paint_markers(frame, site, &ghost);
     }
     if let Some(Drag::Select { from, to }) = planner.drag {
         let rect = frame.camera.screen_rect(frame.area, spanned(from, to));
@@ -208,5 +209,7 @@ pub fn tooltip(
     let id = plan.entity_at(site.surface, point)?;
     let entity = plan.entity(site.surface, id)?;
     let display = |kind: NameKind, name: &str| data.and_then(|data| display_name(data, kind, name));
-    Some(describe_planned(site.map, entity, &display))
+    let mut lines = describe_planned(site.map, entity, &display);
+    lines.extend(inserters::tooltip_line(site, entity, planner.hands()));
+    Some(lines)
 }

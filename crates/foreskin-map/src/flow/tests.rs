@@ -23,7 +23,7 @@ fn piece(id: u32, kind: Kind, tile: (i32, i32), direction: PlanDirection, belt_s
     }
 }
 
-fn belt(id: u32, x: i32, y: i32, direction: PlanDirection) -> Piece {
+pub(super) fn belt(id: u32, x: i32, y: i32, direction: PlanDirection) -> Piece {
     piece(id, Kind::Belt, (x, y), direction, YELLOW)
 }
 
@@ -31,11 +31,11 @@ fn splitter(id: u32, x: i32, y: i32) -> Piece {
     piece(id, Kind::Splitter, (x, y), PlanDirection::East, YELLOW)
 }
 
-fn id_of(graph: &BeltGraph, id: u32) -> NodeId {
+pub(super) fn id_of(graph: &BeltGraph, id: u32) -> NodeId {
     graph.node_of(Origin::Planned(PlanId(id))).unwrap()
 }
 
-fn supply(graph: &BeltGraph, id: u32, item: &str, rate: f64) -> Supply {
+pub(super) fn supply(graph: &BeltGraph, id: u32, item: &str, rate: f64) -> Supply {
     Supply {
         node: id_of(graph, id),
         item: item.into(),
@@ -43,7 +43,7 @@ fn supply(graph: &BeltGraph, id: u32, item: &str, rate: f64) -> Supply {
     }
 }
 
-fn demand(graph: &BeltGraph, id: u32, item: &str, rate: Option<f64>) -> Demand {
+pub(super) fn demand(graph: &BeltGraph, id: u32, item: &str, rate: Option<f64>) -> Demand {
     Demand {
         node: id_of(graph, id),
         item: item.into(),
@@ -51,7 +51,7 @@ fn demand(graph: &BeltGraph, id: u32, item: &str, rate: Option<f64>) -> Demand {
     }
 }
 
-fn near(found: f64, wanted: f64) {
+pub(super) fn near(found: f64, wanted: f64) {
     assert!((found - wanted).abs() < 1e-6, "{found} is not {wanted}");
 }
 
@@ -65,7 +65,7 @@ fn split_layout(splitter: Piece) -> BeltGraph {
     )
 }
 
-fn solved(graph: &BeltGraph, supplies: &[Supply], demands: &[Demand]) -> FlowResult {
+pub(super) fn solved(graph: &BeltGraph, supplies: &[Supply], demands: &[Demand]) -> FlowResult {
     let result = solve(graph, supplies, demands);
     assert!(result.errors.is_empty(), "{:?}", result.errors);
     result

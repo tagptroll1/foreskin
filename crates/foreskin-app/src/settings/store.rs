@@ -22,7 +22,14 @@ pub fn grid_unit(index: i32) -> i32 {
 
 /// Settings Foreman does not have.
 #[cfg(test)]
-const FORESKIN_ONLY: [&str; 1] = ["LastMapSave"];
+const FORESKIN_ONLY: [&str; 3] = ["LastMapSave", "InserterHandSize", "BulkInserterHandSize"];
+
+/// The hand sizes a setting may have.
+pub const HAND_SIZES: std::ops::RangeInclusive<u32> = 1..=255;
+
+fn one() -> u32 {
+    1
+}
 
 /// Same names and defaults as `Settings.settings`, then Foreskin's own.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -81,6 +88,10 @@ pub struct Settings {
     pub annot_shape_border_width: i32,
     /// The save the map view loaded last.
     pub last_map_save: String,
+    /// Items one normal inserter carries per swing, for the map's throughput numbers.
+    pub inserter_hand_size: u32,
+    /// The same for bulk inserters.
+    pub bulk_inserter_hand_size: u32,
 }
 
 impl Default for Settings {
@@ -131,6 +142,8 @@ impl Default for Settings {
             annot_shape_border_color_argb: -600_016_676,
             annot_shape_border_width: 2,
             last_map_save: String::new(),
+            inserter_hand_size: one(),
+            bulk_inserter_hand_size: one(),
         }
     }
 }
@@ -158,6 +171,9 @@ impl Settings {
         // C# throws on a dropdown position that does not exist.
         self.minor_gridlines = self.minor_gridlines.clamp(0, GRIDLINE_STEPS);
         self.major_gridlines = self.major_gridlines.clamp(0, GRIDLINE_STEPS);
+        let sizes = (*HAND_SIZES.start(), *HAND_SIZES.end());
+        self.inserter_hand_size = self.inserter_hand_size.clamp(sizes.0, sizes.1);
+        self.bulk_inserter_hand_size = self.bulk_inserter_hand_size.clamp(sizes.0, sizes.1);
     }
 
     fn rate_unit_at(&self, index: i32) -> Option<RateUnit> {
@@ -296,8 +312,14 @@ mod tests {
         let mut store = SettingsStore::load(path.clone());
         assert_eq!(store.get().current_preset_name, "Factorio 2.0 Vanilla");
         assert_eq!(store.get().last_map_save, "");
+        assert_eq!(store.get().inserter_hand_size, 1);
+        assert_eq!(store.get().bulk_inserter_hand_size, 1);
 
-        store.update(|s| s.last_map_save = "/saves/base.zip".into());
+        store.update(|s| {
+            s.last_map_save = "/saves/base.zip".into();
+            s.inserter_hand_size = 3;
+        });
+        assert_eq!(SettingsStore::load(path.clone()).get().inserter_hand_size, 3);
         assert_eq!(SettingsStore::load(path).get().last_map_save, "/saves/base.zip");
     }
 

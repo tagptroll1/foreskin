@@ -181,7 +181,7 @@ impl OpenMap {
             let planned = plan.as_deref();
             let lines = planned
                 .and_then(|plan| plan::tooltip(planner, plan, site, point, data))
-                .unwrap_or_else(|| hover::lines(&self.map.snapshot, self.surface, point, data));
+                .unwrap_or_else(|| hover::lines(&self.map.snapshot, self.surface, point, data, planner.hands()));
             hover::show(response, lines);
         }
         changed

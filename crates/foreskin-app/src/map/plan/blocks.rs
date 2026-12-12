@@ -5,6 +5,7 @@ use std::collections::HashMap;
 
 use foreskin_data::model::DataCache;
 use foreskin_map::geometry::{Position, TilePosition};
+use foreskin_map::inserter::HandSizes;
 use foreskin_map::plan::block::{default_columns, grid, grid_size, nearest_slot, port_tiles};
 use foreskin_map::plan::footprint::turned_size;
 use foreskin_map::plan::{
@@ -23,6 +24,8 @@ use crate::map::hover::display_name;
 pub struct GraphInfo {
     pub rates: HashMap<BlockId, Vec<f64>>,
     pub mismatch: HashMap<BlockId, String>,
+    /// The hand size settings, for the inserters' throughput.
+    pub hands: HandSizes,
 }
 
 impl GraphInfo {
@@ -101,6 +104,11 @@ pub(super) fn link_index_at(plan: &Plan, surface: &str, point: Position) -> Opti
 impl Planner {
     pub fn set_info(&mut self, info: GraphInfo) {
         self.info = info;
+    }
+
+    /// The inserter hand size settings.
+    pub fn hands(&self) -> HandSizes {
+        self.info.hands
     }
 
     /// Takes up the tool that places the machines of a graph node.

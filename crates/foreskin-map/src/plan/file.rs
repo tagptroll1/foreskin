@@ -168,6 +168,33 @@ mod tests {
     }
 
     #[test]
+    fn an_inserter_hand_size_override_survives_the_round_trip() {
+        use super::super::settings::Settings;
+
+        let mut plan = plan();
+        let surface = plan.surfaces.get_mut("Nauvis Orbit").unwrap();
+        let inserter = |id: u32, hand_size| PlannedEntity {
+            id: PlanId(id),
+            name: "fast-inserter".into(),
+            position: at(id as i32, 0),
+            direction: PlanDirection::East,
+            recipe: None,
+            size: (1, 1),
+            settings: Some(Settings::Inserter { hand_size }),
+        };
+        surface.entities.push(inserter(10, Some(4)));
+        surface.entities.push(inserter(11, None));
+
+        let json = to_json(&plan).unwrap();
+        let value: serde_json::Value = serde_json::from_str(&json).unwrap();
+        let entities = &value["surfaces"]["Nauvis Orbit"]["entities"];
+        assert_eq!(entities[1]["settings"]["type"], "inserter");
+        assert_eq!(entities[1]["settings"]["hand_size"], 4);
+        assert_eq!(entities[2]["settings"].get("hand_size"), None);
+        assert_eq!(from_json(&json).unwrap(), plan);
+    }
+
+    #[test]
     fn unknown_fields_are_ignored_and_unknown_names_kept() {
         let json = r#"{"version": 1, "blocks": [1], "surfaces": {"nauvis": {"belts": {},
             "entities": [{"id": 1, "name": "from-another-mod", "position": {"x": 1, "y": 2},

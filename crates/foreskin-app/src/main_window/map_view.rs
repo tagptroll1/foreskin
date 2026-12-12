@@ -131,7 +131,12 @@ impl MainWindow {
             }
             document.refresh_dirty();
         }
-        let info = graph_link::graph_info(document.session(), document.plan());
+        let mut info = graph_link::graph_info(document.session(), document.plan());
+        let settings = self.settings.get();
+        info.hands = foreskin_map::inserter::HandSizes {
+            normal: settings.inserter_hand_size,
+            bulk: settings.bulk_inserter_hand_size,
+        };
         self.map.view.set_graph_info(info);
     }
 

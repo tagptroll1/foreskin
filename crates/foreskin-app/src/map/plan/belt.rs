@@ -445,7 +445,8 @@ pub(super) fn inspector(
             let result = edit.apply(|plan, site| plan.set_settings(site.surface, id, Some(new)));
             planner.report(result).is_some()
         }
-        None => false,
+        // An inserter has its own inspector.
+        Some(Settings::Inserter { .. }) | None => false,
     }
 }
 

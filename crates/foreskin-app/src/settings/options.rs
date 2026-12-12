@@ -8,7 +8,7 @@ use foreskin_graph::nodes::NodeDirection;
 use foreskin_graph::selectors::{AssemblerStyle, ModuleStyle};
 use foreskin_graph::session::Session;
 
-use super::store::Settings;
+use super::store::{HAND_SIZES, Settings};
 
 pub const QUALITY_STEPS: (u32, u32) = (1, 20);
 pub const NODE_COUNT_MAX: i32 = 2000;
@@ -51,6 +51,8 @@ pub struct SettingsOptions {
     pub low_priority_power: f64,
     pub pull_output_nodes: bool,
     pub pull_output_nodes_power: f64,
+    pub inserter_hand_size: u32,
+    pub bulk_inserter_hand_size: u32,
     pub enabled: EnabledSet,
 }
 
@@ -87,6 +89,8 @@ impl SettingsOptions {
             low_priority_power: graph.low_priority_power,
             pull_output_nodes: graph.pull_output_nodes,
             pull_output_nodes_power: graph.pull_output_nodes_power,
+            inserter_hand_size: settings.inserter_hand_size,
+            bulk_inserter_hand_size: settings.bulk_inserter_hand_size,
             enabled: EnabledSet::from_cache(data),
         }
     }
@@ -102,6 +106,9 @@ impl SettingsOptions {
         self.icons_size = self.icons_size.clamp(icons_min, icons_max);
         self.low_priority_power = self.low_priority_power.clamp(low_min, low_max);
         self.pull_output_nodes_power = self.pull_output_nodes_power.clamp(pull_min, pull_max);
+        let (hand_min, hand_max) = (*HAND_SIZES.start(), *HAND_SIZES.end());
+        self.inserter_hand_size = self.inserter_hand_size.clamp(hand_min, hand_max);
+        self.bulk_inserter_hand_size = self.bulk_inserter_hand_size.clamp(hand_min, hand_max);
     }
 
     /// A different preset, or a change of the recipe filter, needs the data loaded again.
@@ -134,6 +141,8 @@ impl SettingsOptions {
         settings.abbreviate_sci_packs = self.abbreviate_sci_packs;
         settings.enable_extra_productivity_for_non_miners = self.enable_extra_productivity_for_non_miners;
         settings.show_unavailable = self.show_unavailable;
+        settings.inserter_hand_size = self.inserter_hand_size;
+        settings.bulk_inserter_hand_size = self.bulk_inserter_hand_size;
     }
 
     fn write_graph(&self, graph: &mut Graph) {

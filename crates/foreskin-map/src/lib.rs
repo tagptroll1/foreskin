@@ -9,6 +9,7 @@ pub mod belts;
 pub mod cache;
 pub mod flow;
 pub mod geometry;
+pub mod inserter;
 pub mod load;
 pub mod plan;
 pub mod reader;

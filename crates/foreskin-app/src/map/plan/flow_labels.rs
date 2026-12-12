@@ -4,14 +4,15 @@
 //! The solver is `foreskin_map::flow`; this builds its input from the plan, keeps the numbers
 //! until the plan changes and draws them.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 use eframe::egui::{Align2, Color32, FontId, vec2};
 use foreskin_map::belts::{BeltGraph, Kind, NodeId, Side, side_of};
-use foreskin_map::flow::{Demand, FlowResult, Supply, format_rate, solve};
+use foreskin_map::flow::{Demand, FlowResult, InserterReport, Supply, format_rate, inserter_flow, solve};
 use foreskin_map::geometry::{Position, TilePosition};
-use foreskin_map::plan::{LinkTarget, Plan, PortKind, Site};
+use foreskin_map::inserter::{self, PlacedInserter, rate_text as per_second};
+use foreskin_map::plan::{LinkTarget, Plan, PortKind, PortRef, Site};
 
 use super::blocks::{GraphInfo, port_tile};
 use super::{Planner, belt};
@@ -25,6 +26,8 @@ const EPSILON: f64 = 1e-6;
 const NORMAL: Color32 = Color32::WHITE;
 const FULL: Color32 = Color32::from_rgb(255, 150, 40);
 const SHORT: Color32 = Color32::from_rgb(255, 80, 80);
+/// An inserter's maximum, outside any flow.
+const IDLE: Color32 = Color32::GRAY;
 
 #[derive(Debug, Clone)]
 struct Label {
@@ -56,10 +59,11 @@ fn center(tile: TilePosition) -> Position {
 }
 
 /// What the numbers depend on: the planned belts, blocks, links and port rates.
-fn key(plan: &Plan, surface: &str, built: usize, info: &GraphInfo) -> u64 {
+fn key(plan: &Plan, surface: &str, built: usize, info: &GraphInfo, inserters: &[PlacedInserter]) -> u64 {
     let mut hasher = DefaultHasher::new();
     belt::fingerprint(plan, surface).hash(&mut hasher);
     built.hash(&mut hasher);
+    format!("{inserters:?}").hash(&mut hasher);
     format!("{:?}{:?}", plan.blocks(surface), plan.links(surface)).hash(&mut hasher);
     let mut rates: Vec<_> = info.rates.iter().collect();
     rates.sort_by_key(|(block, _)| block.0);
@@ -77,8 +81,30 @@ fn key(plan: &Plan, surface: &str, built: usize, info: &GraphInfo) -> u64 {
 struct Inputs {
     supplies: Vec<Supply>,
     supply_at: Vec<Position>,
+    /// The block port a supply or demand is the rate of, so that inserters can take part of it.
+    supply_port: Vec<Option<PortRef>>,
     demands: Vec<Demand>,
     demand_at: Vec<Position>,
+    demand_port: Vec<Option<PortRef>>,
+}
+
+/// What is left of a port's rate after the inserters of its block's machines took their share.
+fn left_after(served: &HashMap<PortRef, f64>, port: Option<PortRef>) -> f64 {
+    let share = port.and_then(|port| served.get(&port));
+    share.map_or(1.0, |share| (1.0 - share).max(0.0))
+}
+
+impl Inputs {
+    /// Takes off each port's share that inserters serve instead.
+    fn without_served(&mut self, served: &HashMap<PortRef, f64>) {
+        for (supply, &port) in self.supplies.iter_mut().zip(&self.supply_port) {
+            supply.rate *= left_after(served, port);
+        }
+        for (demand, &port) in self.demands.iter_mut().zip(&self.demand_port) {
+            let left = left_after(served, port);
+            demand.rate = demand.rate.map(|rate| rate * left);
+        }
+    }
 }
 
 fn inputs(graph: &BeltGraph, plan: &Plan, surface: &str, info: &GraphInfo) -> Inputs {
@@ -106,6 +132,7 @@ fn inputs(graph: &BeltGraph, plan: &Plan, surface: &str, info: &GraphInfo) -> In
                     rate,
                 });
                 found.supply_at.push(at);
+                found.supply_port.push(Some(joined));
             }
             PortKind::Input => {
                 found.demands.push(Demand {
@@ -114,6 +141,7 @@ fn inputs(graph: &BeltGraph, plan: &Plan, surface: &str, info: &GraphInfo) -> In
                     rate: Some(rate),
                 });
                 found.demand_at.push(at);
+                found.demand_port.push(Some(joined));
             }
         }
     }
@@ -134,6 +162,7 @@ fn inputs(graph: &BeltGraph, plan: &Plan, surface: &str, info: &GraphInfo) -> In
                         rate: None,
                     });
                     found.demand_at.push(center(marker.position));
+                    found.demand_port.push(None);
                 }
             }
             LinkTarget::Source(marker) if !marker.flow.fluid => {
@@ -144,6 +173,7 @@ fn inputs(graph: &BeltGraph, plan: &Plan, surface: &str, info: &GraphInfo) -> In
                         rate,
                     });
                     found.supply_at.push(center(marker.position));
+                    found.supply_port.push(None);
                 }
             }
             _ => {}
@@ -230,11 +260,49 @@ fn splitter_labels(graph: &BeltGraph, result: &FlowResult, labels: &mut Vec<Labe
     }
 }
 
-fn compute(graph: &BeltGraph, plan: &Plan, surface: &str, info: &GraphInfo) -> Vec<Label> {
-    let given = inputs(graph, plan, surface, info);
-    let result = solve(graph, &given.supplies, &given.demands);
+/// One label on each inserter: what it moves, or at most moves outside a flow; red when its
+/// machine wants more.
+fn inserter_labels(plan: &Plan, surface: &str, reports: &[InserterReport], labels: &mut Vec<Label>) {
+    for report in reports {
+        let Some(entity) = plan.entity(surface, report.id) else {
+            continue;
+        };
+        let needs = report.wanted.filter(|&wanted| wanted > report.max + EPSILON);
+        let (text, color) = if let Some(wanted) = needs {
+            (format!("needs {}/s", per_second(wanted)), SHORT)
+        } else if let Some(moved) = report.moved {
+            (format!("≈{}/s", per_second(moved)), NORMAL)
+        } else {
+            (format!("≈{}/s", per_second(report.max)), IDLE)
+        };
+        labels.push(Label {
+            at: entity.footprint().center(),
+            dy: 0.0,
+            text,
+            color,
+        });
+    }
+}
+
+fn compute(
+    graph: &BeltGraph,
+    plan: &Plan,
+    surface: &str,
+    info: &GraphInfo,
+    inserters: &[PlacedInserter],
+) -> Vec<Label> {
+    let mut given = inputs(graph, plan, surface, info);
+    let by_inserters = inserter_flow(graph, plan, surface, inserters, &given.supplies, |port| info.rate(port));
+    given.without_served(&by_inserters.served);
+    let mut supplies = given.supplies.clone();
+    supplies.extend(by_inserters.supplies.iter().cloned());
+    let mut demands = given.demands.clone();
+    demands.extend(by_inserters.demands.iter().cloned());
+    let result = solve(graph, &supplies, &demands);
     let mut short = HashSet::new();
     let mut labels = Vec::new();
+    let reports = by_inserters.reports(&result, given.supplies.len(), given.demands.len());
+    inserter_labels(plan, surface, &reports, &mut labels);
     for ((demand, got), at) in given.demands.iter().zip(&result.demands).zip(&given.demand_at) {
         if got.unmet() > EPSILON {
             short.insert(demand.node);
@@ -283,10 +351,11 @@ pub(super) fn paint(planner: &mut Planner, frame: Frame<'_>, plan: &Plan, site: 
     let Some((map, _, surface)) = site.charted() else {
         return;
     };
-    let current = key(plan, &surface.name, surface.entities.len(), &planner.info);
+    let inserters = inserter::planned(plan, &surface.name, map, planner.info.hands);
+    let current = key(plan, &surface.name, surface.entities.len(), &planner.info, &inserters);
     if planner.flow.cache.as_ref().is_none_or(|(have, _)| *have != current) {
         let graph = planner.belts.graph(map, surface, plan);
-        let labels = compute(graph, plan, &surface.name, &planner.info);
+        let labels = compute(graph, plan, &surface.name, &planner.info, &inserters);
         planner.flow.cache = Some((current, labels));
     }
     let Some((_, labels)) = &planner.flow.cache else {

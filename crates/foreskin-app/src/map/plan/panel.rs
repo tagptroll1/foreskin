@@ -9,7 +9,7 @@ use foreskin_map::plan::{BlockId, PlanId, is_crafter, is_plannable};
 use foreskin_map::snapshot::MapSnapshot;
 use foreskin_map::view::NameKind;
 
-use super::{Edit, Planner, Tool, belt};
+use super::{Edit, Planner, Tool, belt, inserters};
 use crate::map::hover::display_name;
 
 pub const PANEL_WIDTH: f32 = 240.0;
@@ -153,7 +153,9 @@ fn selection(planner: &mut Planner, ui: &mut egui::Ui, edit: &mut Edit<'_>, data
             }
         });
     }
-    if belt::has_settings(edit.plan, edit.site.surface, id) {
+    if inserters::prototype(edit.site, &name).is_some() {
+        output.changed |= inserters::inserter_inspector(planner, ui, edit, id);
+    } else if belt::has_settings(edit.plan, edit.site.surface, id) {
         output.changed |= belt::inspector(planner, ui, edit, data, id);
     }
     ui.separator();

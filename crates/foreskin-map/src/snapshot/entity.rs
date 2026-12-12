@@ -41,6 +41,18 @@ pub enum EntityDetails {
     },
 }
 
+impl EntityDetails {
+    /// The hand size a built inserter was set to; `None` when not overridden or not an inserter.
+    pub fn hand_override(&self) -> Option<u32> {
+        match self {
+            Self::Inserter {
+                stack_size_override, ..
+            } if *stack_size_override > 0 => Some(*stack_size_override),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum UndergroundKind {

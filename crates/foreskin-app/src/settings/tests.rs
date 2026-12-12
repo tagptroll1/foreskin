@@ -62,6 +62,8 @@ fn changed(mut o: SettingsOptions) -> SettingsOptions {
     o.low_priority_power = 3.4;
     o.pull_output_nodes = !o.pull_output_nodes;
     o.pull_output_nodes_power = 2.5;
+    o.inserter_hand_size = 3;
+    o.bulk_inserter_hand_size = 12;
     o
 }
 
@@ -106,6 +108,7 @@ fn every_graph_option_is_applied() {
     assert_eq!(settings.default_assembler_option, AssemblerStyle::Best.option());
     assert_eq!(settings.default_module_option, ModuleStyle::Productivity.option());
     assert_eq!(settings.default_node_direction, 1);
+    assert_eq!((settings.inserter_hand_size, settings.bulk_inserter_hand_size), (3, 12));
     let graph = document.session().graph();
     assert_eq!(graph.max_quality_steps, 7);
     assert_eq!((graph.low_priority_power, graph.pull_output_nodes_power), (3.4, 2.5));
@@ -229,7 +232,10 @@ fn clamping_keeps_the_numbers_in_the_inputs_ranges() {
     o.icons_size = 1;
     o.low_priority_power = 0.0;
     o.pull_output_nodes_power = 9.0;
+    o.inserter_hand_size = 0;
+    o.bulk_inserter_hand_size = 999;
     o.clamp();
+    assert_eq!((o.inserter_hand_size, o.bulk_inserter_hand_size), (1, 255));
     assert_eq!(o.quality_steps, 1);
     assert_eq!(o.node_count_for_simple_view, 2000);
     assert_eq!(o.icons_size, 8);

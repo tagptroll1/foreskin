@@ -7,11 +7,11 @@ use foreskin_data::model::DataCache;
 use foreskin_graph::graph::Graph;
 
 use super::enabled_tab::{EnabledAction, EnabledState};
-use super::graph_tab;
 use super::options::SettingsOptions;
 use super::presets_tab::{PresetsAction, PresetsState};
 use super::science::{self, ScienceOutcome};
 use super::store::Settings;
+use super::{graph_tab, map_tab};
 use crate::icons::IconTextures;
 use crate::presets::PresetEnv;
 use crate::presets::compare::CompareWindow;
@@ -25,12 +25,14 @@ enum Tab {
     Presets,
     EnabledObjects,
     GraphOptions,
+    Map,
 }
 
-const TABS: [(Tab, &str); 3] = [
+const TABS: [(Tab, &str); 4] = [
     (Tab::Presets, "Presets"),
     (Tab::EnabledObjects, "Enabled Objects"),
     (Tab::GraphOptions, "Graph Options"),
+    (Tab::Map, "Map"),
 ];
 
 /// How the window was closed.
@@ -245,6 +247,7 @@ impl SettingsWindow {
                 }
             }
             Tab::GraphOptions => graph_tab::show(ui, &mut self.options),
+            Tab::Map => map_tab::show(ui, &mut self.options),
         }
     }
 }

@@ -2,6 +2,7 @@
 
 mod enabled_tab;
 mod graph_tab;
+mod map_tab;
 pub mod options;
 mod presets_tab;
 mod science;

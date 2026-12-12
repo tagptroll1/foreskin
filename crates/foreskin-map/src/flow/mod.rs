@@ -17,13 +17,20 @@
 //! What cannot be placed is spread over the supplies of its item in proportion to their rates
 //! as backed up. Belt loops are not solved: the component with one is left out and reported.
 //! Assumption: a side-load joins the flow of its target, with no limit per lane.
+//!
+//! Inserters between a belt and a block's machine are supplies and demands too, see
+//! [`inserter_flow`].
 
+mod inserters;
 mod model;
 mod route;
 mod solve;
 
 #[cfg(test)]
+mod inserter_tests;
+#[cfg(test)]
 mod tests;
 
+pub use inserters::{InserterFlow, InserterReport, inserter_flow};
 pub use model::{Demand, DemandResult, FlowError, FlowResult, NodeFlow, Supply, SupplyResult, format_rate};
 pub use solve::solve;

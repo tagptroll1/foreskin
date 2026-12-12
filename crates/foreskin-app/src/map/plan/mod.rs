@@ -6,6 +6,7 @@ mod belt;
 mod blocks;
 mod flow_labels;
 mod input;
+mod inserters;
 mod paint;
 mod paint_blocks;
 mod panel;
