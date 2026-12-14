@@ -1,4 +1,4 @@
-//! Loading the map of a save, from the caches when the save is unchanged.
+//! Loading the map of a save, from the caches until a refresh.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -21,12 +21,13 @@ pub struct MapRequest<'a> {
     pub save: &'a Path,
     /// The app's data directory; caches go to its `maps/`.
     pub data_dir: &'a Path,
-    /// Read the save, and make the sprites, again even if the caches are current.
+    /// Read the save again, even if the map is cached; the sprites are only made if the mod set
+    /// has none cached or an empty set.
     pub refresh: bool,
 }
 
-/// The cached map of a save, if it is still that of the file, and the sprites of its mods,
-/// which are empty if none are cached. Factorio is never run.
+/// The cached map of a save, whatever the file's modified time, even if the file is gone, and
+/// the sprites of its mods, which are empty if none are cached. Factorio is never run.
 pub fn load_cached_with_sprites(
     data_dir: &Path,
     save: &Path,
@@ -42,8 +43,7 @@ pub fn load_cached_with_sprites(
 
 fn read_cached_map(data_dir: &Path, save: &Path, stages: &mut Stages<'_>) -> Option<MapSnapshot> {
     stages.enter(LoadStage::ReadingMapCache);
-    let modified = fs::metadata(save).and_then(|metadata| metadata.modified()).ok()?;
-    cache::load(data_dir, save, modified)
+    cache::load(data_dir, save)
 }
 
 /// The map of a save and the sprites of its mods, which are cached for
@@ -57,15 +57,11 @@ pub fn load_map(
 ) -> Result<(MapSnapshot, SpriteSet), MapReadError> {
     let save = request.save;
     let mut stages = Stages::new(progress);
-    // Taken before the read: a save written meanwhile is read again next time.
-    let modified = fs::metadata(save)
-        .and_then(|metadata| metadata.modified())
-        .map_err(MapReadError::failed)?;
     let cached = if request.refresh {
         None
     } else {
         stages.enter(LoadStage::ReadingMapCache);
-        cache::load(request.data_dir, save, modified)
+        cache::load(request.data_dir, save)
     };
     // The sprites are only exported while Factorio runs, so without them it has to.
     let mut sprites_read = false;
@@ -76,6 +72,10 @@ pub fn load_map(
             return Ok((snapshot, set));
         }
     }
+    // Taken before the read, for information in the cache.
+    let modified = fs::metadata(save)
+        .and_then(|metadata| metadata.modified())
+        .map_err(MapReadError::failed)?;
     stages.enter(LoadStage::RunningFactorio);
     let export = read_with_sprites(save, context, runner, cancel, &mut || {
         stages.enter(LoadStage::ReadingExport)
@@ -101,7 +101,8 @@ fn cache_sprites(
     cancel: &CancelToken,
     stages: &mut Stages<'_>,
 ) -> Result<SpriteSet, MapReadError> {
-    if !request.refresh && !already_read {
+    // A non-empty cache of the mod set is reused even when refreshing: mods keep their icons.
+    if !already_read {
         stages.enter(LoadStage::ReadingSprites);
         if let Some(set) = sprites::cache::load(request.data_dir, &snapshot.mods)
             && !set.is_empty()

@@ -24,6 +24,8 @@ struct Stored<'a> {
 struct Loaded {
     format: u32,
     save: PathBuf,
+    // Stored for information only.
+    #[allow(dead_code)]
     modified: SystemTime,
     snapshot: MapSnapshot,
 }
@@ -34,13 +36,14 @@ pub fn cache_path(data_dir: &Path, save: &Path) -> PathBuf {
     data_dir.join("maps").join(name)
 }
 
-/// The cached map of a save, if it was stored for this path and modification time. An unreadable
-/// cache is a miss.
-pub fn load(data_dir: &Path, save: &Path, modified: SystemTime) -> Option<MapSnapshot> {
+/// The cached map of a save, if it was stored for this path in the current format. The save's
+/// modification time does not matter: the cache holds until the map is refreshed, and the save
+/// need not exist. An unreadable cache is a miss.
+pub fn load(data_dir: &Path, save: &Path) -> Option<MapSnapshot> {
     let path = cache_path(data_dir, save);
     match read(&path) {
         Ok(stored) => {
-            let current = stored.format == FORMAT && stored.save == save && stored.modified == modified;
+            let current = stored.format == FORMAT && stored.save == save;
             current.then_some(stored.snapshot)
         }
         Err(error) => {

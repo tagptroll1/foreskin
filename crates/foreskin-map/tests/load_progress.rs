@@ -4,6 +4,7 @@ mod common;
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
+use std::time::{Duration, SystemTime};
 
 use common::TempDir;
 use common::fake::setup;
@@ -40,6 +41,7 @@ fn stages_follow_the_work_and_cached_sprites_are_returned() {
             LoadStage::RunningFactorio,
             LoadStage::ReadingExport,
             LoadStage::StoringMapCache,
+            LoadStage::ReadingSprites,
             LoadStage::BuildingSprites,
             LoadStage::StoringSprites,
         ]
@@ -106,6 +108,90 @@ fn a_cache_only_load_times_the_sprite_read_as_a_stage() {
     );
     assert_eq!(cached, snapshot);
     assert_eq!(sprites, built);
+    assert_eq!(factorio.runs.get(), 1);
+}
+
+fn touch_later(save: &std::path::Path) {
+    let file = std::fs::File::options().write(true).open(save).unwrap();
+    let later = SystemTime::now() + Duration::from_secs(3600);
+    file.set_modified(later).unwrap();
+}
+
+#[test]
+fn a_cached_map_is_used_until_refresh_whatever_the_save() {
+    let (tree, save, context, factorio) = setup("until-refresh", "");
+    // A real picture, so the built sprite set is not empty.
+    let mut png = std::io::Cursor::new(Vec::new());
+    image::RgbaImage::new(2, 2)
+        .write_to(&mut png, image::ImageFormat::Png)
+        .unwrap();
+    tree.write("game/data/base/belt.png", png.into_inner());
+    // Every mod of the export must be found, or no sprites are made.
+    tree.write("user/mods/space-exploration_0.7.34/info.json", "{}");
+    let data = tree.join("data");
+    let request = |refresh| MapRequest {
+        save: &save,
+        data_dir: &data,
+        refresh,
+    };
+    let cancel = CancelToken::new();
+    let (snapshot, built) = load_map(request(false), &context, &factorio, &cancel, &|_| {}).unwrap();
+    assert_eq!(factorio.runs.get(), 1);
+    assert!(!built.is_empty());
+
+    touch_later(&save);
+    let (cached, _) = load_map(request(false), &context, &factorio, &cancel, &|_| {}).unwrap();
+    assert_eq!(cached, snapshot);
+    assert_eq!(factorio.runs.get(), 1);
+
+    // Refresh runs once and reuses the non-empty sprite cache.
+    let sprite_file = cache::path(&data, &snapshot.mods);
+    let stored = std::fs::metadata(&sprite_file).unwrap().modified().unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(50));
+    let stages = RefCell::new(Vec::new());
+    let (_, sprites) = load_map(request(true), &context, &factorio, &cancel, &|progress| {
+        stages.borrow_mut().push(progress.stage)
+    })
+    .unwrap();
+    assert_eq!(factorio.runs.get(), 2);
+    assert_eq!(sprites, built);
+    assert!(!stages.borrow().contains(&LoadStage::BuildingSprites));
+    assert_eq!(std::fs::metadata(&sprite_file).unwrap().modified().unwrap(), stored);
+
+    // An empty sprite cache is rebuilt.
+    cache::store(&data, &snapshot.mods, &Default::default()).unwrap();
+    let stages = RefCell::new(Vec::new());
+    load_map(request(true), &context, &factorio, &cancel, &|progress| {
+        stages.borrow_mut().push(progress.stage)
+    })
+    .unwrap();
+    assert_eq!(factorio.runs.get(), 3);
+    assert!(stages.borrow().contains(&LoadStage::BuildingSprites));
+
+    // So is a missing one.
+    std::fs::remove_file(&sprite_file).unwrap();
+    let stages = RefCell::new(Vec::new());
+    load_map(request(true), &context, &factorio, &cancel, &|progress| {
+        stages.borrow_mut().push(progress.stage)
+    })
+    .unwrap();
+    assert_eq!(factorio.runs.get(), 4);
+    assert!(stages.borrow().contains(&LoadStage::BuildingSprites));
+}
+
+#[test]
+fn the_cache_only_load_works_when_the_save_is_gone() {
+    let (tree, save, context, factorio) = setup("save-gone", "");
+    let data = tree.join("data");
+    let request = MapRequest {
+        save: &save,
+        data_dir: &data,
+        refresh: false,
+    };
+    let (snapshot, _) = load_map(request, &context, &factorio, &CancelToken::new(), &|_| {}).unwrap();
+    std::fs::remove_file(&save).unwrap();
+    let (cached, _) = load_cached_with_sprites(&data, &save, &|_| {}).unwrap();
+    assert_eq!(cached, snapshot);
     assert_eq!(factorio.runs.get(), 1);
 }
 

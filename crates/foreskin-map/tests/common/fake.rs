@@ -31,7 +31,7 @@ impl FactorioRunner for FakeFactorio {
             fs::copy(fixture().join(file), output.join(file))?;
         }
         let sprite = r#"{"name":"transport-belt","type":"container",
-            "graphics":{"main":{"filename":"__base__/belt.png","size":2}}}"#;
+            "graphics":{"main":{"sheet":{"filename":"__base__/belt.png","size":2}}}}"#;
         fs::write(output.join("sprites.jsonl"), sprite.replace('\n', ""))?;
         Ok(self.result.clone())
     }
