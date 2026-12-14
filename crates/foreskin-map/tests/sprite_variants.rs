@@ -194,14 +194,14 @@ fn belt_rows_have_defaults_and_overrides() {
         [1, 2, 3, 4]
     );
     let corners = [
-        (East, North),
-        (North, East),
         (West, North),
-        (North, West),
         (South, East),
-        (East, South),
+        (East, North),
         (South, West),
+        (North, East),
         (West, South),
+        (North, West),
+        (East, South),
     ];
     assert_eq!(
         corners.map(|(from, to)| row(Variant::BeltCurve { from, to })),
@@ -221,9 +221,23 @@ fn belt_rows_have_defaults_and_overrides() {
         "ending_north_index": 30}),
     );
     assert_eq!(row(Variant::BeltStraight(East)), 21);
-    assert_eq!(row(Variant::BeltCurve { from: South, to: West }), 2);
+    assert_eq!(row(Variant::BeltCurve { from: North, to: West }), 2);
     assert_eq!(row(Variant::BeltEnd(North)), 30);
     assert_eq!(row(Variant::BeltStraight(West)), 2);
+}
+
+#[test]
+fn a_block_of_corners_draws_the_arcs_between_its_sides() {
+    let sheet = json!({"filename": "belt", "size": 128, "frame_count": 16, "direction_count": 20});
+    let row = rows(json!({"animation_set": sheet}));
+    // Items enter by the east side and leave by the north side: "east_to_north" is row 5.
+    // Top-left: from the top, to the right. Top-right: from the left, down.
+    // Bottom-left: from the top, to the left. Bottom-right: from the right, down.
+    let block = [(South, East), (East, South), (South, West), (West, South)];
+    assert_eq!(
+        block.map(|(from, to)| row(Variant::BeltCurve { from, to })),
+        [6, 12, 8, 10]
+    );
 }
 
 #[test]
@@ -243,14 +257,14 @@ fn underground_hoods_face_against_travel() {
         let (_, layers) = planned.iter().find(|(v, _)| *v == variant).unwrap();
         layers.iter().map(|l| l.filename.clone()).collect()
     };
-    for (facing, hood) in [(East, "w"), (West, "e"), (North, "s"), (South, "n")] {
+    for (facing, front, back) in [(East, "e", "w"), (West, "w", "e"), (North, "n", "s"), (South, "s", "n")] {
         assert_eq!(
             names(Variant::UndergroundIn(facing)),
-            ["belt".to_string(), format!("in_{hood}")]
+            ["belt".to_string(), format!("in_{front}")]
         );
         assert_eq!(
             names(Variant::UndergroundOut(facing)),
-            ["belt".to_string(), format!("out_{hood}")]
+            ["belt".to_string(), format!("out_{back}")]
         );
     }
     // The belt under the hood still runs in the direction of travel.

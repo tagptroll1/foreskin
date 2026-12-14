@@ -18,14 +18,16 @@ fn belt_row(variant: Variant) -> Option<(&'static str, u32)> {
         Variant::BeltStraight(West) => ("west", 2),
         Variant::BeltStraight(North) => ("north", 3),
         Variant::BeltStraight(South) => ("south", 4),
-        Variant::BeltCurve { from: East, to: North } => ("east_to_north", 5),
-        Variant::BeltCurve { from: North, to: East } => ("north_to_east", 6),
-        Variant::BeltCurve { from: West, to: North } => ("west_to_north", 7),
-        Variant::BeltCurve { from: North, to: West } => ("north_to_west", 8),
-        Variant::BeltCurve { from: South, to: East } => ("south_to_east", 9),
-        Variant::BeltCurve { from: East, to: South } => ("east_to_south", 10),
-        Variant::BeltCurve { from: South, to: West } => ("south_to_west", 11),
-        Variant::BeltCurve { from: West, to: South } => ("west_to_south", 12),
+        // The names are the side the items enter by and the side they leave by, so a belt
+        // that is fed travelling west enters by its east side.
+        Variant::BeltCurve { from: West, to: North } => ("east_to_north", 5),
+        Variant::BeltCurve { from: South, to: East } => ("north_to_east", 6),
+        Variant::BeltCurve { from: East, to: North } => ("west_to_north", 7),
+        Variant::BeltCurve { from: South, to: West } => ("north_to_west", 8),
+        Variant::BeltCurve { from: North, to: East } => ("south_to_east", 9),
+        Variant::BeltCurve { from: West, to: South } => ("east_to_south", 10),
+        Variant::BeltCurve { from: North, to: West } => ("south_to_west", 11),
+        Variant::BeltCurve { from: East, to: South } => ("west_to_south", 12),
         Variant::BeltStart(South) => ("starting_south", 13),
         Variant::BeltEnd(South) => ("ending_south", 14),
         Variant::BeltStart(West) => ("starting_west", 15),
@@ -111,12 +113,13 @@ pub fn plan(definition: &Definition) -> Vec<(Variant, Vec<Layer>)> {
             };
             for facing in Facing::ALL {
                 if kind == "underground-belt" {
-                    // Assumption: the structure frames are keyed by the side the hood faces,
-                    // the opposite of the direction of travel (the entrance's hood is on the
-                    // travel side, the exit's on the back side), for both kinds.
-                    let frame = facing.turned(2);
-                    add(Variant::UndergroundIn(facing), hood("direction_in", facing, frame));
-                    add(Variant::UndergroundOut(facing), hood("direction_out", facing, frame));
+                    // Assumption: the structure frames are keyed by the side the hood is on:
+                    // the entrance's hood is on the travel side, the exit's on the back side.
+                    add(Variant::UndergroundIn(facing), hood("direction_in", facing, facing));
+                    add(
+                        Variant::UndergroundOut(facing),
+                        hood("direction_out", facing, facing.turned(2)),
+                    );
                 } else {
                     // The export does not tell which way a loader moves items.
                     add(Variant::Facing(facing), hood("direction_in", facing, facing));
