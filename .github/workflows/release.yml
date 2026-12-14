@@ -1,7 +1,7 @@
 name: Release
 
 # Builds the Linux tarball, the Windows zip and the Windows installer.
-# Push a tag like v0.2.0 to attach them to a draft release, or run the workflow by hand
+# Push a tag like v0.2.0 to publish them as a release, or run the workflow by hand
 # and download them from the run's artifacts.
 on:
   push:
@@ -89,4 +89,4 @@ jobs:
       - uses: softprops/action-gh-release@v3
         with:
           files: dist/*
-          draft: true
+          draft: false

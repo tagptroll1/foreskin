@@ -266,7 +266,7 @@ Test: `cargo test --workspace`. Lint: `cargo clippy --workspace --all-targets --
 ## Releases
 
 Push a `vX.Y.Z` tag: GitHub Actions builds the Linux `.tar.gz`, the Windows `.zip` and the Windows
-installer and attaches them to a draft release. To get the files without a release, run the
+installer and publishes them as a release. To get the files without a release, run the
 **Release** workflow by hand (Actions tab, or `gh workflow run release.yml`) and download its
 artifacts; they can be shared directly. `packaging/` holds the bundle script and installers.
 
