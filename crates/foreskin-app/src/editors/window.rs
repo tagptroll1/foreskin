@@ -113,7 +113,10 @@ impl Editors {
             return;
         }
         let views = node_views(session, metrics.round_assemblers, metrics.detail);
-        let node = views.iter().find(|view| view.id == id).map(NodeLayout::new);
+        let node = views
+            .iter()
+            .find(|view| view.id == id)
+            .map(|view| NodeLayout::with_badge_rows(view, metrics.badge_rows));
         let Some(node) = node else {
             return;
         };

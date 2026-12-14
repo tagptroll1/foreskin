@@ -15,6 +15,8 @@ pub struct Metrics {
     pub grid: Grid,
     pub round_assemblers: bool,
     pub detail: Detail,
+    /// Rows of belt and inserter badges on item tabs.
+    pub badge_rows: i32,
 }
 
 /// A button or icon of a recipe chooser.
@@ -80,7 +82,7 @@ impl Placement {
         let Some(view) = views.iter().find(|view| view.id == id) else {
             return;
         };
-        let node = NodeLayout::new(view);
+        let node = NodeLayout::with_badge_rows(view, metrics.badge_rows);
 
         let mut offset = self.last_width / 2;
         self.last_width = node.width;

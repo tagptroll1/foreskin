@@ -56,6 +56,35 @@ fn snap_to_grid() {
     assert_eq!(hidden.align_point(Point::new(17, -19)), Point::new(17, -19));
 }
 
+#[test]
+fn the_badge_strip_of_a_tab_is_part_of_the_tab() {
+    let mut fixture = Fixture::new();
+    fixture.layout = LayoutOptions {
+        badge_rows: 2,
+        node_limit: 100,
+        ..LayoutOptions::default()
+    };
+    let mut strip_hits = 0;
+    fixture.act(|_, target| {
+        let layouts = target.layouts();
+        let layout = layouts.iter().find(|l| l.id == NodeId(0)).unwrap_or(&layouts[0]);
+        let tab = layout.inputs.iter().chain(&layout.outputs).next().unwrap();
+        assert!(tab.badge_strip > 0);
+        let below = tab.far_side_below(layout.direction);
+        let half = tab.height / 2;
+        let y = tab.center.y + if below { half - 1 } else { 1 - half };
+        let point = Point::new(tab.center.x, y);
+        assert!(layout.on_tab(point));
+        strip_hits += 1;
+        // Without badges the same point is off the tab.
+        target.layout = LayoutOptions::default();
+        let plain = target.layouts();
+        let plain = plain.iter().find(|l| l.id == layout.id).unwrap();
+        assert!(!plain.on_tab(point));
+    });
+    assert_eq!(strip_hits, 1);
+}
+
 /// Two supplier nodes at (0, 0) and (480, 0), seen with graph (0, 0) at screen (400, 300).
 struct Fixture {
     session: Session,
@@ -65,6 +94,7 @@ struct Fixture {
     first: NodeId,
     second: NodeId,
     smart_direction: bool,
+    layout: LayoutOptions,
 }
 
 impl Fixture {
@@ -91,6 +121,7 @@ impl Fixture {
             first,
             second,
             smart_direction: true,
+            layout: LayoutOptions::default(),
         }
     }
 
@@ -108,6 +139,7 @@ impl Fixture {
                 smart_direction: self.smart_direction,
                 icons_only: false,
             },
+            layout: self.layout,
         };
         act(&mut self.controller, &mut target);
     }

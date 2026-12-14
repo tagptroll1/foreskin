@@ -1,5 +1,6 @@
 //! User settings and the settings window (`Properties/Settings`, `SettingsForm`).
 
+pub mod carrier;
 mod enabled_tab;
 mod graph_tab;
 mod map_tab;

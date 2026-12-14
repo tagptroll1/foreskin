@@ -18,7 +18,7 @@ use super::menu::{self, Action, Effect, Menu, Place};
 use crate::canvas::annotations::PropertiesRequest;
 use crate::canvas::annotations::interact::AnnotationState;
 use crate::canvas::layout::{NodeLayout, contains, node_at, node_views, rect};
-use crate::canvas::style::Detail;
+use crate::canvas::style::{Detail, LayoutOptions, layouts_and_style};
 use crate::canvas::transform::Viewport;
 
 /// A press becomes a drag once the squared distance in pixels exceeds this.
@@ -37,14 +37,14 @@ pub struct Target<'a> {
     pub round_assemblers: bool,
     pub detail: Detail,
     pub links: DragSettings,
+    /// How the canvas lays out tabs, so clicks hit what is drawn.
+    pub layout: LayoutOptions,
 }
 
 impl Target<'_> {
     fn layouts(&self) -> Vec<NodeLayout> {
-        node_views(self.session, self.round_assemblers, self.detail)
-            .iter()
-            .map(NodeLayout::new)
-            .collect()
+        let nodes = node_views(self.session, self.round_assemblers, self.detail);
+        layouts_and_style(&nodes, self.view.visible_bounds(), self.view.scale, self.layout).0
     }
 
     fn location(&self, id: NodeId) -> Option<Point> {

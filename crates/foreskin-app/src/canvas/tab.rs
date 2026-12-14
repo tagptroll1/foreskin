@@ -5,9 +5,10 @@ use foreskin_graph::links::LinkType;
 use foreskin_graph::nodes::NodeDirection;
 use foreskin_graph::session::TabView;
 
-use super::Scene;
-use super::layout::{TabBox, rect};
+use super::layout::{BADGE_HEIGHT, TabBox, rect};
 use super::paint::{VerticalAlign, color, points};
+use super::{Options, Scene};
+use crate::settings::carrier::{BeltTier, InserterKind, carrier_count};
 
 const ICON_SIZE: i32 = 32;
 const BORDER: i32 = 3;
@@ -39,14 +40,151 @@ pub fn draw(scene: &mut Scene, tab: &TabView, area: &TabBox, direction: NodeDire
     if !scene.style.detailed() {
         return;
     }
-    let offset = (TEXT_HEIGHT + BORDER - bounds.height - 10) / 2;
+    // The badge strip is on the far side; the text and icon use the rest, as without badges.
+    let far = if area.far_side_below(direction) { 1 } else { -1 };
+    let strip = area.badge_strip;
+    let base_height = bounds.height - strip;
+    let (cy, half_base) = (y - far * strip / 2, base_height / 2);
+    let offset = (TEXT_HEIGHT + BORDER - base_height - 10) / 2;
     let icon_x = x - half_width + BORDER * 3 / 2;
     let (text_y, align, icon_y) = match tab.side {
-        LinkType::Output => (y + offset, VerticalAlign::Top, y + half_height - BORDER - ICON_SIZE),
-        LinkType::Input => (y - offset, VerticalAlign::Bottom, y - half_height + BORDER),
+        LinkType::Output => (cy + offset, VerticalAlign::Top, cy + half_base - BORDER - ICON_SIZE),
+        LinkType::Input => (cy - offset, VerticalAlign::Bottom, cy - half_base + BORDER),
     };
     scene
         .brush
         .text(&tab.text, x as f32, text_y as f32, align, FONT, f32::INFINITY, false);
     scene.item_icon(tab.item, rect(icon_x, icon_y, ICON_SIZE, ICON_SIZE));
+    if strip > 0 {
+        let edge = cy + far * half_base;
+        draw_badges(scene, tab, bounds.x, bounds.width, edge, far);
+    }
+}
+
+/// Which carrier a badge counts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Carrier {
+    Belt(BeltTier),
+    Inserter(InserterKind),
+}
+
+impl Carrier {
+    fn item_name(self) -> &'static str {
+        match self {
+            Self::Belt(tier) => tier.item_name(),
+            Self::Inserter(kind) => kind.item_name(),
+        }
+    }
+
+    fn fallback(self) -> &'static str {
+        match self {
+            Self::Belt(_) => "belt",
+            Self::Inserter(_) => "ins",
+        }
+    }
+}
+
+/// The badges a tab shows, belt first: none for fluids, no rate or the simple view.
+fn badges(options: &Options, detailed: bool, fluid: bool, rate: f64) -> Vec<(Carrier, u32)> {
+    let mut found = Vec::new();
+    if !detailed || fluid {
+        return found;
+    }
+    if options.show_belt_count {
+        let capacity = options.belt_tier.items_per_second();
+        if let Some(count) = carrier_count(rate, options.rate_unit, capacity) {
+            found.push((Carrier::Belt(options.belt_tier), count));
+        }
+    }
+    if options.show_inserter_count
+        && let Some(count) = carrier_count(rate, options.rate_unit, options.inserter_rate)
+    {
+        found.push((Carrier::Inserter(options.inserter_kind), count));
+    }
+    found
+}
+
+/// Small labels in the strip of the tab, stacked away from `edge`, the end of the icon's part
+/// of the tab; `far` is 1 when the strip is below it, -1 when above.
+fn draw_badges(scene: &mut Scene, tab: &TabView, left: i32, width: i32, edge: i32, far: i32) {
+    let fluid = scene.data[tab.item.item].is_fluid();
+    let found = badges(&scene.options, scene.style.detailed(), fluid, tab.rate);
+    let icon_x = left + BORDER;
+    let width = width - BORDER * 2;
+    for (row, (carrier, count)) in (0..).zip(found) {
+        let y = if far > 0 {
+            edge + row * BADGE_HEIGHT
+        } else {
+            edge - (row + 1) * BADGE_HEIGHT
+        };
+        let area = rect(icon_x, y, width, BADGE_HEIGHT);
+        scene
+            .brush
+            .fill_round(area, 2.0, Color32::from_rgba_unmultiplied(255, 255, 255, 210));
+        let data = scene.data;
+        let label = match data.items().get(carrier.item_name()) {
+            Some(&id) => {
+                let texture = scene.icon(&data[id].base.icon);
+                scene.brush.image(texture, rect(icon_x, y, BADGE_HEIGHT, BADGE_HEIGHT));
+                format!("x{count}")
+            }
+            None => format!("{} x{count}", carrier.fallback()),
+        };
+        let text_x = icon_x + width / 2 + if label.starts_with('x') { BADGE_HEIGHT / 2 } else { 0 };
+        scene.brush.text(
+            &label,
+            text_x as f32,
+            y as f32,
+            VerticalAlign::Top,
+            FONT,
+            f32::INFINITY,
+            false,
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use foreskin_graph::graph::RateUnit;
+
+    use super::*;
+    use crate::settings::store::Settings;
+
+    fn options(belt: bool, inserter: bool) -> Options {
+        let settings = Settings {
+            show_belt_count: belt,
+            show_inserter_count: inserter,
+            ..Settings::default()
+        };
+        Options::new(&settings)
+    }
+
+    #[test]
+    fn badges_follow_the_toggles() {
+        assert!(badges(&options(false, false), true, false, 20.0).is_empty());
+        let belt = badges(&options(true, false), true, false, 20.0);
+        assert_eq!(belt, [(Carrier::Belt(BeltTier::Yellow), 2)]);
+        let both = badges(&options(true, true), true, false, 15.0);
+        assert_eq!(both.len(), 2);
+        assert_eq!(both[0], (Carrier::Belt(BeltTier::Yellow), 1));
+        assert!(matches!(both[1].0, Carrier::Inserter(InserterKind::Inserter)));
+        // 15 per second needs ceil(15 / (60 / 70)) = 18 plain inserters.
+        assert_eq!(both[1].1, 18);
+    }
+
+    #[test]
+    fn no_badges_in_the_simple_view_nor_for_fluids_nor_zero_rates() {
+        let on = options(true, true);
+        assert!(badges(&on, false, false, 20.0).is_empty());
+        assert!(badges(&on, true, true, 20.0).is_empty());
+        assert!(badges(&on, true, false, 0.0).is_empty());
+    }
+
+    #[test]
+    fn the_rate_unit_of_the_graph_is_converted() {
+        let mut on = options(true, false);
+        on.rate_unit = RateUnit::Per1Min;
+        assert_eq!(badges(&on, true, false, 1200.0)[0].1, 2);
+        assert_eq!(badges(&on, true, false, 900.0)[0].1, 1);
+    }
 }

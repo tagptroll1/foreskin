@@ -8,6 +8,7 @@ use foreskin_graph::nodes::NodeDirection;
 use foreskin_graph::selectors::{AssemblerStyle, ModuleStyle};
 use foreskin_graph::session::Session;
 
+use super::carrier::{BeltTier, InserterKind};
 use super::store::{HAND_SIZES, Settings};
 
 pub const QUALITY_STEPS: (u32, u32) = (1, 20);
@@ -53,6 +54,10 @@ pub struct SettingsOptions {
     pub pull_output_nodes_power: f64,
     pub inserter_hand_size: u32,
     pub bulk_inserter_hand_size: u32,
+    pub show_belt_count: bool,
+    pub belt_tier: BeltTier,
+    pub show_inserter_count: bool,
+    pub inserter_kind: InserterKind,
     pub enabled: EnabledSet,
 }
 
@@ -91,6 +96,10 @@ impl SettingsOptions {
             pull_output_nodes_power: graph.pull_output_nodes_power,
             inserter_hand_size: settings.inserter_hand_size,
             bulk_inserter_hand_size: settings.bulk_inserter_hand_size,
+            show_belt_count: settings.show_belt_count,
+            belt_tier: settings.belt_tier,
+            show_inserter_count: settings.show_inserter_count,
+            inserter_kind: settings.inserter_kind,
             enabled: EnabledSet::from_cache(data),
         }
     }
@@ -143,6 +152,10 @@ impl SettingsOptions {
         settings.show_unavailable = self.show_unavailable;
         settings.inserter_hand_size = self.inserter_hand_size;
         settings.bulk_inserter_hand_size = self.bulk_inserter_hand_size;
+        settings.show_belt_count = self.show_belt_count;
+        settings.belt_tier = self.belt_tier;
+        settings.show_inserter_count = self.show_inserter_count;
+        settings.inserter_kind = self.inserter_kind;
     }
 
     fn write_graph(&self, graph: &mut Graph) {

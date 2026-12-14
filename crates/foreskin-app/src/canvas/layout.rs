@@ -30,6 +30,8 @@ const TAB_PADDING: i32 = 7;
 const TAB_HEIGHT: i32 = 48;
 /// With the used rate on a second line.
 const TALL_TAB_HEIGHT: i32 = 58;
+/// The height of one belt or inserter badge row on a tab.
+pub const BADGE_HEIGHT: i32 = 10;
 pub const NOTICE_SIZE: i32 = 24;
 
 pub fn rect(x: i32, y: i32, width: i32, height: i32) -> Bounds {
@@ -46,10 +48,21 @@ pub struct TabBox {
     pub item: ItemQualityPair,
     pub side: LinkType,
     pub center: Point,
+    /// With the strip for the belt and inserter badges.
     pub height: i32,
+    /// The part of the height that is that strip, on the side facing away from the node.
+    pub badge_strip: i32,
 }
 
 impl TabBox {
+    /// Whether the side facing away from the node is below the tab.
+    pub fn far_side_below(&self, direction: NodeDirection) -> bool {
+        matches!(
+            (self.side, direction),
+            (LinkType::Input, NodeDirection::Up) | (LinkType::Output, NodeDirection::Down)
+        )
+    }
+
     pub fn bounds(&self) -> Bounds {
         rect(
             self.center.x - TAB_WIDTH / 2,
@@ -61,10 +74,7 @@ impl TabBox {
 
     /// Where links start and end: the side facing away from the node.
     pub fn connection_point(&self, direction: NodeDirection) -> Point {
-        let below = matches!(
-            (self.side, direction),
-            (LinkType::Input, NodeDirection::Up) | (LinkType::Output, NodeDirection::Down)
-        );
+        let below = self.far_side_below(direction);
         let half = self.height / 2;
         Point::new(self.center.x, self.center.y + if below { half } else { -half })
     }
@@ -85,7 +95,7 @@ pub struct NodeLayout {
 }
 
 /// A row of tabs, centred on the node, at height `y`.
-fn row(tabs: &[TabView], center: Point, y: i32) -> Vec<TabBox> {
+fn row(tabs: &[TabView], center: Point, y: i32, strip: i32) -> Vec<TabBox> {
     let total = TAB_PADDING + tabs.len() as i32 * (TAB_WIDTH + TAB_PADDING);
     let mut x = -total / 2;
     tabs.iter()
@@ -97,7 +107,8 @@ fn row(tabs: &[TabView], center: Point, y: i32) -> Vec<TabBox> {
                 item: tab.item,
                 side: tab.side,
                 center: position,
-                height: if tab.overproducing { TALL_TAB_HEIGHT } else { TAB_HEIGHT },
+                height: strip + if tab.overproducing { TALL_TAB_HEIGHT } else { TAB_HEIGHT },
+                badge_strip: strip,
             }
         })
         .collect()
@@ -105,6 +116,12 @@ fn row(tabs: &[TabView], center: Point, y: i32) -> Vec<TabBox> {
 
 impl NodeLayout {
     pub fn new(view: &NodeView) -> Self {
+        Self::with_badge_rows(view, 0)
+    }
+
+    /// With room for `rows` rows of belt and inserter badges on every tab.
+    pub fn with_badge_rows(view: &NodeView, rows: i32) -> Self {
+        let strip = rows * BADGE_HEIGHT;
         let half = view.height / 2;
         let (output_y, input_y) = match view.direction {
             NodeDirection::Up => (-half + 1, half - 1),
@@ -116,8 +133,8 @@ impl NodeLayout {
             width: view.width,
             height: view.height,
             direction: view.direction,
-            inputs: row(&view.inputs, view.location, input_y),
-            outputs: row(&view.outputs, view.location, output_y),
+            inputs: row(&view.inputs, view.location, input_y, strip),
+            outputs: row(&view.outputs, view.location, output_y, strip),
             notice: matches!(view.state, NodeState::Error | NodeState::Warning),
         }
     }
@@ -226,12 +243,27 @@ mod tests {
     }
 
     #[test]
+    fn badge_rows_make_the_tabs_taller() {
+        let tab = |strip| TabBox {
+            item: ItemQualityPair::new(ItemId(0), QualityId(0)),
+            side: LinkType::Input,
+            center: Point::new(0, 0),
+            height: TAB_HEIGHT + strip,
+            badge_strip: strip,
+        };
+        assert_eq!(tab(2 * BADGE_HEIGHT).bounds().height, TAB_HEIGHT + 2 * BADGE_HEIGHT);
+        assert!(tab(0).far_side_below(NodeDirection::Up));
+        assert!(!tab(0).far_side_below(NodeDirection::Down));
+    }
+
+    #[test]
     fn connection_points_face_away_from_the_node() {
         let mut tab = TabBox {
             item: ItemQualityPair::new(ItemId(0), QualityId(0)),
             side: LinkType::Output,
             center: Point::new(5, -47),
             height: 48,
+            badge_strip: 0,
         };
         assert_eq!(tab.connection_point(NodeDirection::Up), Point::new(5, -71));
         assert_eq!(tab.connection_point(NodeDirection::Down), Point::new(5, -23));

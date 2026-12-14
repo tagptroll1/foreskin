@@ -33,7 +33,7 @@ use eframe::egui::{
 use foreskin_data::icons::IconEntry;
 use foreskin_data::model::{DataCache, DataObject, FRange, Icon};
 use foreskin_graph::annotations::AnnotationId;
-use foreskin_graph::graph::Bounds;
+use foreskin_graph::graph::{Bounds, RateUnit};
 use foreskin_graph::nodes::{NodeId, Point};
 use foreskin_graph::quality::ItemQualityPair;
 use foreskin_graph::session::{Connect, Grid, NodeViewKind};
@@ -44,13 +44,14 @@ use self::interact::controller::{Controller, MenuRequest, Target};
 use self::interact::drag::DragSettings;
 use self::interact::menu::Menu;
 use self::interact::{ChooserRequest, PasteRequest};
-use self::layout::{NodeLayout, node_at, rect};
+use self::layout::{node_at, rect};
 use self::paint::Brush;
 use self::style::{Detail, Style};
 use self::transform::Viewport;
 use crate::chooser::placement::Metrics;
 use crate::document::Document;
 use crate::icons::IconTextures;
+use crate::settings::carrier::{BeltTier, InserterKind};
 use crate::settings::store::{Settings, grid_unit};
 
 /// Deleting more nodes than this is asked about.
@@ -76,6 +77,14 @@ struct Options {
     recipe_tooltip: bool,
     abbreviate_sci_packs: bool,
     arrows: ArrowSettings,
+    show_belt_count: bool,
+    belt_tier: BeltTier,
+    show_inserter_count: bool,
+    inserter_kind: InserterKind,
+    /// Items per second of one inserter of the chosen kind.
+    inserter_rate: f64,
+    /// What tab rates are in; the graph's, set when a scene is made.
+    rate_unit: RateUnit,
 }
 
 impl Options {
@@ -96,6 +105,27 @@ impl Options {
             recipe_tooltip: settings.show_recipe_tool_tip,
             abbreviate_sci_packs: settings.abbreviate_sci_packs,
             arrows: ArrowSettings::new(settings),
+            show_belt_count: settings.show_belt_count,
+            belt_tier: settings.belt_tier,
+            show_inserter_count: settings.show_inserter_count,
+            inserter_kind: settings.inserter_kind,
+            inserter_rate: settings.inserter_kind.items_per_second(settings),
+            // Only a placeholder: a scene takes the unit of the graph it draws.
+            rate_unit: settings.rate_unit(),
+        }
+    }
+
+    /// How many rows of badges each item tab has room for.
+    fn badge_rows(&self) -> i32 {
+        i32::from(self.show_belt_count) + i32::from(self.show_inserter_count)
+    }
+
+    fn layout_options(&self) -> style::LayoutOptions {
+        style::LayoutOptions {
+            badge_rows: self.badge_rows(),
+            icons_only: self.icons_only,
+            icons_size: self.icons_size,
+            node_limit: self.node_count_for_simple_view,
         }
     }
 
@@ -271,6 +301,7 @@ impl Canvas {
             grid: options.grid,
             round_assemblers: options.round_assemblers,
             detail: options.detail,
+            badge_rows: options.badge_rows(),
         }
     }
 
@@ -366,6 +397,7 @@ impl Canvas {
             round_assemblers: options.round_assemblers,
             detail: options.detail,
             links: options.links(),
+            layout: options.layout_options(),
         };
         let controller = &mut self.controller;
         controller.set_axis_lock(&mut target, modifiers.shift);
@@ -489,22 +521,18 @@ impl Canvas {
         }
 
         let nodes = layout::node_views(session, options.round_assemblers, options.detail);
-        let layouts: Vec<NodeLayout> = nodes.iter().map(NodeLayout::new).collect();
-        let style = style::style(
-            &layouts,
-            view.visible_bounds(),
-            view.scale,
-            options.icons_only,
-            options.icons_size,
-            options.node_count_for_simple_view,
-        );
+        let (layouts, style) =
+            style::layouts_and_style(&nodes, view.visible_bounds(), view.scale, options.layout_options());
         let modifiers = ui.input(|i| i.modifiers);
         // Behind the links and nodes.
         let chosen = self.controller.highlighted_annotations(modifiers);
         annotations::draw::draw(&brush, document.annotations(), &chosen);
         let mut scene = Scene {
             brush,
-            options,
+            options: Options {
+                rate_unit: session.graph().rate_unit,
+                ..options
+            },
             style,
             data: session.data(),
             textures: &mut self.textures,

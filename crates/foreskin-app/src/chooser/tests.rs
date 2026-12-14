@@ -24,6 +24,7 @@ fn metrics() -> Metrics {
         grid: Grid::default(),
         round_assemblers: false,
         detail: Detail::Low,
+        badge_rows: 0,
     }
 }
 

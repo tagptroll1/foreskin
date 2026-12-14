@@ -88,12 +88,18 @@ pub fn paint_full(
 ) {
     let options = Options::new(settings);
     let nodes = layout::node_views(session, options.round_assemblers, options.detail);
-    let layouts: Vec<NodeLayout> = nodes.iter().map(NodeLayout::new).collect();
+    let layouts: Vec<NodeLayout> = nodes
+        .iter()
+        .map(|node| NodeLayout::with_badge_rows(node, options.badge_rows()))
+        .collect();
     let brush = Brush { painter, view };
     annotations::draw::draw(&brush, layer, &BTreeSet::new());
     let mut scene = Scene {
         brush,
-        options,
+        options: Options {
+            rate_unit: session.graph().rate_unit,
+            ..options
+        },
         style: Style::Print,
         data: session.data(),
         textures,

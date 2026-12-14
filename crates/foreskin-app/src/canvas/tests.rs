@@ -6,6 +6,7 @@ use foreskin_graph::nodes::{NodeState, Point, RateType};
 use foreskin_graph::quality::{BeaconQualityPair, ModuleQualityPair, RecipeQualityPair};
 use foreskin_graph::session::ModuleTarget;
 
+use super::layout::NodeLayout;
 use super::*;
 
 #[derive(Default)]

@@ -7,6 +7,7 @@ use foreskin_graph::nodes::{NodeDirection, Point};
 use foreskin_graph::quality::ItemQualityPair;
 use foreskin_graph::selectors::{AssemblerStyle, ModuleStyle};
 
+use super::carrier::{BeltTier, InserterKind};
 use super::options::SettingsOptions;
 use super::presets_tab::{difficulty, mod_lines};
 use super::science::grid_columns;
@@ -64,6 +65,10 @@ fn changed(mut o: SettingsOptions) -> SettingsOptions {
     o.pull_output_nodes_power = 2.5;
     o.inserter_hand_size = 3;
     o.bulk_inserter_hand_size = 12;
+    o.show_belt_count = !o.show_belt_count;
+    o.belt_tier = BeltTier::Red;
+    o.show_inserter_count = !o.show_inserter_count;
+    o.inserter_kind = InserterKind::Fast;
     o
 }
 
@@ -109,6 +114,11 @@ fn every_graph_option_is_applied() {
     assert_eq!(settings.default_module_option, ModuleStyle::Productivity.option());
     assert_eq!(settings.default_node_direction, 1);
     assert_eq!((settings.inserter_hand_size, settings.bulk_inserter_hand_size), (3, 12));
+    assert!(settings.show_belt_count && settings.show_inserter_count);
+    assert_eq!(
+        (settings.belt_tier, settings.inserter_kind),
+        (BeltTier::Red, InserterKind::Fast)
+    );
     let graph = document.session().graph();
     assert_eq!(graph.max_quality_steps, 7);
     assert_eq!((graph.low_priority_power, graph.pull_output_nodes_power), (3.4, 2.5));

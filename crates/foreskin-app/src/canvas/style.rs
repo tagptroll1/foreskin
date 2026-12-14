@@ -89,6 +89,43 @@ pub fn style(
     }
 }
 
+/// What decides the style and the room for badges on tabs.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct LayoutOptions {
+    /// Rows of belt and inserter badges on each tab.
+    pub badge_rows: i32,
+    pub icons_only: bool,
+    pub icons_size: i32,
+    pub node_limit: i32,
+}
+
+/// The layouts of `nodes` and the style they are drawn in. Badges only take room in a detailed
+/// style; the drawing and the mouse handling both use this, so they agree.
+pub fn layouts_and_style(
+    nodes: &[foreskin_graph::session::NodeView],
+    zone: Bounds,
+    scale: f32,
+    options: LayoutOptions,
+) -> (Vec<NodeLayout>, Style) {
+    let with_badges: Vec<NodeLayout> = nodes
+        .iter()
+        .map(|node| NodeLayout::with_badge_rows(node, options.badge_rows))
+        .collect();
+    let found = style(
+        &with_badges,
+        zone,
+        scale,
+        options.icons_only,
+        options.icons_size,
+        options.node_limit,
+    );
+    if found.detailed() || options.badge_rows == 0 {
+        (with_badges, found)
+    } else {
+        (nodes.iter().map(NodeLayout::new).collect(), found)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use foreskin_graph::nodes::{NodeDirection, NodeId, Point};

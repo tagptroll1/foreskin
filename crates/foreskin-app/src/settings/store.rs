@@ -8,6 +8,8 @@ use foreskin_graph::nodes::NodeDirection;
 use foreskin_graph::selectors::{AssemblerStyle, ModuleStyle};
 use serde::{Deserialize, Serialize};
 
+use super::carrier::{BeltTier, InserterKind};
+
 /// The entries of the gridline dropdowns after "none".
 pub const GRIDLINE_STEPS: i32 = 11;
 
@@ -22,7 +24,15 @@ pub fn grid_unit(index: i32) -> i32 {
 
 /// Settings Foreman does not have.
 #[cfg(test)]
-const FORESKIN_ONLY: [&str; 3] = ["LastMapSave", "InserterHandSize", "BulkInserterHandSize"];
+const FORESKIN_ONLY: [&str; 7] = [
+    "LastMapSave",
+    "InserterHandSize",
+    "BulkInserterHandSize",
+    "ShowBeltCount",
+    "BeltTier",
+    "ShowInserterCount",
+    "InserterKind",
+];
 
 /// The hand sizes a setting may have.
 pub const HAND_SIZES: std::ops::RangeInclusive<u32> = 1..=255;
@@ -92,6 +102,12 @@ pub struct Settings {
     pub inserter_hand_size: u32,
     /// The same for bulk inserters.
     pub bulk_inserter_hand_size: u32,
+    /// Show how many belts the rate of an item tab needs.
+    pub show_belt_count: bool,
+    pub belt_tier: BeltTier,
+    /// Show how many inserters the rate of an item tab needs.
+    pub show_inserter_count: bool,
+    pub inserter_kind: InserterKind,
 }
 
 impl Default for Settings {
@@ -144,6 +160,10 @@ impl Default for Settings {
             last_map_save: String::new(),
             inserter_hand_size: one(),
             bulk_inserter_hand_size: one(),
+            show_belt_count: false,
+            belt_tier: BeltTier::default(),
+            show_inserter_count: false,
+            inserter_kind: InserterKind::default(),
         }
     }
 }
@@ -314,11 +334,22 @@ mod tests {
         assert_eq!(store.get().last_map_save, "");
         assert_eq!(store.get().inserter_hand_size, 1);
         assert_eq!(store.get().bulk_inserter_hand_size, 1);
+        assert!(!store.get().show_belt_count && !store.get().show_inserter_count);
+        assert_eq!(store.get().belt_tier, BeltTier::Yellow);
+        assert_eq!(store.get().inserter_kind, InserterKind::Inserter);
 
         store.update(|s| {
             s.last_map_save = "/saves/base.zip".into();
             s.inserter_hand_size = 3;
+            s.show_belt_count = true;
+            s.belt_tier = BeltTier::Blue;
+            s.show_inserter_count = true;
+            s.inserter_kind = InserterKind::Bulk;
         });
+        let loaded = SettingsStore::load(path.clone());
+        assert!(loaded.get().show_belt_count && loaded.get().show_inserter_count);
+        assert_eq!(loaded.get().belt_tier, BeltTier::Blue);
+        assert_eq!(loaded.get().inserter_kind, InserterKind::Bulk);
         assert_eq!(SettingsStore::load(path.clone()).get().inserter_hand_size, 3);
         assert_eq!(SettingsStore::load(path).get().last_map_save, "/saves/base.zip");
     }

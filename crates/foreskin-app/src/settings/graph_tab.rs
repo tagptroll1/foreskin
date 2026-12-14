@@ -6,6 +6,7 @@ use eframe::egui::{self, emath::Numeric};
 use foreskin_graph::nodes::NodeDirection;
 use foreskin_graph::selectors::{AssemblerStyle, ModuleStyle};
 
+use super::carrier::{BeltTier, InserterKind};
 use super::options::{ICONS_SIZE, LOW_PRIORITY_POWER, NODE_COUNT_MAX, PULL_POWER, QUALITY_STEPS, SettingsOptions};
 
 const DIRECTIONS: [NodeDirection; 2] = [NodeDirection::Up, NodeDirection::Down];
@@ -78,6 +79,20 @@ fn graph_options(ui: &mut egui::Ui, o: &mut SettingsOptions) {
             "Lock recipe editor to top left corner",
         );
         ui.checkbox(&mut o.flag_ou_supplied_nodes, "Flag over or under supplied nodes");
+        ui.horizontal(|ui| {
+            ui.checkbox(&mut o.show_belt_count, "Show belts needed on item tabs");
+            style_box(ui, "belt-tier", &mut o.belt_tier, &BeltTier::ALL, BeltTier::name);
+        });
+        ui.horizontal(|ui| {
+            ui.checkbox(&mut o.show_inserter_count, "Show inserters needed on item tabs");
+            style_box(
+                ui,
+                "inserter-kind",
+                &mut o.inserter_kind,
+                &InserterKind::ALL,
+                InserterKind::name,
+            );
+        });
     });
 }
 
