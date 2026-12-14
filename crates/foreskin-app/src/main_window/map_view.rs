@@ -7,6 +7,7 @@ use eframe::egui;
 use foreskin_data::model::{DataObject, RecipeId};
 use foreskin_graph::nodes::{NodeId, Point};
 use foreskin_map::plan::{BlockId, SaveRef};
+use foreskin_template::Library;
 
 use super::{Action, MainWindow};
 use crate::canvas::Canvas;
@@ -36,6 +37,8 @@ pub(super) struct MapPane {
     area: Option<egui::Rect>,
     /// The planned machine the open recipe chooser is for.
     recipe: Option<RecipeRequest>,
+    /// Whether `recipe` is for a machine of the template editor, not of the plan.
+    recipe_for_template: bool,
     pub(super) question: Option<SaveQuestion>,
 }
 
@@ -78,6 +81,7 @@ impl MainWindow {
         let enabled = !self.blocked() && !self.choosers.is_open() && !self.editors.is_open();
         let keys = !self.blocked() && !self.choosers.is_open();
         let mut shown = MapOutput::default();
+        let library = Library::new(&self.paths.user.templates);
         if self.map.shown {
             self.sync_blocks();
         }
@@ -91,7 +95,7 @@ impl MainWindow {
                     }
                     None => (None, None),
                 };
-                shown = self.map.view.show(ui, data, plan, keys);
+                shown = self.map.view.show(ui, data, plan, keys, &library);
             } else if let Some(document) = &mut self.document {
                 self.canvas.show(ui, document, self.settings.get(), enabled);
             }
@@ -102,7 +106,14 @@ impl MainWindow {
             document.refresh_dirty();
         }
         if let Some(request) = shown.recipe {
-            self.open_plan_chooser(request);
+            self.open_plan_chooser(request, false);
+        }
+        if let Some(request) = shown.template_recipe {
+            self.open_plan_chooser(request, true);
+        }
+        if let Some(error) = shown.error {
+            log::error!("{error}");
+            self.messages.push_back(Message::new(error));
         }
         if let Some((surface, block)) = shown.create_node {
             self.create_graph_node(&surface, block);
@@ -176,7 +187,7 @@ impl MainWindow {
     }
 
     /// The recipe chooser with what the planned machine can craft.
-    fn open_plan_chooser(&mut self, request: RecipeRequest) {
+    fn open_plan_chooser(&mut self, request: RecipeRequest, for_template: bool) {
         let Some(document) = &self.document else {
             return;
         };
@@ -191,6 +202,7 @@ impl MainWindow {
         self.choosers
             .open_machine_recipes(data, request.anchor, recipes, self.settings.get());
         self.map.recipe = Some(request);
+        self.map.recipe_for_template = for_template;
     }
 
     /// Draws the chooser opened for a planned machine and gives it the recipe picked.
@@ -204,11 +216,15 @@ impl MainWindow {
             .show(ctx, area, document, &mut self.settings, textures, metrics);
         if let Some(recipe) = self.choosers.take_picked() {
             let name = document.session().data()[recipe].name().to_string();
-            let plan = document.plan_mut();
-            if let Err(error) = plan.set_recipe(&request.surface, request.id, Some(name)) {
-                log::error!("The recipe was not set: {error}");
+            if self.map.recipe_for_template {
+                self.map.view.set_template_recipe(request.id, name);
+            } else {
+                let plan = document.plan_mut();
+                if let Err(error) = plan.set_recipe(&request.surface, request.id, Some(name)) {
+                    log::error!("The recipe was not set: {error}");
+                }
+                document.refresh_dirty();
             }
-            document.refresh_dirty();
             ctx.request_repaint();
         }
         if !self.choosers.is_open() {

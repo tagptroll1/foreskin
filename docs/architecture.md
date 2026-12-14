@@ -60,6 +60,8 @@ connected-component split as `Models/Solver/*.cs`. Treat non-optimal status as "
   settings `config_dir/settings.json`, imported presets `data_dir/presets/`, log
   `data_dir/foreskin.log` (`data_dir/foreskin-mcp.log` for the MCP server). Preset list =
   bundled + user presets (user wins on name clash).
+- Template library: `data_dir/templates/<slug>.ftemplate`, one JSON per template (`foreskin-template`),
+  shared by all graphs.
 - Settings: one serde struct with the same settings and defaults as
   `Properties/Settings.settings`, saved on change.
 - Map cache: `data_dir/maps/<save file stem>.fmapdata`, zstd-compressed serde JSON holding a

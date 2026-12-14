@@ -7,7 +7,7 @@ mod flow_view;
 pub mod layout;
 pub mod number;
 pub mod recipe;
-mod widgets;
+pub(crate) mod widgets;
 mod window;
 
 #[cfg(test)]

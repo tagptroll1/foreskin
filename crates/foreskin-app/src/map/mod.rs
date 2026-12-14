@@ -1,14 +1,14 @@
 //! The map view: the charted world of a save, to pan, zoom and point at, and the plan drawn
 //! over it.
 
-mod camera;
-mod entities;
+pub(crate) mod camera;
+pub(crate) mod entities;
 pub mod graph_link;
-mod hover;
+pub(crate) mod hover;
 mod icons;
-mod input;
-mod job;
-mod plan;
+pub(crate) mod input;
+pub(crate) mod job;
+pub(crate) mod plan;
 mod progress;
 mod tiles;
 mod toolbar;
@@ -20,18 +20,20 @@ use std::time::{Duration, Instant};
 use eframe::egui::{self, Align2, Color32, FontId, Sense};
 use foreskin_data::import::savefile::{SaveReadContext, default_save_location};
 use foreskin_data::model::DataCache;
-use foreskin_map::plan::{BlockId, Plan, Site};
+use foreskin_map::plan::{BlockId, Plan, PlanId, Site};
 use foreskin_map::snapshot::SurfaceId;
 use foreskin_map::view::{SurfaceEntry, start_position, surface_bounds, surface_order};
+use foreskin_template::Library;
 
 use self::camera::{Camera, DETAIL_SCALE, min_scale};
 use self::entities::{EntityLayer, Frame};
 use self::job::{LoadEnv, LoadJob, LoadedMap};
 use self::plan::{Edit, PANEL_WIDTH, Planner, View};
 use self::tiles::TileLayer;
-use self::toolbar::ToolbarAction;
+use self::toolbar::{TemplatesToggle, ToolbarAction};
 use crate::paths::AppPaths;
 use crate::presets::PresetEnv;
+use crate::template::{self, TemplateEditor};
 
 pub use self::plan::{GraphInfo, RecipeRequest, SaveChange, save_change};
 
@@ -66,6 +68,10 @@ pub struct MapOutput {
     pub recipe: Option<RecipeRequest>,
     /// A block that wants a graph node: its surface and id.
     pub create_node: Option<(String, BlockId)>,
+    /// A machine of the template editor whose recipe is to be chosen.
+    pub template_recipe: Option<RecipeRequest>,
+    /// A failure of the template editor, to tell the user.
+    pub error: Option<String>,
 }
 
 /// The loaded map and how it is looked at.
@@ -286,6 +292,7 @@ pub struct MapView {
     job: Option<LoadJob>,
     planner: Planner,
     blank: Blank,
+    templates: TemplateEditor,
 }
 
 /// The save dialog, starting where the last map's save is, else in the game's saves.
@@ -319,14 +326,23 @@ impl MapView {
         self.planner.arm_block(placement);
     }
 
-    /// Draws the toolbar, the build list and the map. `data` names and pictures what the preset
-    /// knows; `plan` is the document's, and `keys` whether the keyboard is the map's.
+    /// Gives the template editor the recipe chosen for a machine of its canvas.
+    pub fn set_template_recipe(&mut self, id: PlanId, recipe: String) {
+        if let Err(error) = self.templates.set_recipe(id, recipe) {
+            log::error!("The recipe was not set: {error}");
+        }
+    }
+
+    /// Draws the toolbar, the build list and the map, or the template editor in their place.
+    /// `data` names and pictures what the preset knows; `plan` is the document's, `keys` whether
+    /// the keyboard is the map's and `library` where the templates are kept.
     pub fn show(
         &mut self,
         ui: &mut egui::Ui,
         data: Option<&DataCache>,
         mut plan: Option<&mut Plan>,
         keys: bool,
+        library: &Library,
     ) -> MapOutput {
         let loaded = self
             .open
@@ -340,7 +356,12 @@ impl MapView {
             _ => None,
         };
         let mut output = MapOutput::default();
-        match toolbar::show(ui, loaded, blank, self.planner.show_throughput()) {
+        let templates = TemplatesToggle {
+            enabled: loaded.is_some(),
+            open: loaded.is_some() && self.templates.is_open(),
+        };
+        match toolbar::show(ui, loaded, blank, self.planner.show_throughput(), templates) {
+            Some(ToolbarAction::Templates) => self.templates.toggle(),
             Some(ToolbarAction::Load) => output.action = Some(MapAction::Pick),
             Some(ToolbarAction::Refresh) => output.action = Some(MapAction::Refresh),
             Some(ToolbarAction::Surface(surface)) => {
@@ -350,6 +371,23 @@ impl MapView {
             }
             Some(ToolbarAction::PlanSurface(name)) => self.blank.surface = Some(name),
             None => {}
+        }
+        if self.templates.is_open()
+            && let Some(open) = self.open.as_deref_mut()
+        {
+            let sprites = open.entities.textures_mut();
+            sprites.begin_frame();
+            let context = template::Context {
+                map: &open.map,
+                sprites,
+                data,
+                keys,
+                library,
+            };
+            let shown = self.templates.show(ui, context);
+            output.template_recipe = shown.recipe;
+            output.error = shown.error;
+            return output;
         }
         if let (Some(open), Some(plan)) = (&self.open, plan.as_deref_mut())
             && let Some(surface) = open.map.snapshot.surface(open.surface)
@@ -498,7 +536,7 @@ mod tests {
 
     fn draw(view: &mut MapView, ctx: &egui::Context, plan: &mut Plan) {
         let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
-            let shown = view.show(ui, None, Some(&mut *plan), true);
+            let shown = view.show(ui, None, Some(&mut *plan), true, &Library::new("/nonexistent"));
             assert_eq!(shown.action, None);
             assert!(!shown.plan_changed);
         });

@@ -34,6 +34,8 @@ pub struct UserPaths {
     /// Where "Export Image" starts.
     pub exports: PathBuf,
     pub log: PathBuf,
+    /// The template library, one `.ftemplate` file each.
+    pub templates: PathBuf,
 }
 
 impl UserPaths {
@@ -44,6 +46,7 @@ impl UserPaths {
             saves: data_dir.join("Saved Graphs"),
             exports: data_dir.join("Exported Graphs"),
             log: data_dir.join("foreskin.log"),
+            templates: data_dir.join("templates"),
         }
     }
 
@@ -148,6 +151,7 @@ mod tests {
         assert_eq!(paths.settings, Path::new("/config/settings.json"));
         assert_eq!(paths.presets, Path::new("/data/presets"));
         assert_eq!(paths.log, Path::new("/data/foreskin.log"));
+        assert_eq!(paths.templates, Path::new("/data/templates"));
     }
 
     #[test]

@@ -149,9 +149,19 @@ pub struct Planner {
     belts: BeltState,
     /// The throughput numbers on the belts.
     flow: FlowLabels,
+    /// Blocks, links and ports are not offered (the template editor).
+    no_blocks: bool,
 }
 
 impl Planner {
+    /// A planner without the block tools: no grouping, links or ports.
+    pub fn without_blocks() -> Self {
+        Self {
+            no_blocks: true,
+            ..Self::default()
+        }
+    }
+
     /// The "Show throughput" toggle of the toolbar.
     pub fn show_throughput(&mut self) -> &mut bool {
         &mut self.flow.shown

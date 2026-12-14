@@ -20,6 +20,7 @@ eframe = "0.38.0"
 foreskin-data = { path = "../foreskin-data" }
 foreskin-graph = { path = "../foreskin-graph" }
 foreskin-map = { path = "../foreskin-map" }
+foreskin-template = { path = "../foreskin-template" }
 image = { version = "0.25", default-features = false, features = ["png"] }
 log = "0.4"
 rfd = "0.15"

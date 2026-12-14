@@ -89,7 +89,7 @@ fn block_buttons(
     data: Option<&DataCache>,
     out: &mut PanelOutput,
 ) {
-    if planner.selection.is_empty() {
+    if planner.selection.is_empty() || planner.no_blocks {
         return;
     }
     let blocks = planner.selected_blocks(edit.plan);

@@ -11,6 +11,19 @@ pub enum ToolbarAction {
     Surface(SurfaceId),
     /// A surface of the plan, while no map is loaded.
     PlanSurface(String),
+    /// The Templates button.
+    Templates,
+}
+
+pub const TEMPLATES_DISABLED: &str = "Load a map first: templates use its buildings.";
+
+/// The look of the Templates button.
+#[derive(Debug, Clone, Copy)]
+pub struct TemplatesToggle {
+    /// A map is loaded.
+    pub enabled: bool,
+    /// The template editor is shown.
+    pub open: bool,
 }
 
 /// The loaded map's surfaces, in list order, and the one shown.
@@ -35,10 +48,16 @@ pub fn show(
     loaded: Option<Surfaces<'_>>,
     planned: Option<PlanSurfaces<'_>>,
     throughput: &mut bool,
+    templates: TemplatesToggle,
 ) -> Option<ToolbarAction> {
     let mut action = None;
     ui.horizontal(|ui| {
         ui.checkbox(throughput, "Show throughput");
+        let button = egui::Button::new("Templates").selected(templates.open);
+        let button = ui.add_enabled(templates.enabled, button);
+        if button.on_disabled_hover_text(TEMPLATES_DISABLED).clicked() {
+            action = Some(ToolbarAction::Templates);
+        }
         if ui.button("Load map...").clicked() {
             action = Some(ToolbarAction::Load);
         }

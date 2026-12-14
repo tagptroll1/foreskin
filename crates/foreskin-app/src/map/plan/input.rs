@@ -47,6 +47,7 @@ fn apply_event(
                 false
             }
             Key::S if modifiers.is_none() => at.is_some_and(|at| planner.splitter_here(edit, at)),
+            Key::G if planner.no_blocks => false,
             Key::G if modifiers.command && modifiers.shift => planner.ungroup(edit),
             Key::G if modifiers.command => planner.group(edit, data),
             Key::G if modifiers.is_none() => {
