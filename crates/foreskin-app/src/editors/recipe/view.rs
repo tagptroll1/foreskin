@@ -9,6 +9,7 @@ use foreskin_graph::session::{ModuleTarget, Session};
 
 use super::info::{assembler_info, beacon_info};
 use super::options::{self, Choice, Mark};
+use super::template_pick;
 use super::{MAX_BEACONS, MAX_EXTRA_PRODUCTIVITY, MAX_NEIGHBOURS, RecipeCommand, RecipeEditor, recipe_node};
 use crate::canvas::tooltips::energy;
 use crate::editors::widgets::{ISSUE, Painting, SELECTED, number, row};
@@ -289,20 +290,30 @@ impl View<'_, '_> {
         }
         ui.separator();
         let info = beacon_info(self.session, self.editor.node);
-        match (self.node.beacon(), &info) {
-            (Some(selected), Some(info)) => {
-                ui.horizontal(|ui| {
+        ui.horizontal(|ui| {
+            match (self.node.beacon(), &info) {
+                (Some(selected), Some(info)) => {
                     let icon = &data[selected.beacon].base().icon;
                     self.painting.button(ui, icon, Some(selected.quality), None);
                     ui.strong(info.title.as_str());
-                });
+                }
+                _ => {
+                    ui.strong("Beacon: -none-");
+                }
             }
-            _ => {
-                ui.strong("Beacon: -none-");
+            if ui.button("From template...").clicked() {
+                self.commands.push(RecipeCommand::OpenTemplates);
             }
+        });
+        if let Some(picker) = &self.editor.picker {
+            self.commands.extend(template_pick::show(ui.ctx(), picker));
         }
         self.entities(ui, &choices, RecipeCommand::Beacon);
         let Some(info) = info else {
+            // No inputs to put the note under.
+            if let Some(note) = &self.editor.note {
+                ui.label(note.as_str());
+            }
             return;
         };
 
@@ -330,6 +341,9 @@ impl View<'_, '_> {
                 }
             }
         });
+        if let Some(note) = &self.editor.note {
+            ui.label(note.as_str());
+        }
 
         if options::shows_beacon_modules(data, self.node) {
             let slots = options::beacon_slots(data, self.node);

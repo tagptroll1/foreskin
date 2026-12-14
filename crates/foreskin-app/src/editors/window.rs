@@ -1,10 +1,14 @@
 //! Showing the open editor over the canvas: placed beside its node (the recipe editor with
 //! the recipe card on the other side), closed by Escape or a press outside.
 
+use std::path::Path;
+
 use eframe::egui::{self, Color32, Key, Order, Pos2, Rect, Shape, Stroke, pos2, vec2};
 use foreskin_data::model::{Icon, RecipeId};
+use foreskin_template::Library;
 
 use super::layout::{ARROW, DEFAULT_MARGIN, ScreenRect, place_flow, place_recipe};
+use super::recipe::RecipeCommand;
 use super::widgets::Painting;
 use super::{Editor, Editors, flow_view, recipe};
 use crate::canvas::layout::{NodeLayout, node_views};
@@ -94,6 +98,7 @@ pub(super) fn show_panel(
 
 impl Editors {
     /// Draws the open editor over `viewer` (the canvas) and does what is clicked.
+    #[allow(clippy::too_many_arguments)]
     pub fn show(
         &mut self,
         ctx: &egui::Context,
@@ -102,6 +107,7 @@ impl Editors {
         settings: &SettingsStore,
         textures: &mut IconTextures,
         metrics: Metrics,
+        templates: &Path,
     ) {
         let Some(open) = &mut self.open else {
             return;
@@ -179,8 +185,10 @@ impl Editors {
             draw_card(ctx, &painter, &mut painting, recipe, shown, abbreviate);
         }
 
-        // Not for a press in the quality dropdown.
-        let dismissed = !egui::Popup::is_any_open(ctx)
+        // Not for a press in the quality dropdown or the template window, which closes itself.
+        let picking = matches!(&open.editor, Editor::Recipe(editor) if editor.picker.is_some());
+        let dismissed = !picking
+            && !egui::Popup::is_any_open(ctx)
             && ctx.input(|i| {
                 let outside = i
                     .pointer
@@ -194,6 +202,9 @@ impl Editors {
         match &mut open.editor {
             Editor::Recipe(editor) => {
                 for command in recipe_commands {
+                    if command == RecipeCommand::OpenTemplates {
+                        editor.open_templates(session, &Library::new(templates));
+                    }
                     editor.apply(session, command);
                 }
             }

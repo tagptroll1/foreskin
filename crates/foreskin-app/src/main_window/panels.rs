@@ -61,8 +61,15 @@ impl MainWindow {
         }
         let metrics = Canvas::metrics(self.settings.get());
         let textures = self.canvas.textures_mut();
-        self.editors
-            .show(ctx, viewer, document, &self.settings, textures, metrics);
+        self.editors.show(
+            ctx,
+            viewer,
+            document,
+            &self.settings,
+            textures,
+            metrics,
+            &self.paths.user.templates,
+        );
     }
 
     /// Opens the properties of the annotation asked for and draws the open window.

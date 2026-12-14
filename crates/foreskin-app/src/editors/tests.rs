@@ -248,3 +248,189 @@ fn each_node_kind_gets_its_editor() {
     editors.close(&mut s);
     assert!(!editors.is_open());
 }
+
+mod template_pick {
+    use std::collections::BTreeMap;
+
+    use foreskin_map::geometry::TilePosition;
+    use foreskin_map::plan::{PlanDirection, PlanId, PlannedEntity};
+    use foreskin_template::{Axis, Entry, PrototypeFacts, Repeat, StatsError, Template};
+
+    use super::super::recipe::MAX_BEACONS;
+    use super::super::recipe::template_pick::{Candidate, Numbers, Picker, matching, plan};
+    use super::*;
+
+    const MACHINE: &str = "assembling-machine-3";
+
+    fn placed(id: u32, name: &str, x: i32) -> PlannedEntity {
+        PlannedEntity {
+            id: PlanId(id),
+            name: name.into(),
+            position: TilePosition::new(x, 0),
+            direction: PlanDirection::North,
+            recipe: None,
+            size: (3, 3),
+            settings: None,
+        }
+    }
+
+    fn facts(kind: &str, beacon: Option<f64>) -> PrototypeFacts {
+        PrototypeFacts {
+            kind: kind.into(),
+            electric: true,
+            beacon_supply_distance: beacon,
+            module_slots: Some(2),
+            ..PrototypeFacts::default()
+        }
+    }
+
+    fn template(name: &str, machine: &str, beacon: &str, repeat: Option<Repeat>) -> Template {
+        Template {
+            name: name.into(),
+            entities: vec![placed(1, machine, 0), placed(2, beacon, 4)],
+            prototypes: BTreeMap::from([
+                (machine.to_string(), facts("assembling-machine", None)),
+                (beacon.to_string(), facts("beacon", Some(3.0))),
+            ]),
+            repeat,
+        }
+    }
+
+    fn entry(template: Template) -> Entry {
+        Entry {
+            stem: template.name.clone(),
+            template,
+        }
+    }
+
+    fn numbers(reaching: f64, per_machine: f64) -> Numbers {
+        Numbers { reaching, per_machine }
+    }
+
+    fn open_with(s: &mut Session, candidates: Vec<Candidate>) -> RecipeEditor {
+        let mut editor = open(s, "iron-gear-wheel");
+        let machine = entity(s.data(), MACHINE);
+        editor.apply(s, RecipeCommand::Assembler(machine));
+        editor.picker = Some(Picker {
+            machine: "Assembling machine 3".into(),
+            candidates,
+        });
+        editor
+    }
+
+    #[test]
+    fn templates_are_matched_by_the_assembler_name() {
+        let entries = [
+            entry(template("a", MACHINE, "beacon", None)),
+            entry(template("b", "assembling-machine-2", "beacon", None)),
+            entry(template("c", MACHINE, "beacon", None)),
+            entry(Template::default()),
+        ];
+        let names: Vec<_> = matching(&entries, MACHINE).into_iter().map(|c| c.name).collect();
+        assert_eq!(names, ["a", "c"]);
+        assert!(matching(&entries, "stone-furnace").is_empty());
+    }
+
+    #[test]
+    fn an_overlapping_template_is_listed_with_its_error() {
+        let repeat = Some(Repeat {
+            axis: Axis::Horizontal,
+            period: 1,
+        });
+        let entries = [
+            entry(template("ok", MACHINE, "beacon", None)),
+            entry(template("overlap", MACHINE, "beacon", repeat)),
+        ];
+        let candidates = matching(&entries, MACHINE);
+        assert_eq!(candidates.len(), 2);
+        assert!(candidates[0].numbers.is_ok());
+        assert_eq!(candidates[0].beacons, ["beacon"]);
+        assert_eq!(candidates[1].numbers, Err(StatsError::Overlap));
+
+        // Picking it does nothing.
+        let mut s = session();
+        let mut editor = open_with(&mut s, candidates);
+        editor.apply(&mut s, RecipeCommand::ApplyTemplate(1));
+        assert!(editor.picker.is_some());
+        assert_eq!(node(&s, &editor).beacon(), None);
+    }
+
+    #[test]
+    fn the_commands_follow_the_beacon() {
+        let s = session();
+        let beacon = s.data().beacons().get("beacon").copied().unwrap();
+        let other = entity(s.data(), MACHINE);
+        let available = [(beacon, "beacon".to_string()), (other, "other-beacon".to_string())];
+        let one = ["beacon".to_string()];
+        let both = [
+            RecipeCommand::BeaconCount(4.5),
+            RecipeCommand::BeaconsPerAssembler(1.25),
+        ];
+
+        let picked = plan(numbers(4.5, 1.25), &one, &available, None);
+        assert_eq!(
+            picked.commands,
+            [vec![RecipeCommand::Beacon(beacon)], both.to_vec()].concat()
+        );
+        assert_eq!(picked.note, None);
+
+        let picked = plan(numbers(4.5, 1.25), &one, &available, Some(other));
+        assert_eq!(picked.commands[0], RecipeCommand::Beacon(beacon));
+
+        let same = plan(numbers(4.5, 1.25), &one, &available, Some(beacon));
+        assert_eq!(same.commands, both);
+        assert_eq!(same.note, None);
+
+        let missing = ["long-beacon".to_string()];
+        let unavailable = plan(numbers(4.5, 1.25), &missing, &available, None);
+        assert_eq!(unavailable.commands, both);
+        assert_eq!(
+            unavailable.note.as_deref(),
+            Some("Template beacon long-beacon not set: pick the beacon yourself.")
+        );
+
+        let several = ["beacon".to_string(), "long-beacon".to_string()];
+        let several = plan(numbers(4.5, 1.25), &several, &available, None);
+        assert_eq!(several.commands, both);
+        assert!(several.note.is_some());
+    }
+
+    #[test]
+    fn the_numbers_are_limited() {
+        let picked = plan(numbers(5000.0, 2000.0), &[], &[], None);
+        assert_eq!(
+            picked.commands,
+            [
+                RecipeCommand::BeaconCount(MAX_BEACONS),
+                RecipeCommand::BeaconsPerAssembler(MAX_BEACONS),
+            ]
+        );
+    }
+
+    #[test]
+    fn picking_a_template_sets_the_beacon_and_numbers_once() {
+        let mut s = session();
+        let candidate = |beacons: &[&str]| Candidate {
+            name: "t".into(),
+            beacons: beacons.iter().map(|b| b.to_string()).collect(),
+            numbers: Ok(numbers(6.5, 1.5)),
+        };
+        let mut editor = open_with(&mut s, vec![candidate(&["beacon"]), candidate(&["long-beacon"])]);
+        let beacon = s.data().beacons().get("beacon").copied().unwrap();
+        editor.apply(&mut s, RecipeCommand::ApplyTemplate(0));
+        let found = node(&s, &editor);
+        assert_eq!(found.beacon().map(|b| b.beacon), Some(beacon));
+        assert_eq!((found.beacon_count(), found.beacons_per_assembler()), (6.5, 1.5));
+        assert!(editor.picker.is_none());
+        assert_eq!(editor.note, None);
+
+        // Not available: the beacon stays, a note says so.
+        editor.picker = Some(Picker {
+            machine: String::new(),
+            candidates: vec![candidate(&["long-beacon"])],
+        });
+        editor.apply(&mut s, RecipeCommand::ApplyTemplate(0));
+        assert_eq!(node(&s, &editor).beacon().map(|b| b.beacon), Some(beacon));
+        assert!(editor.note.as_deref().unwrap().contains("long-beacon"));
+    }
+}

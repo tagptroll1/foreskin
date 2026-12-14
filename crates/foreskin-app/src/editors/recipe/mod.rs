@@ -6,12 +6,14 @@
 
 pub mod info;
 pub mod options;
+pub mod template_pick;
 mod view;
 
 use foreskin_data::model::{DataObject, EntityId, ItemId, ModuleId, QualityId};
 use foreskin_graph::nodes::{NodeId, NodeKind, RateType, RecipeNode};
 use foreskin_graph::quality::{AssemblerQualityPair, BeaconQualityPair, ModuleQualityPair};
 use foreskin_graph::session::{ModuleTarget, Session};
+use foreskin_template::Library;
 
 pub(super) use view::show;
 
@@ -50,6 +52,11 @@ pub enum RecipeCommand {
     LowPriority(bool),
     KeyNode(bool),
     Title(String),
+    /// "From template...": the window reads the library and lists the templates.
+    OpenTemplates,
+    CloseTemplates,
+    /// Fills the beacon from the listed template of this index.
+    ApplyTemplate(usize),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -67,6 +74,10 @@ pub struct RecipeEditor {
     /// In percent.
     pub extra_productivity: f64,
     pub title: String,
+    /// The template popup, while open.
+    pub picker: Option<template_pick::Picker>,
+    /// Shown under the beacon inputs until the editor closes.
+    pub note: Option<String>,
 }
 
 pub fn recipe_node(session: &Session, id: NodeId) -> Option<&RecipeNode> {
@@ -111,6 +122,8 @@ impl RecipeEditor {
             neighbours: limited(recipe.neighbour_count(), MAX_NEIGHBOURS),
             extra_productivity: limited(recipe.extra_productivity_bonus() * 100.0, MAX_EXTRA_PRODUCTIVITY),
             title: found.key_node_title().to_string(),
+            picker: None,
+            note: None,
         };
         editor.write_beacon_values(session);
         Some(editor)
@@ -152,6 +165,44 @@ impl RecipeEditor {
             ModuleTarget::Beacon => (node.beacon_modules().len(), node.beacon().map(|b| b.beacon)),
         };
         entity.is_some_and(|entity| (used as i64) < i64::from(session.data()[entity].module_slots))
+    }
+
+    /// Reads the library now and lists the templates made for the assembler of the node.
+    pub fn open_templates(&mut self, session: &Session, library: &Library) {
+        let Some(node) = recipe_node(session, self.node) else {
+            return;
+        };
+        let assembler = &session.data()[node.assembler()];
+        let entries = library.list().unwrap_or_else(|error| {
+            log::error!("The templates could not be listed: {error}");
+            Vec::new()
+        });
+        self.picker = Some(template_pick::Picker {
+            machine: assembler.friendly_name().to_string(),
+            candidates: template_pick::matching(&entries, assembler.name()),
+        });
+    }
+
+    fn apply_template(&mut self, session: &mut Session, index: usize) {
+        let candidate = self.picker.as_ref().and_then(|picker| picker.candidates.get(index));
+        let Some((Ok(numbers), beacons)) = candidate.map(|c| (c.numbers, c.beacons.clone())) else {
+            return;
+        };
+        let Some(node) = recipe_node(session, self.node) else {
+            return;
+        };
+        let data = session.data();
+        let available: Vec<(EntityId, String)> = options::beacons(data, node, self.selected_quality())
+            .iter()
+            .map(|choice| (choice.value, data[choice.value].name().to_string()))
+            .collect();
+        let selected = node.beacon().map(|pair| pair.beacon);
+        let plan = template_pick::plan(numbers, &beacons, &available, selected);
+        self.picker = None;
+        self.note = plan.note;
+        for command in plan.commands {
+            self.apply(session, command);
+        }
     }
 
     pub fn apply(&mut self, session: &mut Session, command: RecipeCommand) {
@@ -261,6 +312,16 @@ impl RecipeEditor {
             RecipeCommand::Title(title) => {
                 session.set_key_node_title(id, &title);
                 self.title = title;
+                Ok(())
+            }
+            // The window reads the library: see `open_templates`.
+            RecipeCommand::OpenTemplates => Ok(()),
+            RecipeCommand::CloseTemplates => {
+                self.picker = None;
+                Ok(())
+            }
+            RecipeCommand::ApplyTemplate(index) => {
+                self.apply_template(session, index);
                 Ok(())
             }
         };
