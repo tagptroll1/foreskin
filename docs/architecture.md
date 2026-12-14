@@ -20,6 +20,7 @@ The C# source is upstream: <https://github.com/DanielKote/Foreman2> at rev
 | `foreskin-data` | Factorio data model (`model`), FOIC icon cache (`icons`), preset loading (`load`), preset import from Factorio (`import`) | egui, graph |
 | `foreskin-graph` | Graph + nodes (`graph`, `nodes`), selectors, solver (`solver`), `.fjson` saves (`save`), editing session (`session`) | egui |
 | `foreskin-map` | Planning map (Foreskin only): snapshot model and queries (`snapshot`), reading a save with the `foreskinmap` mod (`reader`), disk cache (`cache`), positions (`geometry`), entity sprites and their cache (`sprites`) | egui, graph |
+| `foreskin-template` | Segment templates (Foreskin only): model (`model`), `.ftemplate` format (`file`), template library directory (`library`), tile rectangles (`geometry`), beacon reach and power stats of a repeating segment (`stats`) | egui, graph |
 | `foreskin-app` | egui/eframe UI only: canvas, panels, forms, settings store | - |
 | `foreskin-mcp` | stdio MCP tool layer (`foreskin-mcp` binary, Foreskin only): hand-rolled JSON-RPC 2.0 (`protocol`), tool schemas (`schema`), tools over `Document`/`Session` (`tools`), timing and process numbers (`perf`). Reuses the app crate's `Document`, settings, paths and preset choice; reads the settings, never writes them | - |
 

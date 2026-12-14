@@ -21,6 +21,7 @@ calculations, systems, UI and file formats, native egui app on Linux + Windows.
 
 - `foreskin-data`: data model + preset/icon loading. No UI deps.
 - `foreskin-graph`: graph, nodes, solver (good_lp + HiGHS), `.fjson`. No UI deps.
+- `foreskin-template`: segment templates (model, `.ftemplate` library, beacon/power stats). Depends on `foreskin-map`; no UI or graph deps.
 - `foreskin-app`: egui/eframe app. Logic that can live in data/graph goes there (testable).
 
 ## Commands
