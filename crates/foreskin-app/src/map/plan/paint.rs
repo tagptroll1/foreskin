@@ -206,6 +206,18 @@ pub fn paint(
             outline(frame, ghost, edge);
         }
     }
+    if let Some((ghosts, free)) = pointer.and_then(|point| planner.template_ghost(plan, site, point)) {
+        let (tint, edge) = if free {
+            (GHOST, Color32::LIGHT_BLUE)
+        } else {
+            (BLOCKED, Color32::RED)
+        };
+        for ghost in &ghosts {
+            let icons = (&mut planner.icons, &mut planner.recipe_icons);
+            paint_entity(icons, frame, &mut pictures, ghost, None, tint);
+            outline(frame, ghost, edge);
+        }
+    }
     let ghost = pointer.and_then(|point| planner.ghost(plan, site, point));
     if let Some((ghost, free)) = ghost {
         let (tint, edge) = if free {

@@ -10,6 +10,7 @@ mod inserters;
 mod paint;
 mod paint_blocks;
 mod panel;
+mod template_tool;
 #[cfg(test)]
 mod tests;
 
@@ -28,6 +29,7 @@ use self::flow_labels::FlowLabels;
 pub use self::input::{View, handle};
 pub use self::paint::{paint, paint_copy, paint_status, tooltip};
 pub use self::panel::{PANEL_WIDTH, RecipeRequest, show as show_panel};
+use self::template_tool::{TemplateList, TemplateTool};
 
 use super::icons::{EntityIcons, RecipeIcons};
 
@@ -59,6 +61,8 @@ pub enum Tool {
     },
     /// The machines of a graph node, placed as a block.
     PlaceBlock(Box<BlockTool>),
+    /// A segment template, repeated along its axis.
+    PlaceTemplate(Box<TemplateTool>),
     /// Belts drawn by dragging; `start` is the output port a belt is drawn from.
     Belt {
         name: String,
@@ -151,6 +155,8 @@ pub struct Planner {
     flow: FlowLabels,
     /// Blocks, links and ports are not offered (the template editor).
     no_blocks: bool,
+    /// The templates of the build panel.
+    templates: TemplateList,
 }
 
 impl Planner {
@@ -250,6 +256,7 @@ impl Planner {
                 placed.is_some()
             }
             Tool::PlaceBlock(_) => self.place_block_at(edit, point),
+            Tool::PlaceTemplate(_) => self.place_template_at(edit, point),
             Tool::Belt { .. } => self.finish_belt(edit, point, point),
             Tool::Select => {
                 self.status = None;

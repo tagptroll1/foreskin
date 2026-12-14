@@ -96,6 +96,11 @@ impl Plan {
         ids.first().copied().ok_or(PlanError::Unknown)
     }
 
+    /// Places many entries at once, all or none; the ids are in the order of `entries`.
+    pub fn place_all(&mut self, site: Site<'_>, entries: &[NewEntity]) -> Result<Vec<PlanId>, PlanError> {
+        self.add(site, entries)
+    }
+
     /// Moves entries by whole tiles.
     pub fn move_by(&mut self, site: Site<'_>, ids: &[PlanId], delta: TilePosition) -> Result<(), PlanError> {
         let moved = self.moved(site.surface, ids, delta);

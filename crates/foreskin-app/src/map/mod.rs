@@ -384,6 +384,7 @@ impl MapView {
                 keys,
                 library,
             };
+            self.planner.templates_changed();
             let shown = self.templates.show(ui, context);
             output.template_recipe = shown.recipe;
             output.error = shown.error;
@@ -404,7 +405,7 @@ impl MapView {
             let planner = &mut self.planner;
             let panel = egui::Panel::left("map-build").resizable(false).exact_size(PANEL_WIDTH);
             let built = panel.show(ui, |ui| {
-                plan::show_panel(planner, ui, &mut edit, &open.map.snapshot, data)
+                plan::show_panel(planner, ui, &mut edit, &open.map.snapshot, data, library)
             });
             output.plan_changed |= built.inner.changed;
             output.recipe = built.inner.recipe;

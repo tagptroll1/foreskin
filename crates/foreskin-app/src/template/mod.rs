@@ -222,7 +222,7 @@ impl TemplateEditor {
                 site,
                 save: None,
             };
-            plan::show_panel(&mut self.planner, ui, &mut edit, &map.snapshot, data)
+            plan::show_panel(&mut self.planner, ui, &mut edit, &map.snapshot, data, library)
         });
         output.recipe = built.inner.recipe;
 

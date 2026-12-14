@@ -8,6 +8,7 @@ use foreskin_map::belts;
 use foreskin_map::plan::{BlockId, PlanId, is_crafter, is_plannable};
 use foreskin_map::snapshot::MapSnapshot;
 use foreskin_map::view::NameKind;
+use foreskin_template::Library;
 
 use super::{Edit, Planner, Tool, belt, inserters};
 use crate::map::hover::display_name;
@@ -168,16 +169,20 @@ pub fn show(
     edit: &mut Edit<'_>,
     snapshot: &MapSnapshot,
     data: Option<&DataCache>,
+    library: &Library,
 ) -> PanelOutput {
     ui.heading("Build");
     let output = selection(planner, ui, edit, data);
+    if !planner.no_blocks {
+        super::template_tool::section(planner, ui, library, data);
+    }
     let search = egui::TextEdit::singleline(&mut planner.search).hint_text("Search");
     ui.add(search.desired_width(f32::INFINITY));
     let groups = build_list(snapshot, data, &planner.search);
     let searching = !planner.search.is_empty();
     let held = match &planner.tool {
         Tool::Place { name, .. } | Tool::Belt { name, .. } => Some(name.clone()),
-        Tool::Select | Tool::PlaceBlock(_) => None,
+        Tool::Select | Tool::PlaceBlock(_) | Tool::PlaceTemplate(_) => None,
     };
     let mut picked = None;
     egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
