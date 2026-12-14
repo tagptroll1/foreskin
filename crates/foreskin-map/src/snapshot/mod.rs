@@ -10,7 +10,7 @@ use std::ops::Range;
 use serde::{Deserialize, Serialize};
 
 pub use entity::{Entity, EntityDetails, Priority, UndergroundKind};
-pub use prototype::{Color, EntityPrototype, InserterPrototype, TilePrototype};
+pub use prototype::{BeaconPrototype, Color, EntityPrototype, InserterPrototype, PolePrototype, TilePrototype};
 pub use query::SurfaceGroup;
 
 use crate::geometry::ChunkPosition;

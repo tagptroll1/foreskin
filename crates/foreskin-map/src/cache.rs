@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use crate::snapshot::MapSnapshot;
 
 /// Raised whenever the snapshot model changes, so older caches are read again.
-const FORMAT: u32 = 1;
+const FORMAT: u32 = 2;
 
 #[derive(Serialize)]
 struct Stored<'a> {

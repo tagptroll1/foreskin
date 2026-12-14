@@ -26,6 +26,30 @@ pub struct EntityPrototype {
     pub belt_speed: Option<f64>,
     pub inserter: Option<InserterPrototype>,
     pub max_underground_distance: Option<u32>,
+    /// Set for beacons.
+    #[serde(default)]
+    pub beacon: Option<BeaconPrototype>,
+    /// Set for electric poles.
+    #[serde(default)]
+    pub pole: Option<PolePrototype>,
+    /// Whether the entity has an electric energy source.
+    #[serde(default)]
+    pub electric: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct BeaconPrototype {
+    /// Tiles from the edge of the beacon, at normal quality.
+    pub supply_area_distance: f64,
+    pub module_slots: u32,
+    pub distribution_effectivity: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct PolePrototype {
+    /// Tiles from the edge of the pole, at normal quality.
+    pub supply_area_distance: f64,
+    pub max_wire_distance: f64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]

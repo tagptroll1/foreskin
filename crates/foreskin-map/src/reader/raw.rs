@@ -56,6 +56,12 @@ pub struct EntityPrototype {
     pub bulk: bool,
     pub inserter_pickup_position: Option<Position>,
     pub inserter_drop_position: Option<Position>,
+    pub supply_area_distance: Option<f64>,
+    pub max_wire_distance: Option<f64>,
+    pub module_slots: Option<f64>,
+    pub distribution_effectivity: Option<f64>,
+    #[serde(default)]
+    pub electric: bool,
 }
 
 #[derive(Debug, Deserialize)]

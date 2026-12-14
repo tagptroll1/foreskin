@@ -45,6 +45,9 @@ fn map() -> MapSnapshot {
                 belt_speed: Some(speed),
                 inserter: None,
                 max_underground_distance: reach,
+                beacon: None,
+                pole: None,
+                electric: false,
             },
         )
         .collect();

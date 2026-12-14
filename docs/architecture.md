@@ -62,7 +62,9 @@ connected-component split as `Models/Solver/*.cs`. Treat non-optimal status as "
 - Settings: one serde struct with the same settings and defaults as
   `Properties/Settings.settings`, saved on change.
 - Map cache: `data_dir/maps/<save file stem>.fmapdata`, zstd-compressed serde JSON holding a
-  format number, the save's path and modified time, and the snapshot. Used while all three match.
+  format number (2), the save's path and modified time, and the snapshot. Used while all three
+  match. Entity prototypes carry belt, inserter, beacon (supply distance, module slots,
+  effectivity), electric pole (supply area, wire distance) and `electric` facts.
 - Sprite cache: `data_dir/maps/sprites/<hash>.fsprites`, one per mod set (FNV-1a 64 of the sorted
   `name@version` lines), zstd-compressed: a `u32` header length, a JSON header (format, image
   sizes, entity and variant to image), then the PNG files. Built after a map read when missing,

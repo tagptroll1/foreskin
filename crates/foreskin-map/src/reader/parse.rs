@@ -8,8 +8,8 @@ use std::path::Path;
 use super::{MAP_MOD, MapReadError, raw};
 use crate::geometry::{CHUNK_SIZE, ChunkPosition, Direction};
 use crate::snapshot::{
-    Chunk, Color, Entity, EntityDetails, EntityPrototype, InserterPrototype, MapSnapshot, PrototypeId, Surface, TileId,
-    TilePrototype, TileRun, Zone,
+    BeaconPrototype, Chunk, Color, Entity, EntityDetails, EntityPrototype, InserterPrototype, MapSnapshot,
+    PolePrototype, PrototypeId, Surface, TileId, TilePrototype, TileRun, Zone,
 };
 
 const CHUNK_TILES: u32 = (CHUNK_SIZE * CHUNK_SIZE) as u32;
@@ -193,6 +193,25 @@ fn entity_prototype(name: String, raw: raw::EntityPrototype) -> EntityPrototype 
         }),
         _ => None,
     };
+    let beacon = match (raw.supply_area_distance, raw.kind == "beacon") {
+        (Some(supply_area_distance), true) => Some(BeaconPrototype {
+            supply_area_distance,
+            module_slots: raw.module_slots.unwrap_or_default() as u32,
+            distribution_effectivity: raw.distribution_effectivity.unwrap_or_default(),
+        }),
+        _ => None,
+    };
+    let pole = match (
+        raw.supply_area_distance,
+        raw.max_wire_distance,
+        raw.kind == "electric-pole",
+    ) {
+        (Some(supply_area_distance), Some(max_wire_distance), true) => Some(PolePrototype {
+            supply_area_distance,
+            max_wire_distance,
+        }),
+        _ => None,
+    };
     EntityPrototype {
         name,
         kind: raw.kind,
@@ -203,6 +222,9 @@ fn entity_prototype(name: String, raw: raw::EntityPrototype) -> EntityPrototype 
         belt_speed: raw.belt_speed,
         inserter,
         max_underground_distance: raw.max_underground_distance.map(|distance| distance as u32),
+        beacon,
+        pole,
+        electric: raw.electric,
     }
 }
 

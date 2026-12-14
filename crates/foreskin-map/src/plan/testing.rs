@@ -57,6 +57,9 @@ pub(super) fn map() -> MapSnapshot {
             belt_speed: None,
             inserter: None,
             max_underground_distance: None,
+            beacon: None,
+            pole: None,
+            electric: false,
         })
         .collect();
     let tiles = ["grass", "water", "se-space"]

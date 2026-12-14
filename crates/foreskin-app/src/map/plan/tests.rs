@@ -217,6 +217,9 @@ fn built_map() -> foreskin_map::snapshot::MapSnapshot {
         belt_speed: None,
         inserter: None,
         max_underground_distance: None,
+        beacon: None,
+        pole: None,
+        electric: false,
     };
     let prototypes = vec![
         prototype("assembling-machine-1", "assembling-machine", 1.4),

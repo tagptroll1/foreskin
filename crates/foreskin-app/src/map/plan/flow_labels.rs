@@ -420,6 +420,9 @@ mod tests {
                 belt_speed: Some(BLUE),
                 inserter: None,
                 max_underground_distance: None,
+                beacon: None,
+                pole: None,
+                electric: false,
             })
             .collect();
         let tiles = vec![TilePrototype {

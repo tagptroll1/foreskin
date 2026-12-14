@@ -165,6 +165,23 @@ local function export_surface(surface, force, used_entities, used_tiles)
 	return info
 end
 
+-- Reads a value that Factorio 2.0 exposes as a method taking a quality and older APIs as a property.
+local function method_or_property(prototype, method, property)
+	local ok, value = pcall(function()
+		return prototype[method]()
+	end)
+	if ok and type(value) == "number" then
+		return value
+	end
+	ok, value = pcall(function()
+		return prototype[property]
+	end)
+	if ok and type(value) == "number" then
+		return value
+	end
+	return nil
+end
+
 local function entity_prototype(prototype)
 	local box = prototype.collision_box
 	local record = {
@@ -186,6 +203,28 @@ local function entity_prototype(prototype)
 		record.bulk = prototype.bulk
 		record.inserter_pickup_position = xy(prototype.inserter_pickup_position)
 		record.inserter_drop_position = xy(prototype.inserter_drop_position)
+	end
+	if prototype.type == "beacon" then
+		record.supply_area_distance = method_or_property(prototype, "get_supply_area_distance", "supply_area_distance")
+		local ok, slots = pcall(function()
+			return prototype.module_inventory_size
+		end)
+		if ok then
+			record.module_slots = slots
+		end
+		ok, slots = pcall(function()
+			return prototype.distribution_effectivity
+		end)
+		if ok then
+			record.distribution_effectivity = slots
+		end
+	end
+	if prototype.type == "electric-pole" then
+		record.supply_area_distance = method_or_property(prototype, "get_supply_area_distance", "supply_area_distance")
+		record.max_wire_distance = method_or_property(prototype, "get_max_wire_distance", "max_wire_distance")
+	end
+	if prototype.electric_energy_source_prototype ~= nil then
+		record.electric = true
 	end
 	return record
 end

@@ -22,6 +22,9 @@ pub(super) fn prototype(name: &str, kind: &str, left_top: (f64, f64), right_bott
         belt_speed: None,
         inserter: None,
         max_underground_distance: None,
+        beacon: None,
+        pole: None,
+        electric: false,
     }
 }
 

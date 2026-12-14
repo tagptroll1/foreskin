@@ -33,6 +33,20 @@ fn a_stored_snapshot_is_loaded_until_the_save_changes() {
 }
 
 #[test]
+fn a_cache_of_the_previous_format_is_read_again() {
+    let tree = TempDir::new("old-format");
+    let save = tree.write("saves/a.zip", "zip");
+    let data = tree.join("data");
+    let modified = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+    let map = parse_export(&fixture()).unwrap();
+    let stored = serde_json::json!({ "format": 1, "save": save, "modified": modified, "snapshot": map });
+    let bytes = zstd::encode_all(serde_json::to_vec(&stored).unwrap().as_slice(), 3).unwrap();
+    tree.write("data/maps/a.fmapdata", "");
+    std::fs::write(cache::cache_path(&data, &save), bytes).unwrap();
+    assert_eq!(cache::load(&data, &save, modified), None);
+}
+
+#[test]
 fn a_damaged_cache_is_a_miss() {
     let tree = TempDir::new("damaged");
     let save = tree.write("saves/a.zip", "zip");

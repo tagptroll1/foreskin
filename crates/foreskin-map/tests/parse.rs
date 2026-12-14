@@ -138,6 +138,24 @@ fn prototypes_are_looked_up_by_name() {
 }
 
 #[test]
+fn beacon_pole_and_electric_facts_are_read() {
+    let map = snapshot();
+    let prototype = |name| map.prototype(map.prototype_id(name).unwrap()).unwrap();
+    let beacon = prototype("beacon").beacon.unwrap();
+    assert_eq!(beacon.supply_area_distance, 3.0);
+    assert_eq!(beacon.module_slots, 2);
+    assert_eq!(beacon.distribution_effectivity, 1.5);
+    assert_eq!(prototype("se-beacon-3").beacon.unwrap().supply_area_distance, 18.0);
+    let pole = prototype("substation").pole.unwrap();
+    assert_eq!((pole.supply_area_distance, pole.max_wire_distance), (9.0, 18.0));
+    assert!(prototype("substation").beacon.is_none());
+    assert!(prototype("assembling-machine-1").electric);
+    let belt = prototype("transport-belt");
+    assert!(!belt.electric);
+    assert!(belt.beacon.is_none() && belt.pole.is_none());
+}
+
+#[test]
 fn run_length_encoded_tiles_decode() {
     let map = snapshot();
     let name = |x, y| map.tile_at(NAUVIS, TilePosition::new(x, y)).map(|t| t.name.as_str());
