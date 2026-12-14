@@ -3,7 +3,9 @@
 use eframe::egui;
 use foreskin_template::{Axis, Entry, Repeat};
 
+use super::overlay::Toggles;
 use super::session::{MAX_PERIOD, Session};
+use super::stats_panel::{self, Line};
 use crate::editors::widgets;
 
 /// What a button of the panel asks for.
@@ -81,7 +83,21 @@ fn repeat_controls(ui: &mut egui::Ui, session: &mut Session) {
     });
 }
 
-pub fn show(ui: &mut egui::Ui, entries: &[Entry], session: &mut Session) -> Option<PanelAction> {
+/// The overlay checkboxes and the numbers of the segment.
+fn segment(ui: &mut egui::Ui, toggles: &mut Toggles, lines: &[Line]) {
+    ui.separator();
+    ui.heading("Segment");
+    ui.checkbox(&mut toggles.beacon_range, "Beacon range");
+    ui.checkbox(&mut toggles.power, "Power");
+    stats_panel::show(ui, lines);
+}
+
+pub fn show(
+    ui: &mut egui::Ui,
+    entries: &[Entry],
+    session: &mut Session,
+    (toggles, lines): (&mut Toggles, &[Line]),
+) -> Option<PanelAction> {
     ui.heading("Templates");
     let mut action = list(ui, entries, session);
     ui.separator();
@@ -104,6 +120,7 @@ pub fn show(ui: &mut egui::Ui, entries: &[Entry], session: &mut Session) -> Opti
         ui.add(egui::TextEdit::singleline(&mut session.name).desired_width(f32::INFINITY));
     });
     repeat_controls(ui, session);
+    segment(ui, toggles, lines);
     action
 }
 

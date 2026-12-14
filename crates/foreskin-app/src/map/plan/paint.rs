@@ -121,6 +121,38 @@ fn in_drawing_order(entities: &[PlannedEntity]) -> Vec<&PlannedEntity> {
     ordered
 }
 
+/// Draws `entities` moved by `(dx, dy)` tiles with `tint` multiplied on, as a faded copy: no
+/// selection, no tools.
+pub fn paint_copy(
+    planner: &mut Planner,
+    frame: Frame<'_>,
+    (map, sprites): (Option<&LoadedMap>, Option<&mut SpriteTextures>),
+    entities: &[PlannedEntity],
+    (dx, dy): (i32, i32),
+    tint: Color32,
+) {
+    let mut pictures = Pictures { map, sprites };
+    let moved: Vec<PlannedEntity> = entities
+        .iter()
+        .map(|entity| {
+            let mut moved = entity.clone();
+            moved.position = foreskin_map::geometry::TilePosition::new(
+                entity.position.x.saturating_add(dx),
+                entity.position.y.saturating_add(dy),
+            );
+            moved
+        })
+        .collect();
+    let shown = frame.camera.visible(frame.area).expanded(8.0);
+    for entity in in_drawing_order(&moved) {
+        if !entity.footprint().world().intersects(shown) {
+            continue;
+        }
+        let icons = (&mut planner.icons, &mut planner.recipe_icons);
+        paint_entity(icons, frame, &mut pictures, entity, None, tint);
+    }
+}
+
 /// Draws the plan of the shown surface, and over it what the pointer is about to do.
 pub fn paint(
     planner: &mut Planner,

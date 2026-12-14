@@ -5,17 +5,23 @@
 
 mod canvas;
 mod library_panel;
+mod overlay;
 mod session;
+mod stats_panel;
 
 use eframe::egui;
 use foreskin_data::model::DataCache;
 use foreskin_map::plan::{PlanError, PlanId, Site};
-use foreskin_template::{Entry, Library};
+use foreskin_map::view::NameKind;
+use foreskin_template::{Entry, Library, Template};
 
 use self::canvas::{Canvas, CanvasContext};
 use self::library_panel::PanelAction;
+use self::overlay::Toggles;
 use self::session::{Change, SURFACE, Session};
+use self::stats_panel::StatsCache;
 use crate::map::entities::SpriteTextures;
+use crate::map::hover::display_name;
 use crate::map::job::LoadedMap;
 use crate::map::plan::{self, Edit, PANEL_WIDTH, Planner, RecipeRequest};
 
@@ -46,6 +52,10 @@ pub struct TemplateEditor {
     /// The library is listed again before the next frame.
     stale: bool,
     confirm_delete: bool,
+    /// The numbers and shapes of the segment, as of the last change.
+    stats: StatsCache,
+    /// Which overlays are on; kept for the session.
+    toggles: Toggles,
 }
 
 impl Default for TemplateEditor {
@@ -58,6 +68,8 @@ impl Default for TemplateEditor {
             entries: Vec::new(),
             stale: true,
             confirm_delete: false,
+            stats: StatsCache::default(),
+            toggles: Toggles::default(),
         }
     }
 }
@@ -171,7 +183,21 @@ impl TemplateEditor {
         let panel = egui::Panel::left("template-library")
             .resizable(false)
             .exact_size(PANEL_WIDTH);
-        let listed = panel.show(ui, |ui| library_panel::show(ui, &self.entries, &mut self.session));
+        self.stats.update(self.session.entities(), self.session.repeat, || {
+            self.session.canvas_template(&context.map.snapshot)
+        });
+        let machine = self.machine_label(context.map, context.data);
+        let repeats = self.session.repeat.is_some();
+        let lines = self
+            .stats
+            .result
+            .as_ref()
+            .map(|result| stats_panel::lines(result, repeats, machine.as_deref()))
+            .unwrap_or_default();
+        let listed = panel.show(ui, |ui| {
+            let shown = (&mut self.toggles, lines.as_slice());
+            library_panel::show(ui, &self.entries, &mut self.session, shown)
+        });
         if let Some(action) = listed.inner {
             self.act(action, &context, &mut output);
         }
@@ -205,10 +231,27 @@ impl TemplateEditor {
             sprites,
             data,
             keys: keys && !self.modal_open(),
+            overlay: &self.stats.overlay,
+            toggles: self.toggles,
+            repeat: self.session.repeat,
         };
-        self.canvas.show(ui, &mut self.planner, &mut self.session.plan, canvas);
+        if self.canvas.show(ui, &mut self.planner, &mut self.session.plan, canvas) {
+            ui.ctx().request_repaint();
+        }
         self.ask(ui.ctx(), library, &mut output);
         output
+    }
+
+    /// The display name of the machine all crafters share.
+    fn machine_label(&self, map: &LoadedMap, data: Option<&DataCache>) -> Option<String> {
+        let template = Template {
+            entities: self.session.entities().to_vec(),
+            prototypes: session::prototype_facts(&map.snapshot, self.session.entities()),
+            ..Template::default()
+        };
+        let name = template.machine()?;
+        let shown = data.and_then(|data| display_name(data, NameKind::Entity, name));
+        Some(shown.unwrap_or_else(|| name.to_string()))
     }
 
     fn modal_open(&self) -> bool {

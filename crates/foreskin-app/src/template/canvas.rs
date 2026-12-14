@@ -6,7 +6,9 @@ use foreskin_data::model::DataCache;
 use foreskin_map::geometry::Position;
 use foreskin_map::plan::{Plan, Site};
 use foreskin_map::snapshot::MapSnapshot;
+use foreskin_template::Repeat;
 
+use super::overlay::{self, Look, Overlay, Toggles, ghost_offsets};
 use super::session::SURFACE;
 use crate::map::camera::Camera;
 use crate::map::entities::{Frame, SpriteTextures};
@@ -39,7 +41,13 @@ pub struct CanvasContext<'a> {
     pub sprites: &'a mut SpriteTextures,
     pub data: Option<&'a DataCache>,
     pub keys: bool,
+    pub overlay: &'a Overlay,
+    pub toggles: Toggles,
+    pub repeat: Option<Repeat>,
 }
+
+/// Multiplied onto the pictures of the neighbour copies: the planned tint at about 35% alpha.
+const NEIGHBOUR: Color32 = Color32::from_rgba_premultiplied(60, 72, 89, 89);
 
 /// The tiles between grid lines: a power of two that keeps the lines apart.
 pub fn grid_step(scale: f64) -> i32 {
@@ -91,6 +99,9 @@ impl Canvas {
             sprites,
             data,
             keys,
+            overlay,
+            toggles,
+            repeat,
         } = context;
         let (area, response) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
         planner.set_surface(SURFACE);
@@ -114,7 +125,21 @@ impl Canvas {
             data,
         };
         let pointer = response.hover_pos().map(|cursor| camera.to_world(area, cursor));
+        if let Some(repeat) = repeat {
+            for shift in ghost_offsets(repeat) {
+                let pictures = (Some(map), Some(&mut *sprites));
+                plan::paint_copy(planner, frame, pictures, plan.entities(SURFACE), shift, NEIGHBOUR);
+            }
+        }
         plan::paint(planner, frame, Some(map), Some(sprites), plan, site, pointer);
+        let look = Look {
+            camera,
+            area,
+            toggles,
+            pointer,
+            selection: planner.selection(),
+        };
+        overlay::paint(&painter, &look, overlay);
         plan::paint_status(planner, &painter, area);
         if let Some(point) = pointer {
             let lines = plan::tooltip(planner, plan, site, point, data);

@@ -26,7 +26,7 @@ use self::blocks::BlockTool;
 pub use self::blocks::GraphInfo;
 use self::flow_labels::FlowLabels;
 pub use self::input::{View, handle};
-pub use self::paint::{paint, paint_status, tooltip};
+pub use self::paint::{paint, paint_copy, paint_status, tooltip};
 pub use self::panel::{PANEL_WIDTH, RecipeRequest, show as show_panel};
 
 use super::icons::{EntityIcons, RecipeIcons};
@@ -154,6 +154,11 @@ pub struct Planner {
 }
 
 impl Planner {
+    /// The selected entities of the shown surface.
+    pub fn selection(&self) -> &[PlanId] {
+        &self.selection
+    }
+
     /// A planner without the block tools: no grouping, links or ports.
     pub fn without_blocks() -> Self {
         Self {

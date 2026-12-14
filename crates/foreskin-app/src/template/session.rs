@@ -140,15 +140,21 @@ impl Session {
 
     /// The template as it would be saved: normalized, with the facts of the prototypes.
     pub fn to_template(&self, snapshot: &MapSnapshot) -> Template {
+        let mut template = self.canvas_template(snapshot);
+        template.normalize();
+        template
+    }
+
+    /// The template with the positions of the canvas, not moved to the origin: what the
+    /// overlays are drawn from. The numbers do not depend on the shift.
+    pub fn canvas_template(&self, snapshot: &MapSnapshot) -> Template {
         let entities = self.entities().to_vec();
-        let mut template = Template {
+        Template {
             name: self.name.clone(),
             prototypes: prototype_facts(snapshot, &entities),
             entities,
             repeat: self.repeat,
-        };
-        template.normalize();
-        template
+        }
     }
 
     /// Writes the template to the library: a new file the first time, then the same one.

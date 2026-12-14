@@ -39,6 +39,17 @@ impl Rect {
         ((self.min_x + self.max_x) / 2.0, (self.min_y + self.max_y) / 2.0)
     }
 
+    /// The square of half side `half` around the centre: what a pole supplies.
+    pub fn supply_square(self, half: f64) -> Self {
+        let (x, y) = self.center();
+        Self {
+            min_x: x - half,
+            min_y: y - half,
+            max_x: x + half,
+            max_y: y + half,
+        }
+    }
+
     /// Whether the overlap has positive area; touching edges do not count.
     pub fn overlaps(self, other: Self) -> bool {
         self.min_x < other.max_x && other.min_x < self.max_x && self.min_y < other.max_y && other.min_y < self.max_y

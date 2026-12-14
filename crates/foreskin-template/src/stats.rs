@@ -114,15 +114,8 @@ impl Template {
 
         let powered = |rect: Rect| {
             poles().any(|pole| {
-                let (x, y) = pole.rect.center();
                 let half = pole.facts.pole_supply_distance.unwrap_or(0.0);
-                let square = Rect {
-                    min_x: x - half,
-                    min_y: y - half,
-                    max_x: x + half,
-                    max_y: y + half,
-                };
-                square.overlaps(rect)
+                pole.rect.supply_square(half).overlaps(rect)
             })
         };
         let unpowered = segment()
@@ -189,9 +182,14 @@ fn one_network(poles: &[&Placed]) -> bool {
 
 fn wired(a: &Placed, b: &Placed) -> bool {
     let wire = |pole: &Placed| pole.facts.pole_wire_distance.unwrap_or(0.0);
-    let (ax, ay) = a.rect.center();
-    let (bx, by) = b.rect.center();
-    (ax - bx).hypot(ay - by) <= wire(a).min(wire(b)) + EPSILON
+    wire_linked(a.rect, wire(a), b.rect, wire(b))
+}
+
+/// Whether two poles with these footprints and wire distances are joined by a wire.
+pub fn wire_linked(a: Rect, a_wire: f64, b: Rect, b_wire: f64) -> bool {
+    let (ax, ay) = a.center();
+    let (bx, by) = b.center();
+    (ax - bx).hypot(ay - by) <= a_wire.min(b_wire) + EPSILON
 }
 
 #[cfg(test)]
