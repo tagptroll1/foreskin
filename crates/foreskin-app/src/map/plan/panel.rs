@@ -182,7 +182,7 @@ pub fn show(
     let searching = !planner.search.is_empty();
     let held = match &planner.tool {
         Tool::Place { name, .. } | Tool::Belt { name, .. } => Some(name.clone()),
-        Tool::Select | Tool::PlaceBlock(_) | Tool::PlaceTemplate(_) => None,
+        Tool::Select | Tool::PlaceBlock(_) | Tool::PlaceTemplate(_) | Tool::Paste(_) => None,
     };
     let mut picked = None;
     egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {

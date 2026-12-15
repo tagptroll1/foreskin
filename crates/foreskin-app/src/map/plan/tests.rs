@@ -1,7 +1,8 @@
 use std::path::Path;
 
+use eframe::egui::{self, Event, Key};
 use foreskin_map::geometry::{Position, TilePosition};
-use foreskin_map::plan::{NewEntity, Plan, PlanDirection, PlanId, SaveRef, Site};
+use foreskin_map::plan::{Clipboard, NewEntity, Plan, PlanDirection, PlanId, SaveRef, Site};
 
 use super::remove::RightClick;
 use super::*;
@@ -89,19 +90,139 @@ fn rotate_delete_copy_and_paste() {
             .all(|e| e.direction == PlanDirection::East)
     );
 
-    let text = planner.copy(&plan).unwrap();
-    assert!(!planner.paste(&mut edit(&mut plan), "not a copy", Some(at(0.0, 0.0))));
-    assert!(!planner.paste(&mut edit(&mut plan), &text, None));
-    assert!(planner.status.is_some());
-    assert!(planner.paste(&mut edit(&mut plan), &text, Some(at(10.5, 10.5))));
-    assert_eq!(plan.entities("nauvis").len(), 4);
-    assert_eq!(planner.selection, [PlanId(3), PlanId(4)]);
-    let pasted = plan.entity("nauvis", PlanId(4)).unwrap();
-    assert_eq!(pasted.position, TilePosition::new(15, 10));
-
     assert!(planner.delete(&mut edit(&mut plan)));
-    assert_eq!(xs(&plan), [0, 5]);
+    assert!(plan.entities("nauvis").is_empty());
     assert!(planner.selection.is_empty());
+}
+
+#[test]
+fn ctrl_c_and_ctrl_v_put_the_copy_in_hand_and_clicks_place_it_again_and_again() {
+    let (mut planner, mut plan) = setup();
+    assert_eq!(planner.copy(&plan), None);
+    planner.selection = vec![PlanId(1), PlanId(2)];
+    let text = planner.copy(&plan).unwrap();
+    assert!(planner.selection.is_empty());
+    assert!(planner.holds_copy());
+    assert_eq!(plan.entities("nauvis").len(), 2);
+
+    planner.escape();
+    planner.paste("not a copy");
+    assert_eq!(planner.tool, Tool::Select);
+    planner.paste(&text);
+    assert!(planner.holds_copy());
+    assert_eq!(plan.entities("nauvis").len(), 2);
+
+    // Six tiles wide: the centre tile is the 4th, so the box starts three tiles left of it.
+    assert!(planner.click(&mut edit(&mut plan), at(10.5, 10.5), false));
+    assert_eq!(plan.entities("nauvis").len(), 4);
+    assert_eq!(
+        plan.entity("nauvis", PlanId(4)).unwrap().position,
+        TilePosition::new(12, 10)
+    );
+    assert!(planner.holds_copy());
+    assert!(planner.click(&mut edit(&mut plan), at(10.5, 20.5), false));
+    assert_eq!(plan.entities("nauvis").len(), 6);
+
+    // A drag with the copy in hand places at the release.
+    planner.press(&plan, at(0.5, 30.5), false);
+    assert!(planner.release(&mut edit(&mut plan), at(10.5, 30.5), false));
+    assert_eq!(plan.entities("nauvis").len(), 8);
+    assert!(planner.holds_copy());
+}
+
+#[test]
+fn one_blocked_entry_refuses_the_whole_copy_and_says_why() {
+    let (mut planner, mut plan) = setup();
+    planner.selection = vec![PlanId(1), PlanId(2)];
+    planner.copy(&plan);
+    plan.place(SITE, belt(12)).unwrap();
+    let before = plan.clone();
+    // The copy would stand on x 7 and 12; 12 is taken.
+    assert!(!planner.click(&mut edit(&mut plan), at(10.5, 0.5), false));
+    assert_eq!(plan, before);
+    assert_eq!(planner.status.as_deref(), Some("Blocked by transport-belt at 12, 0"));
+    assert!(planner.holds_copy());
+}
+
+#[test]
+fn turning_and_flipping_change_the_copy_in_hand_only() {
+    let (mut planner, mut plan) = setup();
+    planner.selection = vec![PlanId(1), PlanId(2)];
+    let text = planner.copy(&plan).unwrap();
+    assert!(!planner.rotate(&mut edit(&mut plan)));
+    assert_eq!(plan.entities("nauvis").len(), 2);
+    assert!(planner.click(&mut edit(&mut plan), at(10.5, 10.5), false));
+    // Turned to a column of two with its centre on the tile.
+    let turned: Vec<_> = plan
+        .entities("nauvis")
+        .iter()
+        .skip(2)
+        .map(|e| (e.position.x, e.direction))
+        .collect();
+    assert_eq!(turned, [(10, PlanDirection::East), (10, PlanDirection::East)]);
+    planner.rotate_back(&mut edit(&mut plan));
+    assert!(planner.flip_copy(true));
+    assert!(planner.flip_copy(false));
+    assert_eq!(Clipboard::from_text(&text).unwrap().to_text(), text);
+}
+
+#[test]
+fn ctrl_x_copies_and_deletes_as_one_undo_step() {
+    let (mut planner, mut plan) = setup();
+    planner.history_sync(&plan);
+    planner.selection = vec![PlanId(1), PlanId(2)];
+    let (text, changed) = planner.cut(&mut edit(&mut plan));
+    assert!(changed);
+    planner.history_commit(&plan);
+    assert!(plan.entities("nauvis").is_empty());
+    assert!(planner.holds_copy());
+    assert!(planner.selection.is_empty());
+    assert!(Clipboard::from_text(&text.unwrap()).is_some());
+    assert!(planner.undo(&mut plan));
+    assert_eq!(xs(&plan), [0, 5]);
+    assert_eq!(planner.cut(&mut edit(&mut plan)), (None, false));
+}
+
+#[test]
+fn g_flips_only_with_a_copy_in_hand() {
+    let key = |key| Event::Key {
+        key,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    };
+    let ctx = egui::Context::default();
+    let (mut planner, mut plan) = setup();
+    let flipped = |planner: &Planner| match &planner.tool {
+        Tool::Paste(copy) => copy
+            .at(TilePosition::new(0, 0))
+            .iter()
+            .map(|e| e.position.y)
+            .collect::<Vec<_>>(),
+        _ => Vec::new(),
+    };
+    // Not held: G is the block gap and changes nothing here.
+    let mut edit = edit(&mut plan);
+    assert!(!super::input::apply_event(
+        &mut planner,
+        &ctx,
+        &mut edit,
+        &key(Key::G),
+        None,
+        None
+    ));
+    assert_eq!(planner.tool, Tool::Select);
+
+    planner.selection = vec![PlanId(1), PlanId(2)];
+    planner.copy(edit.plan);
+    let turned = planner.turn_copy(false);
+    assert!(turned);
+    let before = flipped(&planner);
+    super::input::apply_event(&mut planner, &ctx, &mut edit, &key(Key::G), None, None);
+    assert_ne!(flipped(&planner), before);
+    super::input::apply_event(&mut planner, &ctx, &mut edit, &key(Key::G), None, None);
+    assert_eq!(flipped(&planner), before);
 }
 
 #[test]

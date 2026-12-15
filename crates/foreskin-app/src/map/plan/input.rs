@@ -1,8 +1,9 @@
 //! Pointer and keys on the map: left click and drag select, place and move; R rotates and
 //! Shift+R rotates back, Q puts the tool down and clears the selection, or else picks the
 //! planned or built entity under the pointer into hand, Delete removes, Ctrl+G and
-//! Ctrl+Shift+G group and ungroup a block, Ctrl+C and Ctrl+V copy and paste, with a block in
-//! hand + and - change its columns and G its gap, Ctrl+Z undoes and Ctrl+Y or Ctrl+Shift+Z
+//! Ctrl+Shift+G group and ungroup a block, Ctrl+C, Ctrl+X and Ctrl+V put a copy in hand (a
+//! click places all of it, again and again; R and Shift+R turn it, F and G flip it left-right
+//! and top-bottom), with a block in hand + and - change its columns and G its gap, Ctrl+Z undoes and Ctrl+Y or Ctrl+Shift+Z
 //! redoes the last builder edit. A right click removes the planned entity under the pointer
 //! and a right drag everything it passes over (one undo step), whatever the tool; on empty
 //! ground a right click on a link opens its menu, else puts the tool down; Esc puts the tool
@@ -42,7 +43,7 @@ fn history_key(event: &Event) -> Option<bool> {
 }
 
 /// What a key or clipboard event does; whether the plan changed.
-fn apply_event(
+pub(super) fn apply_event(
     planner: &mut Planner,
     ctx: &egui::Context,
     edit: &mut Edit<'_>,
@@ -65,6 +66,15 @@ fn apply_event(
             Key::R if modifiers.shift && !modifiers.command && !modifiers.alt => planner.rotate_back(edit),
             Key::Q if modifiers.is_none() => {
                 planner.clear_or_pipette(edit.plan, edit.site, at);
+                false
+            }
+            Key::F if modifiers.is_none() => {
+                planner.flip_copy(true);
+                false
+            }
+            // G flips only with a copy in hand, else it is the block gap.
+            Key::G if modifiers.is_none() && planner.holds_copy() => {
+                planner.flip_copy(false);
                 false
             }
             Key::G if planner.no_blocks => false,
@@ -94,14 +104,17 @@ fn apply_event(
             }
             false
         }
-        Event::Cut => match planner.copy(edit.plan) {
-            Some(text) => {
+        Event::Cut => {
+            let (text, changed) = planner.cut(edit);
+            if let Some(text) = text {
                 ctx.copy_text(text);
-                planner.delete(edit)
             }
-            None => false,
-        },
-        Event::Paste(text) => planner.paste(edit, text, at),
+            changed
+        }
+        Event::Paste(text) => {
+            planner.paste(text);
+            false
+        }
         _ => false,
     }
 }

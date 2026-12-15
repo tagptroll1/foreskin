@@ -11,6 +11,7 @@ mod inserters;
 mod paint;
 mod paint_blocks;
 mod panel;
+mod paste_tool;
 mod remove;
 mod template_tool;
 #[cfg(test)]
@@ -65,6 +66,8 @@ pub enum Tool {
     PlaceBlock(Box<BlockTool>),
     /// A segment template, repeated along its axis.
     PlaceTemplate(Box<TemplateTool>),
+    /// A copy in hand (Ctrl+C, Ctrl+X, Ctrl+V), placed whole with each click.
+    Paste(Box<Clipboard>),
     /// Belts drawn by dragging; `start` is the output port a belt is drawn from.
     Belt {
         name: String,
@@ -266,6 +269,7 @@ impl Planner {
             }
             Tool::PlaceBlock(_) => self.place_block_at(edit, point),
             Tool::PlaceTemplate(_) => self.place_template_at(edit, point),
+            Tool::Paste(_) => self.place_copy_at(edit, point),
             Tool::Belt { .. } => self.finish_belt(edit, point, point),
             Tool::Select => {
                 self.status = None;
@@ -362,6 +366,9 @@ impl Planner {
 
     /// Turns the entity in hand, else the selection.
     pub fn rotate(&mut self, edit: &mut Edit<'_>) -> bool {
+        if self.turn_copy(false) {
+            return false;
+        }
         if let Tool::Place { direction, .. } = &mut self.tool {
             *direction = direction.turned();
             return false;
@@ -375,6 +382,9 @@ impl Planner {
 
     /// Shift+R: like [`Planner::rotate`], a quarter turn counter-clockwise.
     pub fn rotate_back(&mut self, edit: &mut Edit<'_>) -> bool {
+        if self.turn_copy(true) {
+            return false;
+        }
         if let Tool::Place { direction, .. } = &mut self.tool {
             *direction = direction.turned_back();
             return false;
@@ -435,29 +445,6 @@ impl Planner {
         self.selection.clear();
         self.drag = None;
         self.report(result).is_some()
-    }
-
-    /// The selection as text for the clipboard.
-    pub fn copy(&self, plan: &Plan) -> Option<String> {
-        Some(Clipboard::copy(plan, &self.surface, &self.selection)?.to_text())
-    }
-
-    /// Pastes a copy with its top left tile at the pointer. Other text is ignored.
-    pub fn paste(&mut self, edit: &mut Edit<'_>, text: &str, pointer: Option<Position>) -> bool {
-        let Some(copy) = Clipboard::from_text(text) else {
-            return false;
-        };
-        let Some(pointer) = pointer else {
-            self.status = Some("Point at the map to paste".into());
-            return false;
-        };
-        let result = edit.apply(|plan, site| plan.paste(site, &copy, pointer.tile()));
-        let Some(pasted) = self.report(result) else {
-            return false;
-        };
-        self.tool = Tool::Select;
-        self.selection = pasted;
-        true
     }
 
     /// Esc or a right click: puts the tool down, else drops the drag, else the selection.
