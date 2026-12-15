@@ -3,7 +3,8 @@
 //! planned or built entity under the pointer into hand, Delete removes, Ctrl+G and
 //! Ctrl+Shift+G group and ungroup a block, Ctrl+C and Ctrl+V copy and paste, with a block in
 //! hand + and - change its columns and G its gap, S makes the belt under the pointer a
-//! splitter, a right click on a link opens its menu, Esc and a right click put the tool down.
+//! splitter, Ctrl+Z undoes and Ctrl+Y or Ctrl+Shift+Z redoes the last builder edit, a right
+//! click on a link opens its menu, Esc and a right click put the tool down.
 //! Panning (middle and right drag) and zooming are `map::input`.
 
 use eframe::egui::{self, Event, Key, PointerButton, Pos2, Rect};
@@ -18,6 +19,23 @@ use crate::map::camera::Camera;
 pub struct View {
     pub camera: Camera,
     pub area: Rect,
+}
+
+/// Whether the event is undo (`Some(false)`) or redo (`Some(true)`): Ctrl+Z, Ctrl+Y, Ctrl+Shift+Z.
+fn history_key(event: &Event) -> Option<bool> {
+    match event {
+        Event::Key {
+            key,
+            pressed: true,
+            modifiers,
+            ..
+        } if modifiers.command && !modifiers.alt => match key {
+            Key::Z => Some(modifiers.shift),
+            Key::Y if !modifiers.shift => Some(true),
+            _ => None,
+        },
+        _ => None,
+    }
 }
 
 /// What a key or clipboard event does; whether the plan changed.
@@ -102,6 +120,7 @@ pub fn handle(
     let extend = modifiers.command || modifiers.shift;
     let pointer = response.interact_pointer_pos().map(world);
     let mut changed = false;
+    planner.history_sync(edit.plan);
 
     if response.drag_started_by(PointerButton::Primary)
         && let Some(from) = origin.map(world).or(pointer)
@@ -130,10 +149,26 @@ pub fn handle(
         }
     }
 
+    if changed {
+        planner.history_commit(edit.plan);
+    }
+
     if keys && ui.memory(|m| m.focused().is_none()) {
         let at = response.hover_pos().map(world);
         for found in ui.input(|i| i.events.clone()) {
-            changed |= apply_event(planner, ui.ctx(), edit, &found, at, data);
+            if let Some(redo) = history_key(&found) {
+                changed |= if redo {
+                    planner.redo(edit.plan)
+                } else {
+                    planner.undo(edit.plan)
+                };
+                continue;
+            }
+            let did = apply_event(planner, ui.ctx(), edit, &found, at, data);
+            if did {
+                planner.history_commit(edit.plan);
+            }
+            changed |= did;
         }
     }
     belt::show_link_menu(planner, ui.ctx(), edit.plan);

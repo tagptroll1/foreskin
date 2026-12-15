@@ -440,3 +440,55 @@ fn a_loaded_save_asks_only_when_the_plan_is_of_another() {
     let other = Path::new("/saves/other.zip");
     assert_eq!(save_change(&plan, other), SaveChange::Ask("base.zip".into()));
 }
+
+/// What `handle` does around an edit: sync, edit, commit.
+fn edited(planner: &mut Planner, plan: &mut Plan, x: i32) {
+    planner.history_sync(plan);
+    plan.place(SITE, belt(x)).unwrap();
+    planner.history_commit(plan);
+}
+
+#[test]
+fn undo_restores_the_plan_and_redo_applies_it_again() {
+    let (mut planner, mut plan) = setup();
+    planner.history_sync(&plan);
+    edited(&mut planner, &mut plan, 9);
+    assert_eq!(xs(&plan), [0, 5, 9]);
+    planner.selection = vec![PlanId(3)];
+    assert!(planner.undo(&mut plan));
+    assert_eq!(xs(&plan), [0, 5]);
+    assert!(planner.selection.is_empty());
+    planner.tool = Tool::Place {
+        name: "transport-belt".into(),
+        direction: PlanDirection::North,
+    };
+    planner.selection = vec![PlanId(1)];
+    assert!(planner.redo(&mut plan));
+    assert_eq!(xs(&plan), [0, 5, 9]);
+    assert!(planner.selection.is_empty());
+    assert!(matches!(planner.tool, Tool::Place { .. }));
+    assert!(!planner.redo(&mut plan));
+    assert!(planner.undo(&mut plan));
+    assert!(!planner.undo(&mut plan));
+}
+
+#[test]
+fn a_plan_changed_outside_the_builder_clears_the_history() {
+    let (mut planner, mut plan) = setup();
+    planner.history_sync(&plan);
+    edited(&mut planner, &mut plan, 9);
+    plan.place(SITE, belt(12)).unwrap();
+    planner.history_sync(&plan);
+    assert!(!planner.undo(&mut plan));
+    assert_eq!(xs(&plan), [0, 5, 9, 12]);
+}
+
+#[test]
+fn reset_clears_the_history() {
+    let (mut planner, mut plan) = setup();
+    planner.history_sync(&plan);
+    edited(&mut planner, &mut plan, 9);
+    planner.reset();
+    assert!(!planner.undo(&mut plan));
+    assert_eq!(xs(&plan), [0, 5, 9]);
+}

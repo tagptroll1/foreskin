@@ -5,6 +5,7 @@
 mod belt;
 mod blocks;
 mod flow_labels;
+mod history;
 mod input;
 mod inserters;
 mod paint;
@@ -157,6 +158,8 @@ pub struct Planner {
     no_blocks: bool,
     /// The templates of the build panel.
     templates: TemplateList,
+    /// Ctrl+Z and Ctrl+Y steps of the plan.
+    history: history::History<Plan>,
 }
 
 impl Planner {
@@ -185,6 +188,7 @@ impl Planner {
         self.drag = None;
         self.status = None;
         self.belts.forget();
+        self.history.clear();
     }
 
     pub fn set_surface(&mut self, surface: &str) {
