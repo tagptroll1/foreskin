@@ -3,6 +3,7 @@ use std::path::Path;
 use foreskin_map::geometry::{Position, TilePosition};
 use foreskin_map::plan::{NewEntity, Plan, PlanDirection, PlanId, SaveRef, Site};
 
+use super::remove::RightClick;
 use super::*;
 
 const SITE: Site<'static> = Site {
@@ -491,4 +492,86 @@ fn reset_clears_the_history() {
     planner.reset();
     assert!(!planner.undo(&mut plan));
     assert_eq!(xs(&plan), [0, 5, 9]);
+}
+
+#[test]
+fn right_click_removes_the_planned_entity_with_any_tool() {
+    let (mut planner, mut plan) = setup();
+    planner.arm("transport-belt");
+    planner.selection = vec![PlanId(1), PlanId(2)];
+    planner.history_sync(&plan);
+    let point = at(0.5, 0.5);
+    assert_eq!(planner.remove_along(&mut edit(&mut plan), point, point), Some(true));
+    planner.history_commit(&plan);
+    assert_eq!(xs(&plan), [5]);
+    assert_eq!(planner.selection, [PlanId(2)]);
+    assert!(matches!(planner.tool, Tool::Place { .. }));
+    assert!(planner.undo(&mut plan));
+    assert_eq!(xs(&plan), [0, 5]);
+}
+
+#[test]
+fn right_click_on_empty_ground_puts_the_tool_down_or_asks_for_the_link_menu() {
+    let (mut planner, mut plan) = setup();
+    let point = at(3.5, 3.5);
+    planner.arm("transport-belt");
+    assert_eq!(planner.right_click(&mut edit(&mut plan), point), RightClick::PutDown);
+    assert_eq!(planner.tool, Tool::Select);
+    assert_eq!(xs(&plan), [0, 5]);
+    assert_eq!(planner.right_click(&mut edit(&mut plan), point), RightClick::LinkMenu);
+    assert_eq!(xs(&plan), [0, 5]);
+}
+
+#[test]
+fn right_click_and_drag_never_remove_built_entities() {
+    let snapshot = built_map();
+    let site = Site {
+        surface: "nauvis",
+        map: Some(&snapshot),
+    };
+    let mut plan = Plan::default();
+    let mut planner = Planner::default();
+    planner.set_surface("nauvis");
+    let mut edit = Edit {
+        plan: &mut plan,
+        site,
+        save: None,
+    };
+    let built = at(5.5, 10.5);
+    assert_eq!(planner.right_click(&mut edit, built), RightClick::LinkMenu);
+    planner.arm("transport-belt");
+    assert_eq!(planner.right_click(&mut edit, built), RightClick::PutDown);
+    planner.remove_begin(at(0.5, 10.5));
+    assert!(!planner.remove_drag(&mut edit, at(20.5, 10.5)));
+    planner.remove_end();
+    assert!(plan.is_empty());
+    assert!(!planner.undo(&mut plan));
+}
+
+#[test]
+fn right_drag_diagonal_jump_over_a_tile_corner_region_still_hits() {
+    let (mut planner, mut plan) = setup();
+    planner.remove_begin(at(-0.4, 1.4));
+    // One jump along x + y = 1 crosses the middle of tile 0,0 only.
+    assert!(planner.remove_drag(&mut edit(&mut plan), at(1.4, -0.4)));
+    planner.remove_end();
+    assert_eq!(xs(&plan), [5]);
+}
+
+#[test]
+fn right_drag_removes_everything_crossed_as_one_undo_step() {
+    let (mut planner, mut plan) = setup();
+    planner.history_sync(&plan);
+    planner.remove_begin(at(-1.0, 0.5));
+    // A fast move over the first belt, then one jump over the second.
+    for to in [at(2.0, 0.5), at(9.0, 0.5)] {
+        planner.history_sync(&plan);
+        assert!(planner.remove_drag(&mut edit(&mut plan), to));
+        planner.history_commit(&plan);
+    }
+    planner.remove_end();
+    assert!(xs(&plan).is_empty());
+    assert!(planner.undo(&mut plan));
+    assert_eq!(xs(&plan), [0, 5]);
+    assert!(!planner.undo(&mut plan));
 }

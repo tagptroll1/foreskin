@@ -16,6 +16,15 @@ impl Planner {
         self.history.commit(plan);
     }
 
+    /// Edits until `history_end_group` are one undo step.
+    pub(super) fn history_begin_group(&mut self) {
+        self.history.begin_group();
+    }
+
+    pub(super) fn history_end_group(&mut self) {
+        self.history.end_group();
+    }
+
     /// Ctrl+Z; whether the plan changed.
     pub(super) fn undo(&mut self, plan: &mut Plan) -> bool {
         let done = self.history.undo(plan);
@@ -109,14 +118,12 @@ impl<T: Clone + PartialEq> History<T> {
     }
 
     /// Edits from here to `end_group` are one step.
-    #[allow(dead_code)]
     pub fn begin_group(&mut self) {
         if self.group.is_none() {
             self.group = Some(false);
         }
     }
 
-    #[allow(dead_code)]
     pub fn end_group(&mut self) {
         self.group = None;
     }

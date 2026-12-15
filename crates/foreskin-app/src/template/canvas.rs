@@ -105,7 +105,7 @@ impl Canvas {
         } = context;
         let (area, response) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
         planner.set_surface(SURFACE);
-        input::apply(ui, &response, area, &mut self.camera, MIN_SCALE);
+        input::apply(ui, &response, area, &mut self.camera, MIN_SCALE, keys);
         let camera = self.camera;
         let site = Self::site(&map.snapshot);
         let mut edit = Edit {

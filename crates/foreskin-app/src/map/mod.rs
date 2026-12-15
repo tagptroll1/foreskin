@@ -154,7 +154,8 @@ impl OpenMap {
             .cameras
             .entry(self.surface)
             .or_insert_with(|| Camera::new(start_position(surface)));
-        input::apply(ui, &response, area, camera, min_scale(area, surface_bounds(surface)));
+        let min = min_scale(area, surface_bounds(surface));
+        input::apply(ui, &response, area, camera, min, keys);
         let camera = *camera;
         let site = Site {
             surface: &surface.name,
@@ -251,7 +252,7 @@ impl Blank {
             let center = first.map(|entity| entity.footprint().center());
             Camera::new(center.unwrap_or_default())
         });
-        input::apply(ui, &response, area, camera, 0.5);
+        input::apply(ui, &response, area, camera, 0.5, keys);
         let camera = *camera;
         let site = Site {
             surface: &name,

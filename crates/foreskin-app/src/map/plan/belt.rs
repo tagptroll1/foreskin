@@ -1,5 +1,5 @@
 //! Belts on the map: the belt tool (drag from tile to tile), the output end of an underground,
-//! a splitter put on a belt (S), the inspector of a splitter, "Draw as belt" on a link and
+//! the inspector of a splitter, "Draw as belt" on a link and
 //! following the line of the belt under the pointer.
 //!
 //! The rules and the belt graph are `foreskin_map::belts`; this reads egui and draws.
@@ -277,28 +277,6 @@ impl Planner {
         };
         let free = in_reach && site.check(plan, std::slice::from_ref(&ghost), &[]).is_ok();
         Some((ghost, free))
-    }
-
-    /// S: the planned belt at the point becomes a splitter of its tier.
-    pub(super) fn splitter_here(&mut self, edit: &mut Edit<'_>, point: Position) -> bool {
-        if !matches!(self.tool, Tool::Select | Tool::Belt { .. }) {
-            return false;
-        }
-        let surface = edit.site.surface;
-        let Some(id) = edit.plan.entity_at(surface, point) else {
-            return false;
-        };
-        let entity = edit.plan.entity(surface, id);
-        let kind = entity.and_then(|entity| edit.site.kind(&entity.name));
-        if kind != Some("transport-belt") {
-            return false;
-        }
-        let result = edit.apply(|plan, site| plan.splitter_on_belt(site, id));
-        let Some(splitter) = self.report(result) else {
-            return false;
-        };
-        self.selection = vec![splitter];
-        true
     }
 
     /// A right click on a link opens its menu.

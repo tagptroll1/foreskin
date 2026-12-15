@@ -11,6 +11,7 @@ mod inserters;
 mod paint;
 mod paint_blocks;
 mod panel;
+mod remove;
 mod template_tool;
 #[cfg(test)]
 mod tests;
@@ -142,6 +143,8 @@ pub struct Planner {
     /// The surface the selection is on.
     surface: String,
     drag: Option<Drag>,
+    /// Where the pointer was last frame during a right drag that removes.
+    removing: Option<Position>,
     /// Why the last command was refused.
     status: Option<String>,
     /// The text of the build list's filter.
@@ -186,6 +189,7 @@ impl Planner {
         self.tool = Tool::Select;
         self.selection.clear();
         self.drag = None;
+        self.remove_end();
         self.status = None;
         self.belts.forget();
         self.history.clear();
@@ -196,6 +200,7 @@ impl Planner {
             self.surface = surface.to_string();
             self.selection.clear();
             self.drag = None;
+            self.remove_end();
             self.status = None;
             self.belts.forget();
         }

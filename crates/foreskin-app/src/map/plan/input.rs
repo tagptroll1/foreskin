@@ -2,16 +2,19 @@
 //! Shift+R rotates back, Q puts the tool down and clears the selection, or else picks the
 //! planned or built entity under the pointer into hand, Delete removes, Ctrl+G and
 //! Ctrl+Shift+G group and ungroup a block, Ctrl+C and Ctrl+V copy and paste, with a block in
-//! hand + and - change its columns and G its gap, S makes the belt under the pointer a
-//! splitter, Ctrl+Z undoes and Ctrl+Y or Ctrl+Shift+Z redoes the last builder edit, a right
-//! click on a link opens its menu, Esc and a right click put the tool down.
-//! Panning (middle and right drag) and zooming are `map::input`.
+//! hand + and - change its columns and G its gap, Ctrl+Z undoes and Ctrl+Y or Ctrl+Shift+Z
+//! redoes the last builder edit. A right click removes the planned entity under the pointer
+//! and a right drag everything it passes over (one undo step), whatever the tool; on empty
+//! ground a right click on a link opens its menu, else puts the tool down; Esc puts the tool
+//! down. The splitter is in the Build panel only.
+//! Panning (middle drag, WASD) and zooming are `map::input`.
 
 use eframe::egui::{self, Event, Key, PointerButton, Pos2, Rect};
 use foreskin_data::model::DataCache;
 use foreskin_map::geometry::Position;
 
-use super::{Edit, Planner, Tool, belt};
+use super::remove::RightClick;
+use super::{Edit, Planner, belt};
 use crate::map::camera::Camera;
 
 /// Where on the screen the map is.
@@ -64,7 +67,6 @@ fn apply_event(
                 planner.clear_or_pipette(edit.plan, edit.site, at);
                 false
             }
-            Key::S if modifiers.is_none() => at.is_some_and(|at| planner.splitter_here(edit, at)),
             Key::G if planner.no_blocks => false,
             Key::G if modifiers.command && modifiers.shift => planner.ungroup(edit),
             Key::G if modifiers.command => planner.group(edit, data),
@@ -141,16 +143,43 @@ pub fn handle(
     {
         changed |= planner.click(edit, at, extend);
     }
-    if response.secondary_clicked() {
-        if planner.tool != Tool::Select {
-            planner.escape();
-        } else if let (Some(at), Some(screen)) = (pointer, response.interact_pointer_pos()) {
-            planner.open_link_menu(edit.plan, at, screen);
-        }
-    }
-
     if changed {
         planner.history_commit(edit.plan);
+    }
+
+    // Right drag: everything the pointer passes over is removed, as one undo step.
+    if response.drag_started_by(PointerButton::Secondary)
+        && let Some(from) = origin.map(world).or(pointer)
+    {
+        planner.remove_begin(from);
+    }
+    let right_stopped = response.drag_stopped_by(PointerButton::Secondary);
+    if (response.dragged_by(PointerButton::Secondary) || right_stopped)
+        && let Some(to) = pointer
+        && planner.remove_drag(edit, to)
+    {
+        planner.history_commit(edit.plan);
+        changed = true;
+    }
+    // Also closes a drag that ended without a stop event (the view changed mid-drag).
+    if right_stopped || !response.dragged_by(PointerButton::Secondary) {
+        planner.remove_end();
+    }
+    if response.secondary_clicked()
+        && let Some(at) = pointer
+    {
+        match planner.right_click(edit, at) {
+            RightClick::Removed => {
+                planner.history_commit(edit.plan);
+                changed = true;
+            }
+            RightClick::LinkMenu => {
+                if let Some(screen) = response.interact_pointer_pos() {
+                    planner.open_link_menu(edit.plan, at, screen);
+                }
+            }
+            RightClick::Refused | RightClick::PutDown => {}
+        }
     }
 
     if keys && ui.memory(|m| m.focused().is_none()) {
