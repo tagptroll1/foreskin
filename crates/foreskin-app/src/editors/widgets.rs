@@ -76,13 +76,28 @@ pub fn number(ui: &mut Ui, value: f64, max: f64, step: f64, places: usize) -> Op
     // Drawn in the caller's ui so that `add_enabled_ui(false, ..)` disables them too.
     let side = ui.spacing().interact_size.y;
     let mut stepped = None;
-    for (glyph, up) in [("▲", true), ("▼", false)] {
-        let button = egui::Button::new(egui::RichText::new(glyph).size(side * 0.5)).min_size(vec2(side, side));
-        if ui.add(button).on_hover_text(hover_text(up, step, places)).clicked() {
+    for up in [true, false] {
+        let button = egui::Button::new("").min_size(vec2(side, side));
+        let response = ui.add(button).on_hover_text(hover_text(up, step, places));
+        // Painted rather than a font glyph: the default fonts have no triangles.
+        let colour = ui.style().interact(&response).fg_stroke.color;
+        let points = arrow_points(response.rect, up);
+        ui.painter()
+            .add(egui::Shape::convex_polygon(points.to_vec(), colour, Stroke::NONE));
+        if response.clicked() {
             stepped = step_value(value, step, max, places, up);
         }
     }
     typed.or(stepped)
+}
+
+/// Corners of a filled triangle centred in `rect`, pointing up or down.
+fn arrow_points(rect: Rect, up: bool) -> [egui::Pos2; 3] {
+    let half = rect.width().min(rect.height()) * 0.25;
+    let c = rect.center();
+    let dir = if up { -1.0 } else { 1.0 };
+    let (tip, base) = (c.y + dir * half, c.y - dir * half);
+    [pos2(c.x, tip), pos2(c.x - half, base), pos2(c.x + half, base)]
 }
 
 /// A line of a two column table.
@@ -115,6 +130,18 @@ mod tests {
         let first = step_value(0.25, 0.05, 1.0, 2, true);
         assert_eq!(first, Some(0.3));
         assert_eq!(step_value(first.unwrap(), 0.05, 1.0, 2, true), Some(0.35));
+    }
+
+    #[test]
+    fn arrows_point_the_right_way_inside_the_button() {
+        let rect = Rect::from_min_size(pos2(10.0, 20.0), vec2(24.0, 24.0));
+        for up in [true, false] {
+            let [tip, left, right] = arrow_points(rect, up);
+            assert!(arrow_points(rect, up).iter().all(|&p| rect.contains(p)));
+            assert_eq!(left.y, right.y);
+            assert!(left.x < tip.x && tip.x < right.x);
+            assert_eq!(tip.y < left.y, up);
+        }
     }
 
     #[test]
