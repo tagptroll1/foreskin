@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use foreskin_map::plan::PlanDirection;
-use foreskin_template::PrototypeFacts;
+use foreskin_template::{Axis, PrototypeFacts};
 
 use super::*;
 
@@ -150,6 +150,28 @@ fn mixed_crafters_make_no_block() {
     assert!(planner.click(&mut edit(&mut plan), point(), false));
     assert_eq!(plan.entities("nauvis").len(), 6);
     assert!(plan.blocks("nauvis").is_empty());
-    let note = "Placed Gears x 2; machines differ, so no block was made.";
+    let note = "Placed Gears x 2; machines or recipes differ, so no block was made.";
     assert_eq!(planner.status.as_deref(), Some(note));
+}
+
+#[test]
+fn a_template_without_machines_says_so_instead_of_machines_differ() {
+    let mut belts = template(["gear"; 2], horizontal());
+    belts.entities.retain(|e| e.name == "transport-belt");
+    let mut planner = armed(&belts, 2);
+    let mut plan = Plan::default();
+    assert!(planner.click(&mut edit(&mut plan), point(), false));
+    assert!(plan.blocks("nauvis").is_empty());
+    let note = "Placed Gears x 2; it has no machines, so no block was made.";
+    assert_eq!(planner.status.as_deref(), Some(note));
+}
+
+#[test]
+fn a_huge_period_does_not_wrap_to_the_other_side() {
+    let far = Some(Repeat {
+        axis: Axis::Horizontal,
+        period: 3_000_000_000,
+    });
+    let entries = tool(&template(["gear"; 2], far)).entries(TilePosition::new(0, 0), 2);
+    assert!(entries.iter().all(|e| e.position.x >= 0));
 }

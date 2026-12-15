@@ -4,7 +4,8 @@ use eframe::egui;
 use foreskin_data::model::DataCache;
 use foreskin_map::geometry::{Position, TilePosition};
 use foreskin_map::plan::{NewEntity, Plan, PlanError, PlanId, PlannedEntity, RecipeIo, Site};
-use foreskin_template::{Axis, Entry, Library, Repeat, StatsError, Template};
+use foreskin_template::geometry::offset;
+use foreskin_template::{Entry, Library, Repeat, StatsError, Template};
 
 use super::{Edit, Planner, Tool};
 use crate::map::graph_link::recipe_io;
@@ -70,14 +71,8 @@ impl TemplateTool {
         let copies = self.copies(wanted);
         let mut entries = Vec::with_capacity(self.parts.len() * copies as usize);
         for copy in 0..copies {
-            let (dx, dy) = match self.repeat {
-                Some(Repeat {
-                    axis: Axis::Vertical,
-                    period,
-                }) => (0, copy.saturating_mul(period) as i32),
-                Some(Repeat { period, .. }) => (copy.saturating_mul(period) as i32, 0),
-                None => (0, 0),
-            };
+            // Same saturating step as the stats use; a plain cast would wrap a huge period.
+            let (dx, dy) = self.repeat.map_or((0, 0), |repeat| offset(repeat, copy as i32));
             for part in &self.parts {
                 let x = at.x.saturating_add(part.position.x).saturating_add(dx);
                 let y = at.y.saturating_add(part.position.y).saturating_add(dy);
@@ -110,10 +105,12 @@ impl TemplateTool {
         let copies = self.copies(wanted);
         let ids = plan.place_all(site, &self.entries(at, wanted))?;
         if !self.uniform {
-            let note = format!(
-                "Placed {} x {copies}; machines differ, so no block was made.",
-                self.name
-            );
+            let why = if self.crafters.is_empty() {
+                "it has no machines"
+            } else {
+                "machines or recipes differ"
+            };
+            let note = format!("Placed {} x {copies}; {why}, so no block was made.", self.name);
             return Ok((ids, Some(note)));
         }
         let crafters = self.crafter_ids(&ids);

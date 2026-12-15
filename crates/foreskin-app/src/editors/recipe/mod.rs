@@ -220,6 +220,8 @@ impl RecipeEditor {
                 Ok(())
             }
             RecipeCommand::Assembler(assembler) => {
+                // The list was made for the old machine.
+                self.picker = None;
                 let pair = AssemblerQualityPair::new(assembler, quality);
                 let result = session.edit_recipe(id, |data, node, fuels| node.change_assembler(data, pair, fuels));
                 self.write_beacon_values(session);

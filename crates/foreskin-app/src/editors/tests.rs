@@ -396,6 +396,20 @@ mod template_pick {
     }
 
     #[test]
+    fn changing_the_assembler_closes_the_list() {
+        let mut s = session();
+        let candidate = Candidate {
+            name: "t".into(),
+            beacons: Vec::new(),
+            numbers: Ok(numbers(1.0, 1.0)),
+        };
+        let mut editor = open_with(&mut s, vec![candidate]);
+        let other = entity(s.data(), "assembling-machine-2");
+        editor.apply(&mut s, RecipeCommand::Assembler(other));
+        assert!(editor.picker.is_none());
+    }
+
+    #[test]
     fn the_numbers_are_limited() {
         let picked = plan(numbers(5000.0, 2000.0), &[], &[], None);
         assert_eq!(
