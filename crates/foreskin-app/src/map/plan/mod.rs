@@ -4,6 +4,7 @@
 
 mod belt;
 mod blocks;
+mod decon;
 mod flow_labels;
 mod history;
 mod input;
@@ -68,6 +69,8 @@ pub enum Tool {
     PlaceTemplate(Box<TemplateTool>),
     /// A copy in hand (Ctrl+C, Ctrl+X, Ctrl+V), placed whole with each click.
     Paste(Box<Clipboard>),
+    /// The deconstruction planner (Alt+D): a dragged box removes what it reaches.
+    Decon,
     /// Belts drawn by dragging; `start` is the output port a belt is drawn from.
     Belt {
         name: String,
@@ -79,6 +82,8 @@ pub enum Tool {
 enum Drag {
     /// The selection rectangle.
     Select { from: Position, to: Position },
+    /// The box of the deconstruction planner.
+    Decon { from: Position, to: Position },
     /// The selection, taken at `from`.
     Move { from: Position, to: Position },
     /// A link from a port to wherever it is dropped.
@@ -270,6 +275,7 @@ impl Planner {
             Tool::PlaceBlock(_) => self.place_block_at(edit, point),
             Tool::PlaceTemplate(_) => self.place_template_at(edit, point),
             Tool::Paste(_) => self.place_copy_at(edit, point),
+            Tool::Decon => self.decon_box(edit, point, point),
             Tool::Belt { .. } => self.finish_belt(edit, point, point),
             Tool::Select => {
                 self.status = None;
@@ -290,6 +296,10 @@ impl Planner {
         if matches!(self.tool, Tool::Belt { .. }) {
             self.status = None;
             self.drag = Some(Drag::Belt { from: point, to: point });
+            return;
+        }
+        if self.holds_decon() {
+            self.decon_press(point);
             return;
         }
         if self.tool != Tool::Select {
@@ -314,6 +324,7 @@ impl Planner {
     pub fn drag_to(&mut self, point: Position) {
         if let Some(
             Drag::Select { to, .. }
+            | Drag::Decon { to, .. }
             | Drag::Move { to, .. }
             | Drag::Link { to, .. }
             | Drag::Port { to, .. }
@@ -332,6 +343,9 @@ impl Planner {
                 _ => point,
             };
             return self.finish_belt(edit, from, point);
+        }
+        if self.holds_decon() {
+            return self.decon_release(edit, point);
         }
         if self.tool != Tool::Select {
             return self.click(edit, point, extend);
@@ -360,7 +374,7 @@ impl Planner {
             }
             Some(Drag::Link { from, to }) => self.finish_link(edit, from, to),
             Some(Drag::Port { port, to }) => self.finish_port_move(edit, port, to),
-            Some(Drag::Belt { .. }) | None => false,
+            Some(Drag::Belt { .. } | Drag::Decon { .. }) | None => false,
         }
     }
 
@@ -453,6 +467,9 @@ impl Planner {
         self.belts.forget();
         if self.tool != Tool::Select {
             self.tool = Tool::Select;
+            if matches!(self.drag, Some(Drag::Decon { .. })) {
+                self.drag = None;
+            }
         } else if self.drag.is_some() {
             self.drag = None;
         } else {

@@ -7,7 +7,10 @@
 //! redoes the last builder edit. A right click removes the planned entity under the pointer
 //! and a right drag everything it passes over (one undo step), whatever the tool; on empty
 //! ground a right click on a link opens its menu, else puts the tool down; Esc puts the tool
-//! down. The splitter is in the Build panel only.
+//! down. Alt+D (or the "Deconstruction planner" button of the Build panel) takes the
+//! deconstruction tool: a left drag draws a box and every planned entity it reaches is removed
+//! on release (one undo step), a click removes the one under the pointer; Q, Esc, a right
+//! click on empty ground or Alt+D again put it down. The splitter is in the Build panel only.
 //! Panning (middle drag, WASD) and zooming are `map::input`.
 
 use eframe::egui::{self, Event, Key, PointerButton, Pos2, Rect};
@@ -61,6 +64,10 @@ pub(super) fn apply_event(
         } => match key {
             Key::Delete | Key::Backspace => {
                 planner.delete(edit) || at.is_some_and(|at| planner.delete_link_at(edit, at))
+            }
+            Key::D if modifiers.alt && !modifiers.command && !modifiers.shift => {
+                planner.toggle_decon();
+                false
             }
             Key::R if modifiers.is_none() => planner.rotate(edit),
             Key::R if modifiers.shift && !modifiers.command && !modifiers.alt => planner.rotate_back(edit),

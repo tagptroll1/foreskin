@@ -696,3 +696,91 @@ fn right_drag_removes_everything_crossed_as_one_undo_step() {
     assert_eq!(xs(&plan), [0, 5]);
     assert!(!planner.undo(&mut plan));
 }
+
+#[test]
+fn alt_d_toggles_the_deconstruction_tool_and_q_esc_right_click_drop_it() {
+    let alt_d = Event::Key {
+        key: Key::D,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::ALT,
+    };
+    let ctx = egui::Context::default();
+    let (mut planner, mut plan) = setup();
+    let mut edit = edit(&mut plan);
+    super::input::apply_event(&mut planner, &ctx, &mut edit, &alt_d, None, None);
+    assert_eq!(planner.tool, Tool::Decon);
+    super::input::apply_event(&mut planner, &ctx, &mut edit, &alt_d, None, None);
+    assert_eq!(planner.tool, Tool::Select);
+
+    planner.toggle_decon();
+    assert!(planner.holds_decon());
+    planner.toggle_decon();
+    assert_eq!(planner.tool, Tool::Select);
+
+    planner.toggle_decon();
+    planner.clear_or_pipette(edit.plan, edit.site, None);
+    assert_eq!(planner.tool, Tool::Select);
+    planner.toggle_decon();
+    planner.escape();
+    assert_eq!(planner.tool, Tool::Select);
+    planner.toggle_decon();
+    assert_eq!(planner.right_click(&mut edit, at(3.5, 3.5)), RightClick::PutDown);
+    assert_eq!(planner.tool, Tool::Select);
+}
+
+#[test]
+fn decon_box_removes_everything_it_reaches_as_one_undo_step() {
+    let (mut planner, mut plan) = setup();
+    planner.toggle_decon();
+    planner.history_sync(&plan);
+    planner.press(&plan, at(-1.0, -1.0), false);
+    planner.drag_to(at(6.0, 2.0));
+    assert_eq!(planner.decon_marked(&plan, "nauvis"), [PlanId(1), PlanId(2)]);
+    assert!(planner.release(&mut edit(&mut plan), at(6.0, 2.0), false));
+    planner.history_commit(&plan);
+    assert!(xs(&plan).is_empty());
+    assert!(planner.holds_decon());
+    assert!(planner.undo(&mut plan));
+    assert_eq!(xs(&plan), [0, 5]);
+    assert!(!planner.undo(&mut plan));
+}
+
+#[test]
+fn decon_click_removes_one_and_an_empty_box_changes_nothing() {
+    let (mut planner, mut plan) = setup();
+    planner.toggle_decon();
+    planner.history_sync(&plan);
+    assert!(planner.click(&mut edit(&mut plan), at(5.5, 0.5), false));
+    planner.history_commit(&plan);
+    assert_eq!(xs(&plan), [0]);
+    planner.press(&plan, at(2.0, 2.0), false);
+    assert!(!planner.release(&mut edit(&mut plan), at(4.0, 4.0), false));
+    assert!(!planner.click(&mut edit(&mut plan), at(9.5, 9.5), false));
+    assert_eq!(xs(&plan), [0]);
+    assert!(planner.undo(&mut plan));
+    assert_eq!(xs(&plan), [0, 5]);
+}
+
+#[test]
+fn decon_never_removes_built_entities() {
+    let snapshot = built_map();
+    let site = Site {
+        surface: "nauvis",
+        map: Some(&snapshot),
+    };
+    let mut plan = Plan::default();
+    let mut planner = Planner::default();
+    planner.set_surface("nauvis");
+    planner.toggle_decon();
+    let mut edit = Edit {
+        plan: &mut plan,
+        site,
+        save: None,
+    };
+    planner.press(edit.plan, at(0.0, 9.0), false);
+    assert!(!planner.release(&mut edit, at(30.0, 12.0), false));
+    assert!(!planner.click(&mut edit, at(5.5, 10.5), false));
+    assert!(plan.is_empty());
+}

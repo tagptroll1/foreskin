@@ -21,6 +21,8 @@ const PLANNED: Color32 = Color32::from_rgb(170, 205, 255);
 /// The same for the ghost and a drag's preview, see-through.
 const GHOST: Color32 = Color32::from_rgba_premultiplied(70, 95, 128, 128);
 const BLOCKED: Color32 = Color32::from_rgba_premultiplied(128, 50, 50, 128);
+/// Planned entities the deconstruction box would remove.
+const DECON: Color32 = Color32::from_rgb(255, 110, 110);
 const SELECTED: Color32 = Color32::from_rgb(255, 210, 40);
 
 fn multiply(color: [u8; 4], tint: Color32) -> Color32 {
@@ -173,12 +175,14 @@ pub fn paint(
     let shown = frame.camera.visible(frame.area).expanded(8.0);
     let moving = planner.moving(plan, site);
     let held = |entity: &&PlannedEntity| moving.is_some() && planner.selection.contains(&entity.id);
+    let doomed = planner.decon_marked(plan, site.surface);
     for entity in in_drawing_order(plan.entities(site.surface)) {
         if !entity.footprint().world().intersects(shown) || held(&entity) {
             continue;
         }
         let icons = (&mut planner.icons, &mut planner.recipe_icons);
-        paint_entity(icons, frame, &mut pictures, entity, tiles, PLANNED);
+        let tint = if doomed.contains(&entity.id) { DECON } else { PLANNED };
+        paint_entity(icons, frame, &mut pictures, entity, tiles, tint);
         if planner.selection.contains(&entity.id) {
             outline(frame, entity, SELECTED);
         }
@@ -242,11 +246,17 @@ pub fn paint(
         outline(frame, &ghost, edge);
         inserters::paint_markers(frame, site, &ghost);
     }
-    if let Some(Drag::Select { from, to }) = planner.drag {
+    let select_fill = Color32::from_rgba_premultiplied(20, 40, 60, 40);
+    let decon_fill = Color32::from_rgba_premultiplied(60, 15, 15, 60);
+    let boxed = match planner.drag {
+        Some(Drag::Select { from, to }) => Some((from, to, select_fill, Color32::LIGHT_BLUE)),
+        Some(Drag::Decon { from, to }) => Some((from, to, decon_fill, Color32::RED)),
+        _ => None,
+    };
+    if let Some((from, to, fill, edge)) = boxed {
         let rect = frame.camera.screen_rect(frame.area, spanned(from, to));
-        let fill = Color32::from_rgba_premultiplied(20, 40, 60, 40);
         frame.painter.rect_filled(rect, 0.0, fill);
-        let stroke = Stroke::new(1.0, Color32::LIGHT_BLUE);
+        let stroke = Stroke::new(1.0, edge);
         frame.painter.rect_stroke(rect, 0.0, stroke, StrokeKind::Inside);
     }
 }

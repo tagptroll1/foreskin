@@ -172,6 +172,10 @@ pub fn show(
     library: &Library,
 ) -> PanelOutput {
     ui.heading("Build");
+    let decon = ui.selectable_label(planner.holds_decon(), "Deconstruction planner");
+    if decon.on_hover_text("Alt+D").clicked() {
+        planner.toggle_decon();
+    }
     let output = selection(planner, ui, edit, data);
     if !planner.no_blocks {
         super::template_tool::section(planner, ui, library, data);
@@ -182,7 +186,7 @@ pub fn show(
     let searching = !planner.search.is_empty();
     let held = match &planner.tool {
         Tool::Place { name, .. } | Tool::Belt { name, .. } => Some(name.clone()),
-        Tool::Select | Tool::PlaceBlock(_) | Tool::PlaceTemplate(_) | Tool::Paste(_) => None,
+        Tool::Select | Tool::Decon | Tool::PlaceBlock(_) | Tool::PlaceTemplate(_) | Tool::Paste(_) => None,
     };
     let mut picked = None;
     egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
