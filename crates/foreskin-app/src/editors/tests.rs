@@ -113,6 +113,49 @@ fn assembler_modules() {
 }
 
 #[test]
+fn beacon_labels_have_hover_texts() {
+    let hints = super::recipe::BEACON_INPUT_HINTS;
+    assert_eq!(hints[0].0, "# Beacons:");
+    assert_eq!(
+        hints[0].1,
+        "Beacons reaching each machine. Sets the speed, productivity and power effect on the machines. Does not change how many beacons are counted as built."
+    );
+    assert_eq!(hints[1].0, "/Assembler:");
+    assert_eq!(
+        hints[1].1,
+        "Beacons built per machine, used for the #Beacons count and beacon power. Shared beacons count partly: a beacon shared by 2 machines is 0.5 per machine, one big beacon covering 8 machines is 0.125."
+    );
+    assert_eq!(hints[2].0, "Additional:");
+    assert_eq!(
+        hints[2].1,
+        "Extra beacons built for the whole node on top of /Assembler, e.g. row end caps. Added once, not per machine."
+    );
+}
+
+#[test]
+fn first_beacons_build_one_per_machine_once() {
+    let mut s = session();
+    let mut editor = open(&mut s, "iron-gear-wheel");
+    let machine = entity(s.data(), "assembling-machine-3");
+    editor.apply(&mut s, RecipeCommand::Assembler(machine));
+    let beacon = s.data().beacons().get("beacon").copied().unwrap();
+    editor.apply(&mut s, RecipeCommand::Beacon(beacon));
+    let per = |s: &Session, editor: &RecipeEditor| node(s, editor).beacons_per_assembler();
+
+    editor.apply(&mut s, RecipeCommand::BeaconCount(8.0));
+    assert_eq!(per(&s, &editor), 1.0);
+    editor.apply(&mut s, RecipeCommand::BeaconsPerAssembler(0.0));
+    editor.apply(&mut s, RecipeCommand::BeaconCount(12.0));
+    assert_eq!(per(&s, &editor), 0.0);
+    editor.apply(&mut s, RecipeCommand::BeaconCount(0.0));
+    editor.apply(&mut s, RecipeCommand::BeaconsPerAssembler(2.0));
+    editor.apply(&mut s, RecipeCommand::BeaconCount(8.0));
+    assert_eq!(per(&s, &editor), 2.0);
+    editor.apply(&mut s, RecipeCommand::BeaconCount(0.0));
+    assert_eq!(per(&s, &editor), 2.0);
+}
+
+#[test]
 fn beacons_take_the_values_of_the_inputs() {
     let mut s = session();
     let mut editor = open(&mut s, "iron-gear-wheel");

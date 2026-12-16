@@ -267,6 +267,10 @@ without GDI+.
 - `Clear()` also resets the helper objects' links to dropped data.
 - Beacon effectivity at 999 or more beacons returns the capped value (C# indexes past the profile).
 - A module without an item of its name is unavailable (C# throws).
+- Deliberate divergence: in the recipe editor, when "# Beacons" goes from 0 to above 0 while
+  "/Assembler" is 0, "/Assembler" is set to 1 once (Foreman 2.0 leaves it 0). Nothing else
+  changes it; a template pick still ends with the template's own value. The three beacon number
+  labels also show hover descriptions.
 - Importing a recipe or plant process naming an item that was never imported returns
   `ImportError` before anything is created.
 - FOIC write truncates an existing file. C# opens with `FileMode.OpenOrCreate`, so rewriting a

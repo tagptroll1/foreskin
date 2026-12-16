@@ -10,7 +10,9 @@ use foreskin_graph::session::{ModuleTarget, Session};
 use super::info::{assembler_info, beacon_info};
 use super::options::{self, Choice, Mark};
 use super::template_pick;
-use super::{MAX_BEACONS, MAX_EXTRA_PRODUCTIVITY, MAX_NEIGHBOURS, RecipeCommand, RecipeEditor, recipe_node};
+use super::{
+    BEACON_INPUT_HINTS, MAX_BEACONS, MAX_EXTRA_PRODUCTIVITY, MAX_NEIGHBOURS, RecipeCommand, RecipeEditor, recipe_node,
+};
 use crate::canvas::tooltips::energy;
 use crate::editors::widgets::{ISSUE, Painting, SELECTED, number, row};
 
@@ -334,8 +336,8 @@ impl View<'_, '_> {
                 ),
                 ("Additional:", self.editor.beacons_const, RecipeCommand::BeaconsConst),
             ];
-            for (label, value, command) in inputs {
-                ui.label(label);
+            for ((label, value, command), (_, hint)) in inputs.into_iter().zip(BEACON_INPUT_HINTS) {
+                ui.label(label).on_hover_text(hint);
                 if let Some(value) = number(ui, value, MAX_BEACONS, 1.0, 2) {
                     self.commands.push(command(value));
                 }

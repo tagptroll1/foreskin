@@ -19,6 +19,22 @@ pub(super) use view::show;
 
 /// The limits of the beacon and neighbour inputs.
 pub const MAX_BEACONS: f64 = 1000.0;
+
+/// The labels of the three beacon number inputs and the text shown when hovering each.
+pub(super) const BEACON_INPUT_HINTS: [(&str, &str); 3] = [
+    (
+        "# Beacons:",
+        "Beacons reaching each machine. Sets the speed, productivity and power effect on the machines. Does not change how many beacons are counted as built.",
+    ),
+    (
+        "/Assembler:",
+        "Beacons built per machine, used for the #Beacons count and beacon power. Shared beacons count partly: a beacon shared by 2 machines is 0.5 per machine, one big beacon covering 8 machines is 0.125.",
+    ),
+    (
+        "Additional:",
+        "Extra beacons built for the whole node on top of /Assembler, e.g. row end caps. Added once, not per machine.",
+    ),
+];
 pub const MAX_NEIGHBOURS: f64 = 100.0;
 /// In percent.
 pub const MAX_EXTRA_PRODUCTIVITY: f64 = 100_000.0;
@@ -279,7 +295,12 @@ impl RecipeEditor {
                 Ok(())
             }
             RecipeCommand::BeaconCount(value) => {
+                let old = self.beacon_count;
                 self.beacon_count = limited(value, MAX_BEACONS);
+                // Deliberate divergence from Foreman 2.0: leaving 0 beacons builds one per machine.
+                if old == 0.0 && self.beacon_count > 0.0 && self.beacons_per_assembler == 0.0 {
+                    self.beacons_per_assembler = 1.0;
+                }
                 self.write_beacon_values(session);
                 Ok(())
             }
