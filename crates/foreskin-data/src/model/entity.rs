@@ -83,6 +83,12 @@ impl Default for BeaconData {
 }
 
 impl BeaconData {
+    /// A machine reached by 1 beacon is boosted but by 2 gets nothing (Space Exploration beacons
+    /// overload), so each machine can have at most one beacon.
+    pub fn one_per_machine(&self) -> bool {
+        self.profile.get(1).is_some_and(|&one| one > 0.0) && self.profile.get(2) == Some(&0.0)
+    }
+
     /// Average effectivity of each beacon for a possibly fractional beacon count: a count of
     /// 1.6 behaves like 60% of the machines having 2 beacons and 40% having 1.
     pub fn effectivity(&self, quality_level: i32, beacon_count: f64) -> f64 {
@@ -266,6 +272,26 @@ mod tests {
         assert!((beacon.effectivity(2, 1.0) - 1.9).abs() < 1e-12);
         // (0.4 * 1 * 1.0 * 1.5 + 0.6 * 2 * 0.7 * 1.5) / 1.6
         assert!((beacon.effectivity(0, 1.6) - 1.162_5).abs() < 1e-12);
+    }
+
+    #[test]
+    fn one_per_machine_beacons_give_nothing_at_two() {
+        // Space Exploration: "profile": [1, 0].
+        let mut se = BeaconData::default();
+        se.profile[1] = 1.0;
+        se.profile[2..].fill(0.0);
+        assert!(se.one_per_machine());
+        // Vanilla stacking.
+        let mut vanilla = BeaconData::default();
+        vanilla.profile[1] = 1.0;
+        vanilla.profile[2] = 0.7;
+        assert!(!vanilla.one_per_machine());
+        // No effect at all is not a beacon that gives one per machine.
+        let none = BeaconData {
+            profile: vec![0.0; 3],
+            ..BeaconData::default()
+        };
+        assert!(!none.one_per_machine());
     }
 
     #[test]

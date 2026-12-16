@@ -11,7 +11,8 @@ use super::info::{assembler_info, beacon_info};
 use super::options::{self, Choice, Mark};
 use super::template_pick;
 use super::{
-    BEACON_INPUT_HINTS, MAX_BEACONS, MAX_EXTRA_PRODUCTIVITY, MAX_NEIGHBOURS, RecipeCommand, RecipeEditor, recipe_node,
+    BEACON_INPUT_HINTS, MACHINES_PER_BEACON_HINT, MAX_BEACONS, MAX_EXTRA_PRODUCTIVITY, MAX_NEIGHBOURS, RecipeCommand,
+    RecipeEditor, machines_per_beacon, one_per_machine_beacon, recipe_node,
 };
 use crate::canvas::tooltips::energy;
 use crate::editors::widgets::{ISSUE, Painting, SELECTED, number, row};
@@ -327,16 +328,30 @@ impl View<'_, '_> {
             row(ui, "#Beacons:", &info.total_beacons);
         });
         ui.horizontal(|ui| {
-            let inputs: [Input; 3] = [
-                ("# Beacons:", self.editor.beacon_count, RecipeCommand::BeaconCount),
+            let single = one_per_machine_beacon(self.session, self.node);
+            let per_machine: Input = if single {
+                (
+                    MACHINES_PER_BEACON_HINT.0,
+                    machines_per_beacon(self.editor.beacons_per_assembler),
+                    RecipeCommand::MachinesPerBeacon,
+                )
+            } else {
                 (
                     "/Assembler:",
                     self.editor.beacons_per_assembler,
                     RecipeCommand::BeaconsPerAssembler,
-                ),
+                )
+            };
+            let inputs: [Input; 3] = [
+                ("# Beacons:", self.editor.beacon_count, RecipeCommand::BeaconCount),
+                per_machine,
                 ("Additional:", self.editor.beacons_const, RecipeCommand::BeaconsConst),
             ];
-            for ((label, value, command), (_, hint)) in inputs.into_iter().zip(BEACON_INPUT_HINTS) {
+            let mut hints = BEACON_INPUT_HINTS.map(|(_, hint)| hint);
+            if single {
+                hints[1] = MACHINES_PER_BEACON_HINT.1;
+            }
+            for ((label, value, command), hint) in inputs.into_iter().zip(hints) {
                 ui.label(label).on_hover_text(hint);
                 if let Some(value) = number(ui, value, MAX_BEACONS, 1.0, 2) {
                     self.commands.push(command(value));

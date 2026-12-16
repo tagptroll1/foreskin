@@ -35,6 +35,29 @@ pub(super) const BEACON_INPUT_HINTS: [(&str, &str); 3] = [
         "Extra beacons built for the whole node on top of /Assembler, e.g. row end caps. Added once, not per machine.",
     ),
 ];
+
+/// Replaces "/Assembler:" for one-per-machine beacons.
+pub(super) const MACHINES_PER_BEACON_HINT: (&str, &str) = (
+    "Machines/Beacon:",
+    "Machines covered by one beacon. This beacon disables a machine reached by more than one, so each machine gets at most one. 8 machines per beacon = 1 beacon built for every 8 machines.",
+);
+
+/// Machines per beacon as shown for the stored beacons per machine.
+pub fn machines_per_beacon(beacons_per_assembler: f64) -> f64 {
+    if beacons_per_assembler > 0.0 {
+        1.0 / beacons_per_assembler
+    } else {
+        0.0
+    }
+}
+
+/// Whether the node's selected beacon allows at most one beacon per machine.
+pub fn one_per_machine_beacon(session: &Session, node: &RecipeNode) -> bool {
+    let data = session.data();
+    let beacon = node.beacon().and_then(|selected| data[selected.beacon].beacon());
+    beacon.is_some_and(|beacon| beacon.one_per_machine())
+}
+
 pub const MAX_NEIGHBOURS: f64 = 100.0;
 /// In percent.
 pub const MAX_EXTRA_PRODUCTIVITY: f64 = 100_000.0;
@@ -61,6 +84,8 @@ pub enum RecipeCommand {
     Assemblers(f64),
     BeaconCount(f64),
     BeaconsPerAssembler(f64),
+    /// "Machines/Beacon" of a one-per-machine beacon: stores `1 / value` beacons per machine.
+    MachinesPerBeacon(f64),
     BeaconsConst(f64),
     Neighbours(f64),
     /// In percent.
@@ -306,6 +331,12 @@ impl RecipeEditor {
             }
             RecipeCommand::BeaconsPerAssembler(value) => {
                 self.beacons_per_assembler = limited(value, MAX_BEACONS);
+                self.write_beacon_values(session);
+                Ok(())
+            }
+            RecipeCommand::MachinesPerBeacon(value) => {
+                let per = if value > 0.0 { 1.0 / value } else { 0.0 };
+                self.beacons_per_assembler = limited(per, MAX_BEACONS);
                 self.write_beacon_values(session);
                 Ok(())
             }

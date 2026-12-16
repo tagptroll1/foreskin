@@ -12,7 +12,9 @@ use foreskin_graph::session::{ModuleTarget, Session};
 use super::flow::{FlowCommand, FlowEditor};
 use super::recipe::info::{assembler_info, beacon_info};
 use super::recipe::options::{self, Mark};
-use super::recipe::{RecipeCommand, RecipeEditor, recipe_node};
+use super::recipe::{
+    MACHINES_PER_BEACON_HINT, RecipeCommand, RecipeEditor, machines_per_beacon, one_per_machine_beacon, recipe_node,
+};
 use super::{Editor, Editors};
 
 fn session() -> Session {
@@ -130,6 +132,50 @@ fn beacon_labels_have_hover_texts() {
         hints[2].1,
         "Extra beacons built for the whole node on top of /Assembler, e.g. row end caps. Added once, not per machine."
     );
+}
+
+#[test]
+fn one_per_machine_beacons_take_machines_per_beacon() {
+    let mut s = session();
+    let beacon = s.data().beacons().get("beacon").copied().unwrap();
+    let mut editor = open(&mut s, "iron-gear-wheel");
+    let machine = entity(s.data(), "assembling-machine-3");
+    editor.apply(&mut s, RecipeCommand::Assembler(machine));
+    editor.apply(&mut s, RecipeCommand::Beacon(beacon));
+    let per = |s: &Session, editor: &RecipeEditor| node(s, editor).beacons_per_assembler();
+
+    // Vanilla beacons stack: "/Assembler:" stays.
+    assert!(!one_per_machine_beacon(&s, node(&s, &editor)));
+
+    // Space Exploration: nothing at 2 beacons.
+    let data = s.data_mut().unwrap()[beacon].beacon_mut().unwrap();
+    data.profile[1] = 1.0;
+    data.profile[2..].fill(0.0);
+    assert!(one_per_machine_beacon(&s, node(&s, &editor)));
+    assert_eq!(
+        MACHINES_PER_BEACON_HINT,
+        (
+            "Machines/Beacon:",
+            "Machines covered by one beacon. This beacon disables a machine reached by more than one, so each machine gets at most one. 8 machines per beacon = 1 beacon built for every 8 machines."
+        )
+    );
+
+    editor.apply(&mut s, RecipeCommand::MachinesPerBeacon(8.0));
+    assert_eq!(per(&s, &editor), 0.125);
+    assert_eq!(machines_per_beacon(per(&s, &editor)), 8.0);
+    editor.apply(&mut s, RecipeCommand::MachinesPerBeacon(0.0));
+    assert_eq!(per(&s, &editor), 0.0);
+    assert_eq!(machines_per_beacon(0.0), 0.0);
+
+    // The 0 -> 1 bump shows as 1 machine per beacon.
+    editor.apply(&mut s, RecipeCommand::BeaconCount(8.0));
+    assert_eq!(machines_per_beacon(per(&s, &editor)), 1.0);
+
+    // Switching beacons keeps the stored value.
+    editor.apply(&mut s, RecipeCommand::MachinesPerBeacon(8.0));
+    editor.apply(&mut s, RecipeCommand::Beacon(beacon));
+    editor.apply(&mut s, RecipeCommand::Beacon(beacon));
+    assert_eq!(per(&s, &editor), 0.125);
 }
 
 #[test]

@@ -271,6 +271,11 @@ without GDI+.
   "/Assembler" is 0, "/Assembler" is set to 1 once (Foreman 2.0 leaves it 0). Nothing else
   changes it; a template pick still ends with the template's own value. The three beacon number
   labels also show hover descriptions.
+- Deliberate divergence: for a beacon whose profile gives 0 at 2 beacons and above 0 at 1
+  (`BeaconData::one_per_machine`, e.g. Space Exploration beacons), the recipe editor shows
+  "Machines/Beacon:" instead of "/Assembler:". It shows `1 / beacons_per_assembler` (0 if that is
+  0) and stores `1 / value` (0 for 0). Only `beacons_per_assembler` is saved, so the file format
+  is unchanged. Stacking beacons keep "/Assembler:".
 - Importing a recipe or plant process naming an item that was never imported returns
   `ImportError` before anything is created.
 - FOIC write truncates an existing file. C# opens with `FileMode.OpenOrCreate`, so rewriting a
