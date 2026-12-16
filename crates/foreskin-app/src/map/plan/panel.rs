@@ -178,6 +178,7 @@ pub fn show(
     }
     let output = selection(planner, ui, edit, data);
     if !planner.no_blocks {
+        super::template_tool::save_section(planner, ui, library, snapshot);
         super::template_tool::section(planner, ui, library, data);
     }
     let search = egui::TextEdit::singleline(&mut planner.search).hint_text("Search");

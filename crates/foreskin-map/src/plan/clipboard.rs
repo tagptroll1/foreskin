@@ -70,6 +70,25 @@ impl Clipboard {
         Some(Self { version: 1, entries })
     }
 
+    /// A copy made of loose entities, so a template in hand turns and flips by the same rules.
+    /// Offsets are from the top left tile of all of them; `None` if there are none.
+    pub fn from_entries(entries: &[NewEntity]) -> Option<Self> {
+        let left = entries.iter().map(|e| e.position.x).min()?;
+        let top = entries.iter().map(|e| e.position.y).min()?;
+        let entries = entries
+            .iter()
+            .map(|entity| Copied {
+                offset: TilePosition::new(entity.position.x - left, entity.position.y - top),
+                name: entity.name.clone(),
+                size: entity.size,
+                direction: entity.direction,
+                recipe: entity.recipe.clone(),
+                settings: entity.settings.clone(),
+            })
+            .collect();
+        Some(Self { version: 1, entries })
+    }
+
     pub fn to_text(&self) -> String {
         serde_json::to_string(self).unwrap_or_default()
     }

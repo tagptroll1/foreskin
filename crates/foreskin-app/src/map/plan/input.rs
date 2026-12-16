@@ -3,7 +3,8 @@
 //! planned or built entity under the pointer into hand, Delete removes, Ctrl+G and
 //! Ctrl+Shift+G group and ungroup a block, Ctrl+C, Ctrl+X and Ctrl+V put a copy in hand (a
 //! click places all of it, again and again; R and Shift+R turn it, F and G flip it left-right
-//! and top-bottom), with a block in hand + and - change its columns and G its gap, Ctrl+Z undoes and Ctrl+Y or Ctrl+Shift+Z
+//! and top-bottom; a template picked in the Build panel is held the same way, a turn also
+//! swaps its repeat axis, and "Save as template" stores the copy in hand), with a block in hand + and - change its columns and G its gap, Ctrl+Z undoes and Ctrl+Y or Ctrl+Shift+Z
 //! redoes the last builder edit. A right click removes the planned entity under the pointer
 //! and a right drag everything it passes over (one undo step), whatever the tool; on empty
 //! ground a right click on a link opens its menu, else puts the tool down; Esc puts the tool
@@ -79,8 +80,8 @@ pub(super) fn apply_event(
                 planner.flip_copy(true);
                 false
             }
-            // G flips only with a copy in hand, else it is the block gap.
-            Key::G if modifiers.is_none() && planner.holds_copy() => {
+            // G flips only with a copy or template in hand, else it is the block gap.
+            Key::G if modifiers.is_none() && planner.holds_blueprint() => {
                 planner.flip_copy(false);
                 false
             }

@@ -83,6 +83,22 @@ pub fn prototype_facts(snapshot: &MapSnapshot, entities: &[PlannedEntity]) -> BT
     facts
 }
 
+/// A template of `entities` with the facts of their prototypes, positions as given. Shared by
+/// the editor and the map's "Save as template".
+pub fn build_template(
+    snapshot: &MapSnapshot,
+    name: &str,
+    entities: Vec<PlannedEntity>,
+    repeat: Option<Repeat>,
+) -> Template {
+    Template {
+        name: name.to_string(),
+        prototypes: prototype_facts(snapshot, &entities),
+        entities,
+        repeat,
+    }
+}
+
 impl Default for Session {
     fn default() -> Self {
         Self::new()
@@ -148,13 +164,7 @@ impl Session {
     /// The template with the positions of the canvas, not moved to the origin: what the
     /// overlays are drawn from. The numbers do not depend on the shift.
     pub fn canvas_template(&self, snapshot: &MapSnapshot) -> Template {
-        let entities = self.entities().to_vec();
-        Template {
-            name: self.name.clone(),
-            prototypes: prototype_facts(snapshot, &entities),
-            entities,
-            repeat: self.repeat,
-        }
+        build_template(snapshot, &self.name, self.entities().to_vec(), self.repeat)
     }
 
     /// Writes the template to the library: a new file the first time, then the same one.

@@ -3,15 +3,19 @@
 use eframe::egui;
 use foreskin_data::model::DataCache;
 use foreskin_map::geometry::{Position, TilePosition};
-use foreskin_map::plan::{NewEntity, Plan, PlanError, PlanId, PlannedEntity, RecipeIo, Site};
+use foreskin_map::plan::{Clipboard, NewEntity, Plan, PlanError, PlanId, PlannedEntity, RecipeIo, Site};
+use foreskin_map::snapshot::MapSnapshot;
 use foreskin_template::geometry::offset;
-use foreskin_template::{Entry, Library, Repeat, StatsError, Template};
+use foreskin_template::{Axis, Entry, Library, Repeat, StatsError, Template};
 
 use super::{Edit, Planner, Tool};
 use crate::map::graph_link::recipe_io;
 
 /// The most copies one click places.
 pub const MAX_COPIES: u32 = 100;
+
+/// The name "Save as template" starts with.
+pub const BLUEPRINT: &str = "Blueprint";
 
 /// A template in hand.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -56,6 +60,36 @@ impl TemplateTool {
             io,
             repeat: template.repeat,
         }
+    }
+
+    /// Replaces the parts by `turned` of them; the crafters keep their index. Loose parts have
+    /// no copy to turn, so an empty template stays as it is.
+    fn remap(&mut self, turned: impl FnOnce(Clipboard) -> Clipboard) {
+        if let Some(copy) = Clipboard::from_entries(&self.parts) {
+            self.parts = turned(copy).at(TilePosition::new(0, 0));
+        }
+    }
+
+    /// A quarter turn; the copies keep following the long side, so the axis swaps.
+    pub fn turn(&mut self, back: bool) {
+        self.remap(|copy| if back { copy.rotated_back() } else { copy.rotated() });
+        if let Some(repeat) = &mut self.repeat {
+            repeat.axis = match repeat.axis {
+                Axis::Horizontal => Axis::Vertical,
+                Axis::Vertical => Axis::Horizontal,
+            };
+        }
+    }
+
+    /// Mirrored left to right (`horizontal`) or top to bottom.
+    pub fn flip(&mut self, horizontal: bool) {
+        self.remap(|copy| {
+            if horizontal {
+                copy.flipped_horizontally()
+            } else {
+                copy.flipped_vertically()
+            }
+        });
     }
 
     /// How many copies `wanted` means for this template: one without a repeat.
@@ -126,6 +160,8 @@ pub struct TemplateList {
     stale: bool,
     was_open: bool,
     copies: u32,
+    /// The name field of "Save as template".
+    pub(super) blueprint_name: String,
 }
 
 impl Default for TemplateList {
@@ -135,6 +171,7 @@ impl Default for TemplateList {
             stale: true,
             was_open: false,
             copies: 1,
+            blueprint_name: BLUEPRINT.into(),
         }
     }
 }
@@ -181,14 +218,27 @@ impl Planner {
         let at = point.tile();
         let wanted = self.templates.copies;
         let result = edit.apply(|plan, site| tool.place(plan, site, at, wanted));
-        let Some((ids, note)) = self.report(result) else {
+        let Some((_, note)) = self.report(result) else {
             return false;
         };
+        // Stays in hand, like a copy: Q, Esc or a right click puts it down.
         self.status = note;
-        self.tool = Tool::Select;
-        self.selection = ids;
         true
     }
+}
+
+/// "Save as template" while a copy is in hand: a name field and a Save button.
+pub(super) fn save_section(planner: &mut Planner, ui: &mut egui::Ui, library: &Library, snapshot: &MapSnapshot) {
+    if !planner.holds_copy() {
+        return;
+    }
+    ui.label("Save as template");
+    ui.horizontal(|ui| {
+        ui.add(egui::TextEdit::singleline(&mut planner.templates.blueprint_name).desired_width(120.0));
+        if ui.button("Save").clicked() {
+            planner.save_copy_as_template(library, snapshot);
+        }
+    });
 }
 
 /// The "Templates" section above the build list. A click on a template arms it.

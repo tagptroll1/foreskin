@@ -6,7 +6,7 @@
 mod canvas;
 mod library_panel;
 mod overlay;
-mod session;
+pub(crate) mod session;
 mod stats_panel;
 
 use eframe::egui;
