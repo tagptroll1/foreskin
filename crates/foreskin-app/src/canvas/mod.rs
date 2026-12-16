@@ -391,6 +391,8 @@ impl Canvas {
         let typing = ctx.memory(|m| m.focused().is_some());
         let mut changed = false;
         let mut delete = false;
+        // Ctrl+Z (false) or Ctrl+Shift+Z (true), the last one of the frame.
+        let mut history = None;
         let (session, layer) = document.parts_mut();
         let mut target = Target {
             session,
@@ -473,6 +475,12 @@ impl Canvas {
                     ..
                 } if !typing => delete = true,
                 Event::Key {
+                    key: Key::Z,
+                    pressed: true,
+                    modifiers,
+                    ..
+                } if !typing && modifiers.command && !modifiers.alt => history = Some(modifiers.shift),
+                Event::Key {
                     key,
                     pressed: true,
                     modifiers,
@@ -506,7 +514,19 @@ impl Canvas {
             self.delete(document, what);
             changed = true;
         }
+        if let Some(redo) = history {
+            changed |= self.step_history(document, redo);
+        }
         changed
+    }
+
+    /// Undo or redo; ids that are gone leave the selection.
+    pub(super) fn step_history(&mut self, document: &mut Document, redo: bool) -> bool {
+        let done = if redo { document.redo() } else { document.undo() };
+        if done {
+            self.controller.prune(document.session(), document.annotations());
+        }
+        done
     }
 
     fn draw(&mut self, ui: &egui::Ui, document: &Document, view: Viewport, options: Options, pointer: Option<Point>) {

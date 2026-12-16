@@ -155,6 +155,17 @@ impl Session {
         result
     }
 
+    /// Goes back to the nodes and links of `snapshot`, a clone of this session's graph at an
+    /// earlier time (undo and redo): see [`Graph::restore_nodes`]. Everything is solved again
+    /// and the events tell the canvas what came and went; the epoch stays.
+    pub fn restore_graph(&mut self, snapshot: &Graph) {
+        self.graph.restore_nodes(snapshot);
+        self.graph.update_node_states(&self.data, true);
+        // Errors of the graph before are not those of this one, solved or not.
+        self.solve_errors.clear();
+        self.recalculate();
+    }
+
     pub fn clear(&mut self) {
         self.graph.clear();
         self.epoch = self.epoch.wrapping_add(1).max(1);

@@ -199,12 +199,14 @@ impl MainWindow {
                 self.settings.update(|s| s.default_rate_unit = index as i32);
                 if let Some(document) = &mut self.document {
                     document.edit(|session| session.update(|graph, _| graph.rate_unit = unit));
+                    document.rebase_history();
                 }
             }
             Action::Paused(paused) => {
                 self.paused = paused;
                 if let Some(document) = &mut self.document {
                     document.edit(|session| session.set_paused(paused));
+                    document.rebase_history();
                 }
             }
             Action::MinorGridlines(index) => self.settings.update(|s| s.minor_gridlines = index),
@@ -288,6 +290,7 @@ impl MainWindow {
         let mut reload = false;
         self.settings.update(|s| reload = options.apply(s, session));
         document.refresh_dirty();
+        document.rebase_history();
         if reload {
             let saved = Box::new(document.viewer_document());
             self.start_load(ctx, Pending::Reload(saved));
@@ -562,6 +565,7 @@ impl eframe::App for MainWindow {
             self.show_choosers(&ctx);
             self.show_editors(&ctx);
         }
+        let was_properties = self.properties.is_open();
         self.show_properties(&ctx);
         self.show_settings(&ctx);
         self.show_summary(&ctx);
@@ -570,6 +574,15 @@ impl eframe::App for MainWindow {
         self.show_preset_choice(&ctx);
         self.show_modals(&ctx);
         self.map.view.show_progress(&ctx);
+        if let Some(document) = &mut self.document {
+            // Held: a drag, typing in a field, or the properties window (Cancel takes its
+            // changes back, so it is one step at OK and none at Cancel).
+            let hold = ctx.input(|i| i.pointer.any_down())
+                || ctx.memory(|m| m.focused().is_some())
+                || self.properties.is_open();
+            let input = crate::graph_history::edits_possible(&ctx) || was_properties;
+            document.track_history(input, hold);
+        }
         self.update_title(&ctx);
     }
 }

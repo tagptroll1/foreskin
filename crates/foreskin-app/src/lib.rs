@@ -8,6 +8,8 @@ pub mod chooser;
 pub mod document;
 pub mod editors;
 pub mod export;
+pub mod graph_history;
+pub mod history;
 pub mod icons;
 pub mod loading;
 pub mod logging;

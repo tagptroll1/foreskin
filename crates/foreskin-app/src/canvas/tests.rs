@@ -376,3 +376,142 @@ fn simple_nodes_tabs_and_links_are_drawn() {
     assert_eq!(drawn.lines, 1);
     assert_eq!(document.view(), (Point::new(0, 0), 1.0));
 }
+
+/// One frame of the canvas with a key press of Z; `focus` puts a text field in focus first.
+fn press_z(canvas: &mut Canvas, document: &mut Document, modifiers: egui::Modifiers, focus: bool) {
+    let ctx = egui::Context::default();
+    let input = egui::RawInput {
+        screen_rect: Some(SCREEN),
+        events: vec![Event::Key {
+            key: egui::Key::Z,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers,
+        }],
+        ..Default::default()
+    };
+    let settings = Settings::default();
+    let mut text = String::new();
+    let mut output = ctx.run_ui(input, |ui| {
+        if focus {
+            ui.text_edit_singleline(&mut text).request_focus();
+        }
+        canvas.show(ui, document, &settings, true)
+    });
+    output.textures_delta.clear();
+}
+
+#[test]
+fn ctrl_z_undoes_and_ctrl_shift_z_redoes_on_the_canvas() {
+    use egui::Modifiers;
+    use foreskin_graph::quality::ItemQualityPair;
+    let settings = Settings::default();
+    let mut document = Document::new(space_age(), &settings, false);
+    let mut canvas = canvas();
+    // Nothing to undo or redo: no-op.
+    press_z(&mut canvas, &mut document, Modifiers::COMMAND, false);
+    press_z(&mut canvas, &mut document, Modifiers::COMMAND | Modifiers::SHIFT, false);
+    document.edit(|session| {
+        let item = session.data().items().get("iron-plate").copied().unwrap();
+        let quality = session.data().default_quality();
+        session.create_supplier_node(ItemQualityPair::new(item, quality), Point::new(0, 0))
+    });
+    document.track_history(true, false);
+    let count = |d: &Document| d.session().graph().nodes().count();
+    assert_eq!(count(&document), 1);
+
+    // Plain Z, Ctrl+Alt+Z and Z in a text field do nothing.
+    press_z(&mut canvas, &mut document, Modifiers::NONE, false);
+    press_z(&mut canvas, &mut document, Modifiers::COMMAND | Modifiers::ALT, false);
+    press_z(&mut canvas, &mut document, Modifiers::COMMAND, true);
+    assert_eq!(count(&document), 1);
+
+    press_z(&mut canvas, &mut document, Modifiers::COMMAND, false);
+    assert_eq!(count(&document), 0);
+    // Shift without Ctrl is no redo; with it, it is.
+    press_z(&mut canvas, &mut document, Modifiers::SHIFT, false);
+    assert_eq!(count(&document), 0);
+    press_z(&mut canvas, &mut document, Modifiers::COMMAND | Modifiers::SHIFT, true);
+    assert_eq!(count(&document), 0);
+    press_z(&mut canvas, &mut document, Modifiers::COMMAND | Modifiers::SHIFT, false);
+    assert_eq!(count(&document), 1);
+}
+
+#[test]
+fn only_clicks_keys_and_text_can_edit() {
+    let edits = |events: Vec<Event>| {
+        let ctx = egui::Context::default();
+        let input = egui::RawInput {
+            screen_rect: Some(SCREEN),
+            events,
+            ..Default::default()
+        };
+        let mut seen = false;
+        let mut output = ctx.run_ui(input, |_| seen = crate::graph_history::edits_possible(&ctx));
+        output.textures_delta.clear();
+        seen
+    };
+    assert!(!edits(vec![]));
+    assert!(!edits(vec![Event::PointerMoved(Pos2::new(5.0, 5.0))]));
+    assert!(edits(vec![Event::PointerButton {
+        pos: Pos2::new(5.0, 5.0),
+        button: egui::PointerButton::Primary,
+        pressed: false,
+        modifiers: egui::Modifiers::NONE,
+    }]));
+    assert!(edits(vec![Event::Text("a".into())]));
+    assert!(edits(vec![Event::Paste("a".into())]));
+    assert!(edits(vec![Event::Key {
+        key: egui::Key::Delete,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    }]));
+}
+
+#[test]
+fn undo_and_redo_reach_the_document_through_the_canvas() {
+    use foreskin_graph::quality::ItemQualityPair;
+    let settings = Settings::default();
+    let mut document = Document::new(space_age(), &settings, false);
+    let mut canvas = canvas();
+    let add = |document: &mut Document, x: i32| {
+        document.edit(|session| {
+            let item = session.data().items().get("iron-plate").copied().unwrap();
+            let quality = session.data().default_quality();
+            session.create_supplier_node(ItemQualityPair::new(item, quality), Point::new(x, 0))
+        })
+    };
+    let a = add(&mut document, 0);
+    document.track_history(true, false);
+    let b = add(&mut document, 100);
+    document.track_history(true, false);
+
+    // The delete of the context menu is one step.
+    canvas.controller.selected.insert(a);
+    canvas.delete(&mut document, DeleteQuestion::Nodes);
+    document.track_history(true, false);
+    assert!(document.session().graph().node(a).is_none());
+
+    canvas.controller.selected.insert(b);
+    assert!(canvas.step_history(&mut document, false));
+    assert!(document.session().graph().node(a).is_some());
+    assert!(canvas.controller.selected.contains(&b));
+    // `b` goes with the step before; it leaves the selection.
+    assert!(canvas.step_history(&mut document, false));
+    assert!(document.session().graph().node(b).is_none());
+    assert!(canvas.controller.selected.is_empty());
+    assert!(canvas.step_history(&mut document, false));
+    assert_eq!(document.session().graph().nodes().count(), 0);
+    assert!(!document.dirty());
+    assert!(!canvas.step_history(&mut document, false));
+
+    for _ in 0..3 {
+        assert!(canvas.step_history(&mut document, true));
+    }
+    assert!(!canvas.step_history(&mut document, true));
+    assert_eq!(document.session().graph().nodes().count(), 1);
+    assert!(document.session().graph().node(b).is_some());
+}

@@ -43,6 +43,30 @@ fn normalize(annotation: &mut Annotation) {
     }
 }
 
+/// The top left corner.
+pub fn position(annotation: &Annotation) -> (i32, i32) {
+    match annotation {
+        Annotation::Text(text) => (text.x, text.y),
+        Annotation::Shape(shape) => (shape.x, shape.y),
+    }
+}
+
+fn size(annotation: &Annotation) -> (i32, i32) {
+    match annotation {
+        Annotation::Text(text) => (text.width, text.height),
+        Annotation::Shape(shape) => (shape.width, shape.height),
+    }
+}
+
+pub fn set_position(annotation: &mut Annotation, x: i32, y: i32) {
+    let (old_x, old_y) = match annotation {
+        Annotation::Text(text) => (&mut text.x, &mut text.y),
+        Annotation::Shape(shape) => (&mut shape.x, &mut shape.y),
+    };
+    *old_x = x;
+    *old_y = y;
+}
+
 impl AnnotationLayer {
     /// The annotations of a file saved at `saved_dpi`: text boxes are scaled to ours.
     pub fn load(annotations: &[Annotation], saved_dpi: i32) -> Self {
@@ -71,6 +95,22 @@ impl AnnotationLayer {
         let id = AnnotationId(self.next);
         self.items.push((id, annotation));
         id
+    }
+
+    /// Puts the annotations of `snapshot` (an earlier state of this layer) in place of the
+    /// current ones, keeping the position of those in both: undo does not move. Ids are not
+    /// reused.
+    pub fn restore_from(&mut self, snapshot: &Self) {
+        let mut items = snapshot.items.clone();
+        for (id, annotation) in &mut items {
+            // A resize may have moved the corner too: that is the step's, not a move.
+            if let Some(current) = self.get(*id).filter(|c| size(c) == size(annotation)) {
+                let (x, y) = position(current);
+                set_position(annotation, x, y);
+            }
+        }
+        self.items = items;
+        self.next = self.next.max(snapshot.next);
     }
 
     pub fn remove(&mut self, id: AnnotationId) -> Option<Annotation> {

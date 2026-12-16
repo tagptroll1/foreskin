@@ -16,6 +16,7 @@ use foreskin_graph::save::{ViewState, ViewerDocument, build_viewer, read_graph_p
 use foreskin_graph::session::{Grid, Session};
 use foreskin_map::plan::{Plan, file as plan_file};
 
+use crate::graph_history::GraphHistory;
 use crate::settings::store::Settings;
 
 pub const EXTENSION: &str = "fjson";
@@ -95,6 +96,7 @@ pub struct Document {
     /// To tell the user once, after opening.
     plan_warning: Option<String>,
     dirty: bool,
+    history: GraphHistory,
 }
 
 impl Document {
@@ -106,7 +108,7 @@ impl Document {
         graph.default_assembler_quality = Some(data.default_quality());
         // `ProductionGraphViewer.LoadPreset`.
         graph.max_quality_steps = 5;
-        Self {
+        let mut document = Self {
             session: Session::new(graph, Arc::new(data)),
             path: None,
             baseline: None,
@@ -117,7 +119,10 @@ impl Document {
             unreadable_plan: None,
             plan_warning: None,
             dirty: false,
-        }
+            history: GraphHistory::default(),
+        };
+        document.reset_history();
+        document
     }
 
     /// The graph of the file at `path`, already read into `saved`, on freshly loaded data.
@@ -225,6 +230,7 @@ impl Document {
             document.view.view_scale = ui.view_scale;
         }
         document.annotations = AnnotationLayer::load(&saved.annotations, saved.annotation_dpi);
+        document.reset_history();
         Ok(document)
     }
 
@@ -267,6 +273,35 @@ impl Document {
     pub fn set_view(&mut self, offset: Point, scale: f32) {
         self.view.view_offset = offset;
         self.view.view_scale = scale;
+    }
+
+    /// The graph as it is now is where undo stops.
+    fn reset_history(&mut self) {
+        self.history.reset(&self.session, &self.annotations);
+    }
+
+    /// End of a frame of the graph: takes the edits of its input as an undo step.
+    pub fn track_history(&mut self, input: bool, hold: bool) {
+        self.history.track(&self.session, &self.annotations, input, hold);
+    }
+
+    /// What changed now (settings, rate unit) is no undo step.
+    pub fn rebase_history(&mut self) {
+        self.history.rebase(&self.session, &self.annotations);
+    }
+
+    /// Ctrl+Z; whether anything was undone.
+    pub fn undo(&mut self) -> bool {
+        let done = self.history.undo(&mut self.session, &mut self.annotations);
+        self.refresh_dirty();
+        done
+    }
+
+    /// Ctrl+Shift+Z; whether anything was redone.
+    pub fn redo(&mut self) -> bool {
+        let done = self.history.redo(&mut self.session, &mut self.annotations);
+        self.refresh_dirty();
+        done
     }
 
     /// Changes the graph and updates the dirty state.

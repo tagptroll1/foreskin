@@ -154,6 +154,22 @@ impl Graph {
         self.next_node_id = 0;
     }
 
+    /// Puts the nodes and links of `snapshot` (an earlier state of this graph) in place of
+    /// the current ones. Settings stay as they are, and so does the location of a node that
+    /// is in both: undo does not move nodes. Ids are not reused. The caller recalculates.
+    pub fn restore_nodes(&mut self, snapshot: &Graph) {
+        let mut nodes = snapshot.nodes.clone();
+        for (id, node) in &mut nodes {
+            if let Some(current) = self.nodes.get(id) {
+                node.location = current.location;
+            }
+        }
+        self.nodes = nodes;
+        self.links = snapshot.links.clone();
+        self.next_node_id = self.next_node_id.max(snapshot.next_node_id);
+        self.next_link_id = self.next_link_id.max(snapshot.next_link_id);
+    }
+
     /// Recomputes a node's state. `make_dirty` marks it for the next solve.
     pub fn update_node_state(&mut self, data: &DataCache, id: NodeId, make_dirty: bool) {
         let valid = self.all_links_valid(id);
