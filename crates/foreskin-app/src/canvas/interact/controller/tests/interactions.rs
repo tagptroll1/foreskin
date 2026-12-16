@@ -6,7 +6,7 @@ use foreskin_graph::quality::{BeaconQualityPair, ModuleQualityPair, RecipeQualit
 use foreskin_graph::session::{Connect, ModuleTarget};
 
 use super::*;
-use crate::canvas::interact::menu::Entry;
+use crate::canvas::interact::menu::{Action, Entry};
 
 const RIGHT: PointerButton = PointerButton::Secondary;
 const OUT: LinkType = LinkType::Output;
@@ -196,6 +196,8 @@ fn right_click_menus() {
             "Mark node completed",
             "-",
             "Copy key node status",
+            "-",
+            "Summarize node",
         ]
     );
 
@@ -219,6 +221,8 @@ fn right_click_menus() {
             "Mark selected nodes completed",
             "-",
             "Copy key node status",
+            "-",
+            "Summarize selection",
         ]
     );
     let Entry::Item { action, .. } = menu.entries[8].clone() else {
@@ -226,6 +230,23 @@ fn right_click_menus() {
     };
     f.controller.choose(&mut f.session, &mut f.layer, &menu, action);
     assert_eq!(links(&f), [(first, consumer)]);
+
+    // The last entry asks the main window to summarize the whole selection.
+    let Some(Entry::Item { action, .. }) = menu.entries.last().cloned() else {
+        panic!("not an item");
+    };
+    assert_eq!(action, Action::Summarize(vec![first, second, consumer]));
+    f.controller.choose(&mut f.session, &mut f.layer, &menu, action);
+    assert_eq!(f.controller.summarize.take(), Some(vec![first, second, consumer]));
+
+    // A node outside the selection is summarized alone.
+    let outside = f.session.create_consumer_node(item(&f), Point::new(0, 480));
+    let entries = menu::entries(&f.session, Place::Node(outside), &f.controller.selected, "");
+    let Some(Entry::Item { label, action, .. }) = entries.last().cloned() else {
+        panic!("not an item");
+    };
+    assert_eq!(label, "Summarize node");
+    assert_eq!(action, Action::Summarize(vec![outside]));
 
     // The tab menu deletes that tab's links.
     let at = tab(&f, consumer, IN);

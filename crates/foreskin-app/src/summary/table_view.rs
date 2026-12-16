@@ -21,16 +21,23 @@ pub struct Painting<'a> {
 
 impl Painting<'_> {
     fn icon(&mut self, ui: &mut Ui, icon: RowIcon) {
-        let (area, _) = ui.allocate_exact_size(vec2(ICON, ICON), Sense::hover());
         let data = self.data;
         let layers = match icon {
-            RowIcon::Unknown => return,
-            RowIcon::Item(pair) => pair.icon_layers(data),
-            RowIcon::Assembler(pair) => pair.icon_layers(data),
-            RowIcon::Beacon(pair) => pair.icon_layers(data),
-            RowIcon::Recipe(pair) => pair.icon_layers(data),
+            RowIcon::Unknown => None,
+            RowIcon::Item(pair) => Some(pair.icon_layers(data)),
+            RowIcon::Assembler(pair) => Some(pair.icon_layers(data)),
+            RowIcon::Beacon(pair) => Some(pair.icon_layers(data)),
+            RowIcon::Recipe(pair) => Some(pair.icon_layers(data)),
         };
-        let (base, badge) = layers;
+        self.layers(ui, layers);
+    }
+
+    /// An icon slot, with the icon and its quality badge if there are some.
+    pub fn layers(&mut self, ui: &mut Ui, layers: Option<(&Icon, Option<&Icon>)>) {
+        let (area, _) = ui.allocate_exact_size(vec2(ICON, ICON), Sense::hover());
+        let Some((base, badge)) = layers else {
+            return;
+        };
         self.image(ui, base, area);
         if let Some(badge) = badge {
             let corner = Rect::from_min_max(area.max - area.size() * QUALITY_BADGE, area.max);

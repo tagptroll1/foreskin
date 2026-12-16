@@ -186,6 +186,8 @@ pub struct Controller {
     pub edit: Option<NodeId>,
     /// The node whose machines "Place on map" wants on the map; the main window takes it.
     pub place: Option<NodeId>,
+    /// The nodes "Summarize" wants listed; the main window takes them.
+    pub summarize: Option<Vec<NodeId>>,
     /// The link let go over empty space, drawn while its chooser is open.
     pub held_link: Option<LinkDrag>,
     /// The check marks of the paste menu, kept between menus.
@@ -581,6 +583,9 @@ impl Controller {
                     self.chooser = Some(request);
                 } else if let Effect::PlaceOnMap(id) = effect {
                     self.place = Some(id);
+                    return Effect::None;
+                } else if let Effect::Summarize(ids) = effect {
+                    self.summarize = Some(ids);
                     return Effect::None;
                 }
                 return effect;

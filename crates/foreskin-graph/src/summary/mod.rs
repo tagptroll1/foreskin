@@ -4,6 +4,7 @@
 mod buildings;
 mod items;
 mod key_nodes;
+mod selection;
 mod table;
 
 #[cfg(test)]
@@ -16,6 +17,7 @@ use crate::nodes::NodeKind;
 use crate::session::{double_to_energy, double_to_string};
 
 pub use items::item_flows;
+pub use selection::{Entry, EntryIcon, Power, SelectionSummary, summarize_selection};
 pub use table::{Cell, ItemFilter, ItemFlow, KeyNodeFilter, NodeClass, Row, RowIcon, Table, TableKind, export_text};
 
 #[derive(Debug, Clone)]

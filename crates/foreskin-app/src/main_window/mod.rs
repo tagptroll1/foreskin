@@ -6,6 +6,7 @@ mod map_view;
 mod modals;
 mod panels;
 mod preset_choice;
+mod selection_summary;
 mod top_bar;
 
 use std::collections::VecDeque;
@@ -31,7 +32,7 @@ use crate::presets::PresetEnv;
 use crate::presets::select::{Comparison, SelectWindow};
 use crate::settings::store::{SettingsStore, grid_unit};
 use crate::settings::{Outcome, SettingsOptions, SettingsWindow};
-use crate::summary::SummaryWindow;
+use crate::summary::{SelectionWindow, SummaryWindow};
 
 const REPOSITORY: &str = "https://github.com/tagptroll1/foreskin";
 
@@ -90,6 +91,7 @@ pub struct MainWindow {
     properties: PropertiesWindow,
     settings_window: Option<SettingsWindow>,
     summary: Option<SummaryWindow>,
+    selection_summary: Option<SelectionWindow>,
     export: Option<ExportWindow>,
     load: Option<(PresetLoad, Pending)>,
     /// A graph file being compared with the presets.
@@ -118,6 +120,7 @@ impl MainWindow {
             properties: PropertiesWindow::default(),
             settings_window: None,
             summary: None,
+            selection_summary: None,
             export: None,
             paths,
             settings,
@@ -143,6 +146,7 @@ impl MainWindow {
             || !self.messages.is_empty()
             || self.settings_window.is_some()
             || self.summary.is_some()
+            || self.selection_summary.is_some()
             || self.export.is_some()
             || self.properties.is_open()
             || self.map.view.is_loading()
@@ -561,6 +565,7 @@ impl eframe::App for MainWindow {
         self.show_properties(&ctx);
         self.show_settings(&ctx);
         self.show_summary(&ctx);
+        self.show_selection_summary(&ctx);
         self.show_export(&ctx);
         self.show_preset_choice(&ctx);
         self.show_modals(&ctx);

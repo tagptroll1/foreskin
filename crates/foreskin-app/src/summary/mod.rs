@@ -1,6 +1,7 @@
 //! The graph summary window (`GraphSummaryForm`): what the graph builds, burns and moves. The
 //! numbers come from `foreskin_graph::summary`; this draws them.
 
+mod selection;
 mod table_view;
 
 use eframe::egui;
@@ -10,6 +11,8 @@ use foreskin_graph::summary::{ItemFilter, KeyNodeFilter, Summary, summarize};
 use table_view::Painting;
 
 use crate::icons::IconTextures;
+
+pub use selection::SelectionWindow;
 
 const SIZE: egui::Vec2 = egui::vec2(780.0, 560.0);
 

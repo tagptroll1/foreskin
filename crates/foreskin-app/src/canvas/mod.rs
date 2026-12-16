@@ -241,6 +241,11 @@ impl Canvas {
         self.controller.place.take()
     }
 
+    /// The nodes "Summarize" asked for since the last call.
+    pub fn take_summarize_request(&mut self) -> Option<Vec<NodeId>> {
+        self.controller.summarize.take()
+    }
+
     /// The annotation a click or menu asked the properties of since the last call.
     pub fn take_properties_request(&mut self) -> Option<PropertiesRequest> {
         self.controller.properties.take()
