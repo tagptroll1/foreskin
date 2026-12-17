@@ -19,6 +19,10 @@ use super::{
 use crate::icons::IconEntry;
 
 pub use bootstrap::HelperIds;
+
+/// Name prefix of the rocket assemblers made for silos other than `rocket-silo`; the silo's
+/// name follows.
+pub const ROCKET_ASSEMBLER_PREFIX: &str = "§§a:rocket-assembler:";
 pub use import::ImportError;
 
 #[derive(Debug, Default)]
@@ -129,6 +133,21 @@ impl DataCache {
 
     pub fn rocket_assembler(&self) -> EntityId {
         self.helpers.rocket_assembler
+    }
+
+    /// Whether the entity is a synthetic rocket assembler: the shared one or one of a silo.
+    pub fn is_rocket_assembler(&self, id: EntityId) -> bool {
+        id == self.helpers.rocket_assembler || self[id].name().starts_with(ROCKET_ASSEMBLER_PREFIX)
+    }
+
+    /// The per-silo rocket assemblers with the name of the silo each one follows.
+    pub fn silo_rocket_assemblers(&self) -> Vec<(String, EntityId)> {
+        let silo_of = |name: &str| name.strip_prefix(ROCKET_ASSEMBLER_PREFIX).map(str::to_string);
+        self.store
+            .assemblers
+            .iter()
+            .filter_map(|(name, &id)| Some((silo_of(name)?, id)))
+            .collect()
     }
 
     pub fn starting_tech(&self) -> TechnologyId {

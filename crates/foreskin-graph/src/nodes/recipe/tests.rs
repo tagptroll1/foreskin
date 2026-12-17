@@ -295,6 +295,35 @@ fn a_rocket_silo_counts_rockets_per_rate_unit() {
 }
 
 #[test]
+fn a_per_silo_rocket_assembler_counts_launches_per_rate_unit() {
+    // The synthetic assembler of a silo with another part item (e.g. a space probe silo) is a
+    // `Rocket` like the shared one, whatever its name, so the same speed rule applies. (The
+    // loader test checks that the loaded probe assembler has that kind.) Launch recipes have
+    // a placeholder time of 1 s, so that is used here.
+    let mut f = fixture();
+    let recipe = f.recipe;
+    f.ctx.data[recipe].time = 1.0;
+    let silo = Entity::new(
+        "§§a:rocket-assembler:se-space-probe-rocket-silo",
+        "Rocket (Space probe rocket silo)",
+        EntityKind::Rocket,
+        EnergySource::Void,
+    );
+    let silo = f.ctx.data.insert_entity(silo);
+    let id = f.node_in(silo);
+    f.graph.rate_unit = RateUnit::Per1Min;
+    let rate_multiplier = f.graph.rate_unit.multiplier();
+
+    assert_close(
+        f.recipe_node(id).speed_multiplier(&f.ctx.data, rate_multiplier),
+        1.0 / 60.0,
+    );
+    // A solved rate of 1 launch per second is 60 launches per minute, which is the count shown.
+    f.graph.set_solved_rate(id, 1.0);
+    assert_close(f.graph.actual_set_value(&f.ctx.data, id), 60.0);
+}
+
+#[test]
 fn set_values_follow_assembler_speed() {
     let mut f = fixture();
     let id = f.node();

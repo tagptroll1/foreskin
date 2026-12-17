@@ -22,7 +22,7 @@ mod technology;
 #[cfg(test)]
 pub(crate) mod test_support;
 
-pub use cache::{DataCache, HelperIds, ImportError};
+pub use cache::{DataCache, HelperIds, ImportError, ROCKET_ASSEMBLER_PREFIX};
 pub use collections::{IdSet, NameMap};
 pub use entity::{AssemblerData, BeaconData, EnergySource, Entity, EntityData, EntityKind};
 pub use filters::{fluid_limits, is_recipe_filtered, is_recycling_recipe_filtered};

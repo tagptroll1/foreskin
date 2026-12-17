@@ -7,6 +7,7 @@ use serde_json::Value;
 
 use super::machines::{boiler_recipe_name, generator_recipe_name};
 use super::recipes::extraction_recipe_name;
+use super::rockets::silo_plans;
 use super::{Preset, Result, invalid, json, prep_preset};
 use crate::model::{NameMap, PlantShort, PresetErrorPackage, RecipeShort};
 
@@ -179,10 +180,11 @@ impl Contents {
     }
 
     fn read_rocket_launches(&mut self, data: &Value) -> Result<()> {
-        if !(self.items.contains("rocket-part")
-            && self.recipes.contains_key("rocket-part")
-            && self.entities.contains("rocket-silo"))
-        {
+        let silos = silo_plans(data);
+        for silo in silos.iter().filter(|silo| !silo.is_base()) {
+            self.entities.insert(silo.assembler_name());
+        }
+        if silos.is_empty() {
             return Ok(());
         }
         let launchable = json::array(data, "items")
@@ -192,8 +194,6 @@ impl Contents {
             let Some(name) = json::string(node, "name") else {
                 continue;
             };
-            let recipe_name = format!("§§r:rl:launch-{name}");
-            let mut recipe = RecipeShort::new(recipe_name.as_str());
             let products: Vec<(String, f64)> = json::array(node, "rocket_launch_products")
                 .filter_map(|p| Some((json::string(p, "name")?, json::double(p, "amount")?)))
                 .filter(|&(_, amount)| amount != 0.0)
@@ -207,15 +207,21 @@ impl Contents {
                     input_size = f64::max(1.0, (stack_size / amount).floor());
                 }
             }
+            let mut launched: Vec<(String, f64)> = Vec::new();
             for (product, amount) in products {
-                if recipe.products.iter().any(|(n, _)| *n == product) {
+                if launched.iter().any(|(n, _)| *n == product) {
                     return Err(invalid(format!("duplicate launch product of \"{name}\"")));
                 }
-                recipe.products.push((product, amount * input_size));
+                launched.push((product, amount * input_size));
             }
-            recipe.ingredients.push((name, input_size));
-            recipe.ingredients.push(("rocket-part".to_string(), 100.0));
-            add_new(&mut self.recipes, &recipe_name, recipe)?;
+            for silo in &silos {
+                let recipe_name = silo.recipe_name(&name);
+                let mut recipe = RecipeShort::new(recipe_name.as_str());
+                recipe.products = launched.clone();
+                recipe.ingredients.push((name.clone(), input_size));
+                recipe.ingredients.push((silo.part.clone(), silo.parts));
+                add_new(&mut self.recipes, &recipe_name, recipe)?;
+            }
         }
         Ok(())
     }

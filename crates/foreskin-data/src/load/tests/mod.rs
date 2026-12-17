@@ -5,6 +5,7 @@ mod bundled;
 mod data_cache;
 mod exports;
 mod pyanodon;
+mod rockets;
 mod rules;
 
 use std::path::PathBuf;

@@ -596,6 +596,14 @@ local function ExportEntities()
 					tentity['craftable_recipes'] = craftable
 				end
 			end
+			if entity.type == 'rocket-silo' then
+				-- What a silo needs per launch; modded silos (e.g. space probe) differ from 100 rocket parts.
+				tentity['rocket_parts_required'] = entity.rocket_parts_required
+				local fixed = entity.fixed_recipe
+				if fixed ~= nil then
+					tentity['fixed_recipe'] = type(fixed) == 'string' and fixed or fixed.name
+				end
+			end
 			if entity.resource_categories ~= nil then
 			tentity['resource_categories'] = {}
 				for fname, _ in pairs(entity.resource_categories) do

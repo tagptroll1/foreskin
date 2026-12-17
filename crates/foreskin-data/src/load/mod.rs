@@ -12,6 +12,7 @@ mod machines;
 pub mod post;
 mod preset;
 mod recipes;
+mod rockets;
 mod session;
 mod technology;
 

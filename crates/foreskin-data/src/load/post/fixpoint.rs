@@ -73,7 +73,7 @@ fn has_usable_assembler(cache: &DataCache, recipe: RecipeId) -> bool {
     cache[recipe]
         .assemblers
         .iter()
-        .any(|a| a == cache.player_assembler() || a == cache.rocket_assembler() || cache.is_entity_available(a))
+        .any(|a| a == cache.player_assembler() || cache.is_rocket_assembler(a) || cache.is_entity_available(a))
 }
 
 /// Some available recipe makes the item out of something else than just itself.

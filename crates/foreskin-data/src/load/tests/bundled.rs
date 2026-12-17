@@ -2,6 +2,7 @@
 
 use std::collections::HashSet;
 
+use super::super::rockets::silo_plans;
 use super::super::{Loader, json, prep_preset};
 use super::*;
 use crate::model::fluid_limits;
@@ -133,15 +134,16 @@ fn expected_counts(data: &Value) -> Counts {
         }
     }
 
-    if items.contains("rocket-part")
-        && recipes.contains("rocket-part")
-        && find_named(data, "entities", "rocket-silo").is_some()
-    {
-        let launched = json::array(data, "items")
-            .chain(json::array(data, "fluids"))
-            .filter(|n| json::get(n, "rocket_launch_products").is_some())
-            .filter_map(|n| json::string(n, "name"));
-        recipes.extend(launched.map(|n| format!("§§r:rl:launch-{n}")));
+    // One launch recipe per launchable item and silo; silos beyond `rocket-silo` add an assembler.
+    let silos = silo_plans(data);
+    assemblers += silos.iter().filter(|silo| !silo.is_base()).count();
+    let launched: Vec<String> = json::array(data, "items")
+        .chain(json::array(data, "fluids"))
+        .filter(|n| json::get(n, "rocket_launch_products").is_some())
+        .filter_map(|n| json::string(n, "name"))
+        .collect();
+    for silo in &silos {
+        recipes.extend(launched.iter().map(|n| silo.recipe_name(n)));
     }
 
     let count = |array: &str, keys: &[&str]| json::array(data, array).filter(|n| has_strings(n, keys)).count();

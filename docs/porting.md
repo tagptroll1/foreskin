@@ -295,6 +295,14 @@ without GDI+.
 - A science pack that needs itself ends the prerequisite search (C# overflows the stack).
 - The barrel recycling filter does nothing in a preset without a `barrel` item (C# throws).
 - A preset without a `rocket-silo` disables the rocket assembler (C#'s lookup by name may throw).
+- Rocket launch recipes are made per launchable item and per rocket silo (`load/rockets.rs`),
+  not only for `rocket-silo` with 100 `rocket-part`. The foremanexport 2.0.0 mod now writes
+  `rocket_parts_required` and `fixed_recipe` for `rocket-silo` entities; a silo's part item is the
+  single item product of its fixed recipe (else `rocket-part`) and the parts per launch are
+  `rocket_parts_required` (else 100). `rocket-silo` keeps `§§r:rl:launch-<item>` and
+  `§§a:rocket-assembler`; any other buildable silo (non-empty `items_to_place_this`) gets
+  `§§r:rl:launch-<item>:<silo>` and `§§a:rocket-assembler:<silo>`, which follows the silo's enabled
+  state. Older exports without the fields only get such recipes for silos that craft `rocket-part`.
 - When post-load removes packs from a prerequisite set and adds others, equally ranked science
   packs of a technology may be ordered differently (.NET `HashSet` reuses freed slots).
 - Settings lists order friendly names by lowercase code points, not by the current culture.

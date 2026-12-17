@@ -91,6 +91,13 @@ fn sync_rocket_assembler(cache: &mut DataCache) {
     let enabled = silo.is_some_and(|id| cache[id].enabled());
     let rocket = cache.rocket_assembler();
     cache[rocket].set_enabled(enabled);
+    for (silo_name, assembler) in cache.silo_rocket_assemblers() {
+        let enabled = cache
+            .assemblers()
+            .get(&silo_name)
+            .is_some_and(|&silo| cache[silo].enabled());
+        cache[assembler].set_enabled(enabled);
+    }
 }
 
 /// The enabled state of a freshly loaded preset: everything available, except recipes hidden in
@@ -113,6 +120,9 @@ pub fn apply_default_enabled(cache: &mut DataCache) {
     let silo = cache.assemblers().contains_key("rocket-silo");
     let rocket = cache.rocket_assembler();
     cache[rocket].available_override = silo;
+    for (_, assembler) in cache.silo_rocket_assemblers() {
+        cache[assembler].available_override = true;
+    }
 }
 
 /// Enabled lists of a graph save, by name.

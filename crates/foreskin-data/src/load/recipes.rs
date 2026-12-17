@@ -1,9 +1,9 @@
-//! Crafting, extraction and rocket launch recipes (`PresetDataLoader.cs`).
+//! Crafting and extraction recipes (`PresetDataLoader.cs`); launches are in `rockets.rs`.
 
 use serde_json::Value;
 
 use super::{Loader, Result, ensure_new, json};
-use crate::model::{DataObject, ItemId, Module, ModuleId, Recipe, RecipeId, Rgb, fluid_limits};
+use crate::model::{DataObject, ItemId, Module, ModuleId, Recipe, RecipeId, fluid_limits};
 
 pub(super) fn extraction_recipe_name(name: &str) -> String {
     format!("§§r:e:{name}")
@@ -259,91 +259,6 @@ impl Loader<'_> {
             self.session.resource_categories.entry(category).or_default().push(id);
         }
         // Unlocks come from the miners that take the recipe (and from research for fluid mining).
-        self.register_recipe(id);
-        Ok(())
-    }
-
-    pub(super) fn load_rocket_launches(&mut self, data: &Value) -> Result<()> {
-        for key in ["items", "fluids"] {
-            for node in json::array(data, key) {
-                if json::get(node, "rocket_launch_products").is_some() {
-                    self.process_rocket_launch(node)?;
-                }
-            }
-        }
-        Ok(())
-    }
-
-    fn process_rocket_launch(&mut self, node: &Value) -> Result<()> {
-        let Some(name) = json::string(node, "name") else {
-            return Ok(());
-        };
-        let part = self.cache.items().get("rocket-part").copied();
-        let part_recipe = self.cache.recipes().get("rocket-part").copied();
-        let (Some(part), Some(part_recipe), true) =
-            (part, part_recipe, self.cache.assemblers().contains_key("rocket-silo"))
-        else {
-            log::error!("No Rocket silo / rocket part found! launch product for {name} will be ignored.");
-            return Ok(());
-        };
-        let launched = self.item(&name)?;
-        let item = &self.cache[launched];
-        let (item_name, item_friendly_name) = (item.name().to_string(), item.friendly_name().to_string());
-        let mut input_size = f64::from(item.stack_size);
-
-        // The input is cut down so that no product overflows its stack.
-        let mut products: Vec<(ItemId, f64, f64)> = Vec::new();
-        for product in json::array(node, "rocket_launch_products") {
-            let Some(&item) = json::string(product, "name").and_then(|n| self.cache.items().get(&n)) else {
-                continue;
-            };
-            let amount = json::double(product, "amount").unwrap_or(0.0);
-            if amount == 0.0 {
-                continue;
-            }
-            let stack_size = f64::from(self.cache[item].stack_size);
-            if input_size * amount > stack_size {
-                input_size = f64::max(1.0, (stack_size / amount).floor());
-            }
-            if products.iter().any(|&(other, ..)| other == item) {
-                return Err(super::invalid(format!("duplicate launch product of \"{name}\"")));
-            }
-            let temperature = if json::string(product, "type").as_deref() == Some("fluid") {
-                match json::double(product, "temperature") {
-                    Some(temperature) => temperature,
-                    None => self.default_temperature(item)?,
-                }
-            } else {
-                f64::NAN
-            };
-            products.push((item, amount, temperature));
-        }
-
-        let recipe_name = format!("§§r:rl:launch-{item_name}");
-        ensure_new(self.cache.recipes(), &recipe_name)?;
-        let mut recipe = Recipe::new(
-            recipe_name,
-            format!("Rocket Launch: {item_friendly_name}"),
-            self.cache.helpers().rocket_launches,
-            &item_name,
-        );
-        recipe.time = 1.0; // placeholder
-        let id = self.cache.add_recipe(recipe);
-
-        for (item, amount, temperature) in products {
-            let icon = self.cache[item].base.icon.clone();
-            self.cache[id].base.set_icon_and_color(icon, Rgb::DARK_GRAY);
-            self.add_product(id, item, input_size * amount, 0.0, temperature);
-        }
-        self.add_ingredient(id, launched, input_size, f64::NAN, f64::NAN);
-        self.add_ingredient(id, part, 100.0, f64::NAN, f64::NAN);
-
-        let technologies: Vec<_> = self.cache[part_recipe].unlock_technologies.iter().collect();
-        for technology in technologies {
-            self.unlock_recipe(technology, id);
-        }
-        let rocket = self.cache.rocket_assembler();
-        self.cache.link_recipe_assembler(id, rocket);
         self.register_recipe(id);
         Ok(())
     }
