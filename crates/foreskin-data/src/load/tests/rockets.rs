@@ -8,6 +8,7 @@ use crate::enabled::{SavedEnabled, restore_saved_enabled};
 use crate::model::EntityKind;
 
 const PROBE_SILO: &str = "se-space-probe-rocket-silo";
+const DEPLOY: &str = "se-space-probe-rocket-deploy";
 const PROBE_ASSEMBLER: &str = "§§a:rocket-assembler:se-space-probe-rocket-silo";
 const PROBE_LAUNCH: &str = "§§r:rl:launch-satellite:se-space-probe-rocket-silo";
 
@@ -24,12 +25,66 @@ fn injected_data() -> Value {
             }
             Some(PROBE_SILO) => {
                 entity["rocket_parts_required"] = json!(1);
-                entity["fixed_recipe"] = json!("se-space-probe-rocket-deploy");
+                entity["fixed_recipe"] = json!(DEPLOY);
             }
             _ => {}
         }
     }
+    // The real export has no technology unlocking the deploy recipe (SE runs it as the silo's
+    // fixed recipe); make sure the fixture reproduces that.
+    for technology in data["technologies"].as_array_mut().unwrap() {
+        if let Some(recipes) = technology["recipes"].as_array_mut() {
+            recipes.retain(|name| name.as_str() != Some(DEPLOY));
+        }
+    }
     data
+}
+
+fn technology_names(cache: &DataCache, id: RecipeId) -> Vec<String> {
+    let mut names: Vec<_> = cache[id]
+        .unlock_technologies
+        .iter()
+        .map(|technology| cache[technology].name().to_string())
+        .collect();
+    names.sort();
+    names
+}
+
+#[test]
+fn the_probe_silo_recipes_unlock_with_the_silo() {
+    let mut cache = parse(&injected_data());
+    let placing: Vec<RecipeId> = cache[assembler(&cache, PROBE_SILO)]
+        .associated_items
+        .iter()
+        .flat_map(|&item| cache[item].production_recipes.iter())
+        .collect();
+    assert!(!placing.is_empty());
+    let mut expected: Vec<String> = placing.iter().flat_map(|&r| technology_names(&cache, r)).collect();
+    expected.sort();
+    expected.dedup();
+    assert!(expected.contains(&"se-space-probe".to_string()));
+    assert_eq!(technology_names(&cache, recipe(&cache, DEPLOY)), expected);
+    assert_eq!(technology_names(&cache, recipe(&cache, PROBE_LAUNCH)), expected);
+
+    // Recipes with unlocks of their own keep them.
+    assert_eq!(technology_names(&cache, recipe(&cache, "rocket-part")), ["rocket-silo"]);
+    assert_eq!(
+        technology_names(&cache, recipe(&cache, "§§r:rl:launch-satellite")),
+        ["rocket-silo"]
+    );
+
+    post::run_after_preset_parsed(&mut cache);
+    crate::enabled::apply_default_enabled(&mut cache);
+    for name in [DEPLOY, PROBE_LAUNCH] {
+        let id = recipe(&cache, name);
+        assert!(cache[id].available, "{name} available");
+        assert!(cache[id].enabled(), "{name} enabled");
+    }
+    for name in [PROBE_SILO, PROBE_ASSEMBLER] {
+        let id = assembler(&cache, name);
+        assert!(cache.is_entity_available(id), "{name} available");
+        assert!(cache[id].enabled(), "{name} enabled");
+    }
 }
 
 fn parse(data: &Value) -> DataCache {

@@ -21,6 +21,8 @@ pub(super) struct SiloPlan {
     pub name: String,
     pub part: String,
     pub part_recipe: String,
+    /// Whether `part_recipe` is the export's `fixed_recipe` (not the `rocket-part` fallback).
+    pub has_fixed: bool,
     pub parts: f64,
 }
 
@@ -77,6 +79,7 @@ pub(super) fn silo_plans(data: &Value) -> Vec<SiloPlan> {
             let part = json::string(product, "name").filter(|part| has_item(part))?;
             Some((part, recipe_name))
         });
+        let has_fixed = fixed.is_some();
         let (part, part_recipe) = match fixed {
             Some(found) => found,
             None => {
@@ -98,6 +101,7 @@ pub(super) fn silo_plans(data: &Value) -> Vec<SiloPlan> {
             name,
             part,
             part_recipe,
+            has_fixed,
             parts,
         });
     }
@@ -140,6 +144,15 @@ impl Loader<'_> {
             ) else {
                 continue;
             };
+            // In game a fixed recipe runs without being unlocked (SE's probe deploy recipe has no
+            // technology), so it becomes usable exactly when the silo can be built.
+            if plan.has_fixed
+                && cache[part_recipe].unlock_technologies.is_empty()
+                && !cache[silo].associated_items.is_empty()
+            {
+                self.link_entity_technologies(silo, part_recipe);
+            }
+            let cache = &self.cache;
             let friendly_name = cache[silo].friendly_name().to_string();
             let assembler = if plan.is_base() {
                 self.cache.rocket_assembler()

@@ -303,6 +303,9 @@ without GDI+.
   `§§a:rocket-assembler`; any other buildable silo (non-empty `items_to_place_this`) gets
   `§§r:rl:launch-<item>:<silo>` and `§§a:rocket-assembler:<silo>`, which follows the silo's enabled
   state. Older exports without the fields only get such recipes for silos that craft `rocket-part`.
+  A fixed recipe without unlock technology (SE's `se-space-probe-rocket-deploy`) gets the unlocks
+  of the recipes making the silo's placing items, as it runs once the silo is built; the launch
+  recipes copy them from it.
 - When post-load removes packs from a prerequisite set and adds others, equally ranked science
   packs of a technology may be ordered differently (.NET `HashSet` reuses freed slots).
 - Settings lists order friendly names by lowercase code points, not by the current culture.

@@ -87,7 +87,7 @@ fn fits_pipes(cache: &DataCache, recipe: RecipeId, node: &Value) -> bool {
 
 impl Loader<'_> {
     /// A recipe unlocks with whatever unlocks the items placing its machine.
-    fn link_entity_technologies(&mut self, entity: EntityId, recipe: RecipeId) {
+    pub(super) fn link_entity_technologies(&mut self, entity: EntityId, recipe: RecipeId) {
         let items = &self.cache[entity].associated_items;
         if items.is_empty() {
             let start = self.cache.starting_tech();
