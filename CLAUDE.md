@@ -29,6 +29,7 @@ calculations, systems, UI and file formats, native egui app on Linux + Windows.
 - `nix develop` (toolchain, cmake, runtime libs), then `cargo test --workspace`,
   `cargo clippy --workspace --all-targets -- -D warnings`, `cargo fmt --check`.
 - Run: `cargo run -p foreskin-app`.
+- Release: bump the workspace `version` in `Cargo.toml` (`0.7.0` -> tag/label `v0.7`, `0.7.1` -> `v0.7.1`); CI tags it. Never push tags by hand.
 
 ## Verifying work (hub)
 

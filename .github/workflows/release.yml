@@ -1,10 +1,11 @@
 name: Release
 
 # Builds the Linux tarball, the Windows zip and the Windows installer.
-# Push a tag like v0.2.0 to publish them as a release, or run the workflow by hand
-# and download them from the run's artifacts.
+# Bumping the workspace version in Cargo.toml on main tags it (vX.Y, patch only when not 0)
+# and publishes a release, or run the workflow by hand and download them from the run's artifacts.
 on:
   push:
+    branches: [main]
     tags: ['v*']
   workflow_dispatch:
 
@@ -15,7 +16,46 @@ permissions:
   contents: write
 
 jobs:
+  # The tag is created here, not in a separate workflow: a tag pushed with GITHUB_TOKEN triggers nothing.
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.v.outputs.tag }}
+      version: ${{ steps.v.outputs.version }}
+      release: ${{ steps.v.outputs.release }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Tag from Cargo.toml
+        id: v
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            echo "version=dev-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+            echo "release=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          cargo_version=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "foreskin-app") | .version')
+          IFS=. read -r major minor patch <<< "$cargo_version"
+          if [ "$patch" = 0 ]; then tag=v$major.$minor; else tag=v$major.$minor.$patch; fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            if [ "$GITHUB_REF_NAME" != "$tag" ]; then
+              echo "tag $GITHUB_REF_NAME does not match Cargo.toml version -> $tag" >&2
+              exit 1
+            fi
+            echo "release=true" >> "$GITHUB_OUTPUT"
+          elif [ -n "$(git ls-remote --tags origin "refs/tags/$tag")" ]; then
+            echo "version not bumped: $tag exists"
+            echo "release=false" >> "$GITHUB_OUTPUT"
+          else
+            git tag "$tag" "$GITHUB_SHA"
+            git push origin "$tag"
+            echo "release=true" >> "$GITHUB_OUTPUT"
+          fi
+
   build:
+    needs: version
+    if: needs.version.outputs.release == 'true' || github.event_name == 'workflow_dispatch'
     name: ${{ matrix.target }}
     strategy:
       fail-fast: false
@@ -45,9 +85,7 @@ jobs:
       - run: cargo build --release --locked -p foreskin-app
       - name: Version
         shell: bash
-        run: |
-          if [ "$GITHUB_REF_TYPE" = tag ]; then version=${GITHUB_REF_NAME#v}; else version=dev-${GITHUB_SHA::7}; fi
-          echo "VERSION=$version" >> "$GITHUB_ENV"
+        run: echo "VERSION=${{ needs.version.outputs.version }}" >> "$GITHUB_ENV"
       - name: Bundle
         shell: bash
         run: |
@@ -78,8 +116,8 @@ jobs:
           if-no-files-found: error
 
   release:
-    needs: build
-    if: github.ref_type == 'tag'
+    needs: [version, build]
+    if: needs.version.outputs.release == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v8
@@ -88,5 +126,6 @@ jobs:
           merge-multiple: true
       - uses: softprops/action-gh-release@v3
         with:
+          tag_name: ${{ needs.version.outputs.tag }}
           files: dist/*
           draft: false

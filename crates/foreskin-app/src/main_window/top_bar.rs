@@ -6,7 +6,23 @@ use foreskin_graph::graph::RateUnit;
 use super::Action;
 use crate::settings::store::Settings;
 
-const VERSION: &str = concat!("v", env!("CARGO_PKG_VERSION"));
+/// Same format as the release tag CI creates from the Cargo version: `v0.7`, or `v0.7.1` when the patch isn't 0.
+fn format_version(major: &str, minor: &str, patch: &str) -> String {
+    if patch == "0" {
+        format!("v{major}.{minor}")
+    } else {
+        format!("v{major}.{minor}.{patch}")
+    }
+}
+
+fn version_label() -> String {
+    format_version(
+        env!("CARGO_PKG_VERSION_MAJOR"),
+        env!("CARGO_PKG_VERSION_MINOR"),
+        env!("CARGO_PKG_VERSION_PATCH"),
+    )
+}
+
 const BUTTON_SIZE: egui::Vec2 = vec2(110.0, 24.0);
 
 /// A button of the grid.
@@ -163,7 +179,7 @@ pub(super) fn show(ui: &mut egui::Ui, settings: &Settings, paused: bool, map_sho
                     if ui.add(toggle).clicked() {
                         action = Some(Action::ToggleMap);
                     }
-                    ui.label(VERSION);
+                    ui.label(version_label());
                 });
             });
         });
@@ -243,6 +259,13 @@ mod tests {
         assert!(BUTTONS.iter().copied().flatten().all(|b| b.action != Action::ToggleMap));
     }
 
+    #[test]
+    fn version_format_drops_zero_patch() {
+        assert_eq!(format_version("0", "7", "0"), "v0.7");
+        assert_eq!(format_version("0", "7", "1"), "v0.7.1");
+        assert_eq!(format_version("1", "0", "0"), "v1.0");
+    }
+
     /// The whole bar draws without a window and shows every label.
     #[test]
     fn every_control_is_drawn() {
@@ -251,6 +274,7 @@ mod tests {
         // The first frame of a grid only measures it.
         drawn_texts(&ctx, &settings, false);
         let texts = drawn_texts(&ctx, &settings, false);
+        let version = version_label();
         let others = [
             "Gridlines (2n scaling)",
             "Minor Gridlines:",
@@ -263,7 +287,7 @@ mod tests {
             "Show Graph Summary",
             "Icon View",
             "Pause all calculations",
-            VERSION,
+            version.as_str(),
         ];
         let grid = BUTTONS.iter().flat_map(|row| row.iter().map(|b| b.label));
         for label in grid.chain(others) {

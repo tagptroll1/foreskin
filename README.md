@@ -265,8 +265,10 @@ Test: `cargo test --workspace`. Lint: `cargo clippy --workspace --all-targets --
 
 ## Releases
 
-Push a `vX.Y.Z` tag: GitHub Actions builds the Linux `.tar.gz`, the Windows `.zip` and the Windows
-installer and publishes them as a release. To get the files without a release, run the
+Bump `version` in the `[workspace.package]` table of `Cargo.toml` and push to main: GitHub Actions
+tags `vX.Y` (the patch is shown only when it is not 0, e.g. `v0.7.1`), builds the Linux `.tar.gz`, the
+Windows `.zip` and the Windows installer and publishes them as a release. The editor's top bar shows
+the same version. To get the files without a release, run the
 **Release** workflow by hand (Actions tab, or `gh workflow run release.yml`) and download its
 artifacts; they can be shared directly. `packaging/` holds the bundle script and installers.
 
