@@ -64,12 +64,19 @@ pub enum Action {
     CheckUpdates,
     /// The arrow next to the version label.
     ShowUpdate,
+    /// Start the installed update; the app closes.
+    Restart,
+    /// Run the downloaded setup; the app closes.
+    RunInstaller,
 }
 
 impl Action {
     /// Whether the graph is thrown away, so unsaved changes have to be asked about.
     pub fn discards_graph(self) -> bool {
-        matches!(self, Self::New | Self::Load | Self::Quit)
+        matches!(
+            self,
+            Self::New | Self::Load | Self::Quit | Self::Restart | Self::RunInstaller
+        )
     }
 }
 
@@ -118,6 +125,7 @@ impl MainWindow {
         ctx.set_theme(egui::Theme::Dark);
         let canvas = Canvas::new(paths.graphics());
         let mut updates = update::Updates::default();
+        updates.detect_install();
         if settings.get().check_for_updates {
             updates.start(ctx, false);
         }
@@ -206,6 +214,14 @@ impl MainWindow {
             Action::Quit => {
                 self.closing = true;
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            }
+            Action::Restart | Action::RunInstaller => {
+                if self.updates.start_new_version(action == Action::Restart) {
+                    self.closing = true;
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                } else {
+                    self.messages.push_back(Message::new(messages::START_FAILED));
+                }
             }
             Action::Rate(unit) => {
                 let index = RateUnit::ALL.iter().position(|&u| u == unit).unwrap_or(0);
@@ -562,6 +578,7 @@ impl eframe::App for MainWindow {
         self.poll_load(&ctx);
         self.poll_map();
         self.messages.extend(self.updates.poll());
+        self.poll_install(&ctx);
         self.handle_close(&ctx);
         self.keyboard(&ctx);
 
@@ -609,7 +626,13 @@ mod tests {
 
     #[test]
     fn only_new_load_and_quit_discard_the_graph() {
-        for action in [Action::New, Action::Load, Action::Quit] {
+        for action in [
+            Action::New,
+            Action::Load,
+            Action::Quit,
+            Action::Restart,
+            Action::RunInstaller,
+        ] {
             assert!(action.discards_graph());
         }
         for action in [Action::Save, Action::SaveAs, Action::Import, Action::Help] {

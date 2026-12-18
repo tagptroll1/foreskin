@@ -31,3 +31,5 @@ Name: "{autodesktop}\Foreskin"; Filename: "{app}\foreskin.exe"; IconFilename: "{
 
 [Run]
 Filename: "{app}\foreskin.exe"; Description: "{cm:LaunchProgram,Foreskin}"; Flags: nowait postinstall skipifsilent
+; The app's "Update now" runs this setup silently: start the new version afterwards.
+Filename: "{app}\foreskin.exe"; Flags: nowait; Check: WizardSilent

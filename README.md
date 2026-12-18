@@ -25,6 +25,9 @@ Download the file for your system from the Releases page.
   desktops include.
 - **NixOS / nix**: the Linux download does not run on NixOS; use `nix build`.
 
+Foreskin updates itself (the up arrow next to the version, then **Update now**), except the Nix
+package.
+
 Keep the files next to the binary: they hold the bundled presets, graphics and export mods. To
 build by hand see [Build](#build).
 

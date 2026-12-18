@@ -1,6 +1,6 @@
 [package]
 name = "foreskin-update"
-description = "Looks up the latest Foreskin release on GitHub"
+description = "Looks up the latest Foreskin release on GitHub and installs it"
 version.workspace = true
 edition.workspace = true
 license-file.workspace = true
@@ -17,3 +17,11 @@ thiserror = "2"
 # provider-less rustls with webpki roots and give it `ring` below instead.
 ureq = { version = "3", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots", "gzip"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+# Self-update: SHA-256 of the download, the Linux tarball and the Windows zip.
+sha2 = "0.10"
+tar = "0.4"
+flate2 = "1"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+
+[dev-dependencies]
+tempfile = "3"

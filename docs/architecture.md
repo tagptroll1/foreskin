@@ -112,8 +112,33 @@ needs a C/cmake build) in `foreskin-update`, for the GitHub release check.
 (10 s timeout, no drafts or prereleases) and returns the release only when its version is newer
 than the running one. The app checks on startup in a background thread when the setting
 `CheckForUpdates` is on (default), and from the top bar button "Check for Updates". A newer release
-is shown as an up arrow next to the version label that opens the "Update available" window; the
-check only notifies, nothing is downloaded. Tests never use the network.
+is shown as an up arrow next to the version label that opens the "Update available" window. Tests
+never use the network.
+
+"Update now" in that window installs the release in place. `InstallKind` is detected from the exe
+path, `FORESKIN_ASSETS` and what the exe's folder holds (`detect`, a pure fn): `Nix` (exe under
+`/nix/store/`) and `Dev` (no `presets/` next to the exe, or `FORESKIN_ASSETS` set) only notify, no
+button; `LinuxFolder` takes `foreskin-<ver>-linux-x86_64.tar.gz`, `WindowsFolder` the `.zip` and
+`WindowsInstaller` (an `unins000.exe` in the folder) the `-setup.exe`.
+
+- Before downloading, the release must have the file and a `SHA256SUMS` asset (`sha256sum`
+  format, written by the release workflow) and the install folder and its parent must be writable;
+  else it is an error.
+- The download goes to `.foreskin-update-<name>` next to the install folder (the temp dir for the
+  installer) and is hashed with SHA-256. A missing `SHA256SUMS` line or a mismatch is an error and
+  deletes the download: nothing unchecked is ever installed.
+- Linux: the tarball is unpacked to `<dir>.new`, its one top-level folder replaces `<dir>` by two
+  renames (`<dir>` to `<dir>.old`, new tree to `<dir>`), then `.old` is removed. Until the first
+  rename the old install is untouched; the running binary stays open. Windows zip: a running exe's
+  folder cannot be renamed, so `foreskin.exe` becomes `foreskin.exe.old` and the folder's contents
+  are replaced. Installer: the setup runs with `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART
+  /CLOSEAPPLICATIONS` and `foreskin.iss` starts the app after a silent install.
+- Restart (spawn the exe path from before the swap with the same arguments) and the setup both go
+  through the Quit prompt for an unsaved graph. On every start `.new`, `.old`, `foreskin.exe.old`
+  and download files are removed; failures are only logged.
+
+Dependencies of `foreskin-update` for this: `sha2` (the checksum), `tar` + `flate2` (the Linux
+tarball), `zip` (the Windows zip); no `tempfile` outside tests.
 
 ## Tests
 

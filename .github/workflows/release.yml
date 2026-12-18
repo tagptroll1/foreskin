@@ -124,6 +124,9 @@ jobs:
         with:
           path: dist
           merge-multiple: true
+      # The app refuses to install an update it cannot check against this file.
+      - name: Write SHA256SUMS
+        run: cd dist && sha256sum -- * > SHA256SUMS
       - uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ needs.version.outputs.tag }}
