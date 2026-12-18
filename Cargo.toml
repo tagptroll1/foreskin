@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/foreskin-data", "crates/foreskin-graph", "crates/foreskin-map", "crates/foreskin-template", "crates/foreskin-update", "crates/foreskin-app", "crates/foreskin-mcp"]
 
 [workspace.package]
-version = "0.7.0"
+version = "0.7.1"
 edition = "2024"
 license-file = "LICENSE.md"
 repository = "https://github.com/tagptroll1/foreskin"
