@@ -53,7 +53,11 @@ const BUTTONS: [&[ButtonSpec]; 4] = [
         wired("Add Recipe", Action::AddRecipe),
         wired("Help / Git repo", Action::Help),
     ],
-    &[wired("Load", Action::Load), wired("Autoconnect", Action::Autoconnect)],
+    &[
+        wired("Load", Action::Load),
+        wired("Autoconnect", Action::Autoconnect),
+        wired("Check for Updates", Action::CheckUpdates),
+    ],
 ];
 
 /// The entries of a gridline dropdown; "none" is spelled differently in the two.
@@ -161,7 +165,41 @@ fn map_toggle_label(map_shown: bool) -> &'static str {
     if map_shown { "Graph" } else { "Map" }
 }
 
-pub(super) fn show(ui: &mut egui::Ui, settings: &Settings, paused: bool, map_shown: bool) -> Option<Action> {
+/// A small up arrow, painted like the number step arrows: a font may not have the glyph.
+/// Clicking it shows the update window; `tooltip` says what is available.
+fn update_arrow(ui: &mut egui::Ui, tooltip: &str) -> bool {
+    let (rect, response) = ui.allocate_exact_size(vec2(14.0, 16.0), egui::Sense::click());
+    let response = response
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text(tooltip);
+    let color = if response.hovered() {
+        Color32::from_rgb(140, 255, 140)
+    } else {
+        Color32::from_rgb(60, 200, 60)
+    };
+    let painter = ui.painter();
+    let (center, top) = (rect.center_top().x, rect.top() + 1.0);
+    let head = vec![
+        egui::pos2(center, top),
+        egui::pos2(rect.right() - 1.0, top + 7.0),
+        egui::pos2(rect.left() + 1.0, top + 7.0),
+    ];
+    painter.add(egui::Shape::convex_polygon(head, color, egui::Stroke::NONE));
+    let stem = egui::Rect::from_min_max(
+        egui::pos2(center - 2.0, top + 7.0),
+        egui::pos2(center + 2.0, rect.bottom() - 1.0),
+    );
+    painter.rect_filled(stem, 0.0, color);
+    response.clicked()
+}
+
+pub(super) fn show(
+    ui: &mut egui::Ui,
+    settings: &Settings,
+    paused: bool,
+    map_shown: bool,
+    update: Option<&str>,
+) -> Option<Action> {
     let mut action = None;
     let frame = egui::Frame::new().fill(Color32::BLACK).inner_margin(6.0);
     egui::Panel::top("top-bar")
@@ -180,6 +218,12 @@ pub(super) fn show(ui: &mut egui::Ui, settings: &Settings, paused: bool, map_sho
                         action = Some(Action::ToggleMap);
                     }
                     ui.label(version_label());
+                    // Right to left: this lands just left of the label.
+                    if let Some(tooltip) = update
+                        && update_arrow(ui, tooltip)
+                    {
+                        action = Some(Action::ShowUpdate);
+                    }
                 });
             });
         });
@@ -202,11 +246,12 @@ mod tests {
                 vec!["New Graph", "Import Graph", "Settings"],
                 vec!["Save", "Add Item", "Export Image"],
                 vec!["Save As", "Add Recipe", "Help / Git repo"],
-                vec!["Load", "Autoconnect"],
+                vec!["Load", "Autoconnect", "Check for Updates"],
             ]
         );
         let export = BUTTONS[1][2];
         assert_eq!((export.label, export.action), ("Export Image", Action::ExportImage));
+        assert_eq!(BUTTONS[3][2].action, Action::CheckUpdates);
     }
 
     #[test]
@@ -228,6 +273,38 @@ mod tests {
         }
     }
 
+    fn count_paths(shape: &egui::Shape) -> usize {
+        match shape {
+            egui::Shape::Path(_) => 1,
+            egui::Shape::Vec(shapes) => shapes.iter().map(count_paths).sum(),
+            _ => 0,
+        }
+    }
+
+    /// The painted paths of one frame of the bar.
+    fn drawn_paths(ctx: &egui::Context, update: Option<&str>) -> usize {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(1280.0, 800.0))),
+            ..Default::default()
+        };
+        let settings = Settings::default();
+        let mut output = ctx.run_ui(input, |ui| {
+            show(ui, &settings, false, false, update);
+        });
+        output.textures_delta.clear();
+        output.shapes.iter().map(|clipped| count_paths(&clipped.shape)).sum()
+    }
+
+    /// The arrow is a painted shape that only exists while an update is known.
+    #[test]
+    fn the_update_arrow_is_painted_only_with_an_update() {
+        let ctx = egui::Context::default();
+        drawn_paths(&ctx, None);
+        let without = drawn_paths(&ctx, None);
+        let with = drawn_paths(&ctx, Some("Foreskin v0.8 is available (you have v0.7)"));
+        assert_eq!(with, without + 1);
+    }
+
     /// The texts of one frame of the bar, drawn without a window.
     fn drawn_texts(ctx: &egui::Context, settings: &Settings, map_shown: bool) -> Vec<String> {
         let input = egui::RawInput {
@@ -235,7 +312,7 @@ mod tests {
             ..Default::default()
         };
         let mut output = ctx.run_ui(input, |ui| {
-            show(ui, settings, false, map_shown);
+            show(ui, settings, false, map_shown, None);
         });
         // There is no painter to hand the font textures to.
         output.textures_delta.clear();

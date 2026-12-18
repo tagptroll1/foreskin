@@ -8,6 +8,7 @@ mod panels;
 mod preset_choice;
 mod selection_summary;
 mod top_bar;
+mod update;
 
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
@@ -60,6 +61,9 @@ pub enum Action {
     Summary,
     ExportImage,
     ToggleMap,
+    CheckUpdates,
+    /// The arrow next to the version label.
+    ShowUpdate,
 }
 
 impl Action {
@@ -99,6 +103,7 @@ pub struct MainWindow {
     /// No preset matches the graph file: the user chooses.
     selection: Option<(SelectWindow, Pending)>,
     messages: VecDeque<Message>,
+    updates: update::Updates,
     confirm: Option<(SavePrompt, Action)>,
     paused: bool,
     title: String,
@@ -112,7 +117,12 @@ impl MainWindow {
     pub fn new(ctx: &egui::Context, paths: AppPaths, settings: SettingsStore) -> Self {
         ctx.set_theme(egui::Theme::Dark);
         let canvas = Canvas::new(paths.graphics());
+        let mut updates = update::Updates::default();
+        if settings.get().check_for_updates {
+            updates.start(ctx, false);
+        }
         Self {
+            updates,
             canvas,
             map: map_view::MapPane::default(),
             choosers: Choosers::default(),
@@ -148,6 +158,7 @@ impl MainWindow {
             || self.summary.is_some()
             || self.selection_summary.is_some()
             || self.export.is_some()
+            || self.updates.window_is_open()
             || self.properties.is_open()
             || self.map.view.is_loading()
             || self.map.question.is_some()
@@ -180,6 +191,8 @@ impl MainWindow {
         self.map.follow(action);
         match action {
             Action::ToggleMap => {}
+            Action::CheckUpdates => self.updates.start(ctx, true),
+            Action::ShowUpdate => self.updates.open_window(),
             Action::New => self.start_load(ctx, Pending::New),
             Action::Save => {
                 if self.document.is_some() && !self.save_current() {
@@ -548,10 +561,12 @@ impl eframe::App for MainWindow {
         self.poll_comparison(&ctx);
         self.poll_load(&ctx);
         self.poll_map();
+        self.messages.extend(self.updates.poll());
         self.handle_close(&ctx);
         self.keyboard(&ctx);
 
-        let action = top_bar::show(ui, self.settings.get(), self.paused, self.map.shown);
+        let arrow = self.updates.arrow_text();
+        let action = top_bar::show(ui, self.settings.get(), self.paused, self.map.shown, arrow.as_deref());
         self.show_central(ui);
         if let Some(action) = action {
             self.request(&ctx, action);
@@ -573,6 +588,7 @@ impl eframe::App for MainWindow {
         self.show_export(&ctx);
         self.show_preset_choice(&ctx);
         self.show_modals(&ctx);
+        self.show_update_window(&ctx);
         self.map.view.show_progress(&ctx);
         if let Some(document) = &mut self.document {
             // Held: a drag, typing in a field, or the properties window (Cancel takes its

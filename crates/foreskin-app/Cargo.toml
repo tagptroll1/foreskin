@@ -21,6 +21,7 @@ foreskin-data = { path = "../foreskin-data" }
 foreskin-graph = { path = "../foreskin-graph" }
 foreskin-map = { path = "../foreskin-map" }
 foreskin-template = { path = "../foreskin-template" }
+foreskin-update = { path = "../foreskin-update" }
 image = { version = "0.25", default-features = false, features = ["png"] }
 log = "0.4"
 rfd = "0.15"

@@ -11,6 +11,13 @@ pub const IMPORT_FAILED: &str = "Could not import this file. See log for more de
 pub const DEFAULT_PRESET_REMOVED: &str =
     "The default preset (Factorio 2.0 Vanilla) has been removed. Please re-install / re-download Foreskin";
 
+pub const UPDATE_CHECK_FAILED: &str = "Could not check for updates. See log for more details";
+
+/// `current` is shown in the tag format, like the version label.
+pub fn up_to_date(current: foreskin_update::Version) -> String {
+    format!("Foreskin {current} is up to date.")
+}
+
 pub fn preset_removed(name: &str) -> String {
     format!("The current preset ({name}) has been removed. Switching to the default preset (Factorio 2.0 Vanilla)")
 }

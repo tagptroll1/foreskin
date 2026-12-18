@@ -69,6 +69,7 @@ fn changed(mut o: SettingsOptions) -> SettingsOptions {
     o.belt_tier = BeltTier::Red;
     o.show_inserter_count = !o.show_inserter_count;
     o.inserter_kind = InserterKind::Fast;
+    o.check_for_updates = !o.check_for_updates;
     o
 }
 
@@ -115,6 +116,7 @@ fn every_graph_option_is_applied() {
     assert_eq!(settings.default_node_direction, 1);
     assert_eq!((settings.inserter_hand_size, settings.bulk_inserter_hand_size), (3, 12));
     assert!(settings.show_belt_count && settings.show_inserter_count);
+    assert!(!settings.check_for_updates);
     assert_eq!(
         (settings.belt_tier, settings.inserter_kind),
         (BeltTier::Red, InserterKind::Fast)

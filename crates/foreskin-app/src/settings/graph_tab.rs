@@ -190,6 +190,14 @@ fn solver(ui: &mut egui::Ui, o: &mut SettingsOptions) {
     });
 }
 
+fn updates(ui: &mut egui::Ui, o: &mut SettingsOptions) {
+    ui.group(|ui| {
+        ui.set_width(ui.available_width());
+        ui.strong("Updates");
+        ui.checkbox(&mut o.check_for_updates, "Check for updates on startup");
+    });
+}
+
 pub(super) fn show(ui: &mut egui::Ui, o: &mut SettingsOptions) {
     egui::ScrollArea::vertical().show(ui, |ui| {
         graph_options(ui, o);
@@ -197,5 +205,6 @@ pub(super) fn show(ui: &mut egui::Ui, o: &mut SettingsOptions) {
         defaults(ui, o);
         advanced(ui, o);
         solver(ui, o);
+        updates(ui, o);
     });
 }

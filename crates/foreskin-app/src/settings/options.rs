@@ -58,6 +58,7 @@ pub struct SettingsOptions {
     pub belt_tier: BeltTier,
     pub show_inserter_count: bool,
     pub inserter_kind: InserterKind,
+    pub check_for_updates: bool,
     pub enabled: EnabledSet,
 }
 
@@ -100,6 +101,7 @@ impl SettingsOptions {
             belt_tier: settings.belt_tier,
             show_inserter_count: settings.show_inserter_count,
             inserter_kind: settings.inserter_kind,
+            check_for_updates: settings.check_for_updates,
             enabled: EnabledSet::from_cache(data),
         }
     }
@@ -156,6 +158,7 @@ impl SettingsOptions {
         settings.belt_tier = self.belt_tier;
         settings.show_inserter_count = self.show_inserter_count;
         settings.inserter_kind = self.inserter_kind;
+        settings.check_for_updates = self.check_for_updates;
     }
 
     fn write_graph(&self, graph: &mut Graph) {

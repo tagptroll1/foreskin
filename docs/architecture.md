@@ -21,6 +21,7 @@ The C# source is upstream: <https://github.com/DanielKote/Foreman2> at rev
 | `foreskin-graph` | Graph + nodes (`graph`, `nodes`), selectors, solver (`solver`), `.fjson` saves (`save`), editing session (`session`) | egui |
 | `foreskin-map` | Planning map (Foreskin only): snapshot model and queries (`snapshot`), reading a save with the `foreskinmap` mod (`reader`), disk cache (`cache`), positions (`geometry`), entity sprites and their cache (`sprites`) | egui, graph |
 | `foreskin-template` | Segment templates (Foreskin only): model (`model`), `.ftemplate` format (`file`), template library directory (`library`), tile rectangles (`geometry`), beacon reach and power stats of a repeating segment (`stats`) | egui, graph |
+| `foreskin-update` | Update check (Foreskin only): versions in tag format (`version`), GitHub latest-release JSON (`release`), the HTTP lookup `check` (`lib.rs`), errors (`error`) | egui, graph |
 | `foreskin-app` | egui/eframe UI only: canvas, panels, forms, settings store | - |
 | `foreskin-mcp` | stdio MCP tool layer (`foreskin-mcp` binary, Foreskin only): hand-rolled JSON-RPC 2.0 (`protocol`), tool schemas (`schema`), tools over `Document`/`Session` (`tools`), timing and process numbers (`perf`). Reuses the app crate's `Document`, settings, paths and preset choice; reads the settings, never writes them | - |
 
@@ -101,6 +102,18 @@ connected-component split as `Models/Solver/*.cs`. Treat non-optimal status as "
 Allowed without discussion: `serde`, `serde_json`, `thiserror`, `anyhow`, `log`, `zstd`, `image`,
 `good_lp` (feature `highs`), `rfd`, `directories`, `eframe`/`egui`/`egui_extras`. Anything else:
 say why in the task report.
+
+`ureq` 3 (rustls with webpki roots and the `ring` provider; no native TLS, no `aws-lc-rs`, which
+needs a C/cmake build) in `foreskin-update`, for the GitHub release check.
+
+## Updates
+
+`foreskin-update::check` fetches `GET https://api.github.com/repos/tagptroll1/foreskin/releases/latest`
+(10 s timeout, no drafts or prereleases) and returns the release only when its version is newer
+than the running one. The app checks on startup in a background thread when the setting
+`CheckForUpdates` is on (default), and from the top bar button "Check for Updates". A newer release
+is shown as an up arrow next to the version label that opens the "Update available" window; the
+check only notifies, nothing is downloaded. Tests never use the network.
 
 ## Tests
 
