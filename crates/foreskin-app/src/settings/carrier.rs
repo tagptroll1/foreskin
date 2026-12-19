@@ -1,6 +1,8 @@
 //! Vanilla belts and inserters, and how many of them a rate needs (the badges on item tabs).
 
+use foreskin_data::model::DataCache;
 use foreskin_graph::graph::RateUnit;
+use foreskin_map::inserter::HandSizes;
 use serde::{Deserialize, Serialize};
 
 use super::store::Settings;
@@ -45,6 +47,18 @@ impl BeltTier {
             Self::Turbo => 60.0,
         }
     }
+
+    pub fn from_item_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|tier| tier.item_name() == name)
+    }
+
+    /// The tiers whose belt the preset has, slowest first.
+    pub fn available(data: &DataCache) -> Vec<Self> {
+        Self::ALL
+            .into_iter()
+            .filter(|tier| data.items().contains_key(tier.item_name()))
+            .collect()
+    }
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -55,10 +69,19 @@ pub enum InserterKind {
     Fast,
     Bulk,
     Burner,
+    /// Appended last so that old settings files still load.
+    Stack,
 }
 
 impl InserterKind {
-    pub const ALL: [InserterKind; 5] = [Self::Inserter, Self::LongHanded, Self::Fast, Self::Bulk, Self::Burner];
+    pub const ALL: [InserterKind; 6] = [
+        Self::Inserter,
+        Self::LongHanded,
+        Self::Fast,
+        Self::Bulk,
+        Self::Burner,
+        Self::Stack,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -67,6 +90,7 @@ impl InserterKind {
             Self::Fast => "Fast inserter",
             Self::Bulk => "Bulk inserter",
             Self::Burner => "Burner inserter",
+            Self::Stack => "Stack inserter",
         }
     }
 
@@ -77,6 +101,7 @@ impl InserterKind {
             Self::Fast => "fast-inserter",
             Self::Bulk => "bulk-inserter",
             Self::Burner => "burner-inserter",
+            Self::Stack => "stack-inserter",
         }
     }
 
@@ -85,18 +110,45 @@ impl InserterKind {
         match self {
             Self::Inserter => 0.014,
             Self::LongHanded => 0.02,
-            Self::Fast | Self::Bulk => 0.04,
+            Self::Fast | Self::Bulk | Self::Stack => 0.04,
             Self::Burner => 0.013,
         }
     }
 
+    pub fn from_item_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|kind| kind.item_name() == name)
+    }
+
+    /// The kinds whose inserter the preset has, in `ALL` order.
+    pub fn available(data: &DataCache) -> Vec<Self> {
+        Self::ALL
+            .into_iter()
+            .filter(|kind| data.items().contains_key(kind.item_name()))
+            .collect()
+    }
+
     pub fn items_per_second(self, settings: &Settings) -> f64 {
-        let hand = if self == Self::Bulk {
-            settings.bulk_inserter_hand_size
+        self.rate(hands(settings))
+    }
+
+    /// Bulk and stack inserters use the bulk hand size.
+    pub fn rate(self, hands: HandSizes) -> f64 {
+        let hand = if matches!(self, Self::Bulk | Self::Stack) {
+            hands.bulk
         } else {
-            settings.inserter_hand_size
+            hands.normal
         };
         foreskin_map::inserter::items_per_second(self.rotation_speed(), hand)
+    }
+}
+
+pub type Hands = HandSizes;
+
+/// The hand sizes of the settings.
+pub fn hands(settings: &Settings) -> Hands {
+    HandSizes {
+        normal: settings.inserter_hand_size,
+        bulk: settings.bulk_inserter_hand_size,
     }
 }
 
@@ -158,6 +210,53 @@ mod tests {
             carrier_count(10.0, RateUnit::Per1Sec, InserterKind::Bulk.items_per_second(&settings)),
             Some(1)
         );
+    }
+
+    fn preset(name: &str) -> DataCache {
+        use foreskin_data::load::{LoadOptions, Preset, load_preset};
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/presets");
+        let options = LoadOptions {
+            load_icons: false,
+            filter_recipes: true,
+        };
+        load_preset(&Preset::new(name, dir), options, |_, _| {}).unwrap()
+    }
+
+    #[test]
+    fn carriers_are_offered_by_what_the_preset_has() {
+        let vanilla = preset("Factorio 2.0 Vanilla");
+        let belts = BeltTier::available(&vanilla);
+        assert_eq!(belts, [BeltTier::Yellow, BeltTier::Red, BeltTier::Blue]);
+        let inserters = InserterKind::available(&vanilla);
+        assert!(!inserters.contains(&InserterKind::Stack));
+        assert_eq!(inserters.len(), 5);
+
+        let space = preset("Factorio 2.0 Space Age");
+        assert_eq!(BeltTier::available(&space), BeltTier::ALL);
+        assert_eq!(InserterKind::available(&space), InserterKind::ALL);
+    }
+
+    #[test]
+    fn names_map_back_to_carriers() {
+        assert_eq!(BeltTier::from_item_name("fast-transport-belt"), Some(BeltTier::Red));
+        assert_eq!(
+            InserterKind::from_item_name("stack-inserter"),
+            Some(InserterKind::Stack)
+        );
+        assert_eq!(InserterKind::from_item_name("nope"), None);
+    }
+
+    #[test]
+    fn the_stack_inserter_is_as_fast_as_bulk_with_the_bulk_hand() {
+        assert_eq!(InserterKind::Stack.rotation_speed(), 0.04);
+        let settings = Settings {
+            bulk_inserter_hand_size: 6,
+            inserter_hand_size: 2,
+            ..Settings::default()
+        };
+        let stack = InserterKind::Stack.items_per_second(&settings);
+        assert!((stack - InserterKind::Bulk.items_per_second(&settings)).abs() < 1e-9);
+        assert!((stack - 15.0).abs() < 1e-9);
     }
 
     #[test]

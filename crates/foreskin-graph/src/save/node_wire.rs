@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::document::{ModuleRef, NodeData, NodeDocument, RecipeData};
+use super::document::{CarrierDocument, ModuleRef, NodeData, NodeDocument, RecipeData};
 use super::stj::{number, optional_number};
 use crate::nodes::{NodeDirection, Point, RateType};
 
@@ -16,6 +16,51 @@ pub(super) struct ModuleWire {
     name: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     quality: Option<String>,
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "PascalCase", default)]
+pub(super) struct CarrierWire {
+    /// `"Input"` or `"Output"`.
+    side: String,
+    item: String,
+    quality: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    belt: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    inserter: Option<String>,
+}
+
+fn carriers_in(list: Vec<CarrierWire>) -> Vec<CarrierDocument> {
+    list.into_iter()
+        .filter(|c| c.belt.is_some() || c.inserter.is_some())
+        .filter_map(|c| {
+            let output = match c.side.as_str() {
+                "Output" => true,
+                "Input" => false,
+                _ => return None,
+            };
+            Some(CarrierDocument {
+                output,
+                item: c.item,
+                quality: c.quality,
+                belt: c.belt,
+                inserter: c.inserter,
+            })
+        })
+        .collect()
+}
+
+fn carriers_out(list: &[CarrierDocument]) -> Vec<CarrierWire> {
+    list.iter()
+        .map(|c| CarrierWire {
+            side: if c.output { "Output" } else { "Input" }.to_string(),
+            item: c.item.clone(),
+            quality: c.quality.clone(),
+            belt: c.belt.clone(),
+            inserter: c.inserter.clone(),
+        })
+        .collect()
 }
 
 fn is_zero(value: &i32) -> bool {
@@ -43,6 +88,9 @@ pub(super) struct NodeWire {
     /// Not in Foreman: left out unless set, so that other files are written unchanged.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     completed: bool,
+    /// Not in Foreman either; left out unless a tab has one.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    carrier_overrides: Vec<CarrierWire>,
     #[serde(skip_serializing_if = "Option::is_none")]
     item: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -202,6 +250,7 @@ impl NodeWire {
             direction: direction_in(self.direction),
             key_node_title: self.key_node,
             completed: self.completed,
+            carrier_overrides: carriers_in(self.carrier_overrides),
             data,
         })
     }
@@ -218,6 +267,7 @@ impl From<&NodeDocument> for NodeWire {
             direction: direction_out(node.direction),
             key_node: node.key_node_title.clone(),
             completed: node.completed,
+            carrier_overrides: carriers_out(&node.carrier_overrides),
             ..NodeWire::default()
         };
         match &node.data {

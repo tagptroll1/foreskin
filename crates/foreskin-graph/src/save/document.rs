@@ -31,7 +31,18 @@ pub struct NodeDocument {
     pub key_node_title: Option<String>,
     /// Foreskin's own build progress mark; Foreman ignores the field.
     pub completed: bool,
+    /// Foreskin's per-tab belt / inserter choices; Foreman ignores the field.
+    pub carrier_overrides: Vec<CarrierDocument>,
     pub data: NodeData,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CarrierDocument {
+    pub output: bool,
+    pub item: String,
+    pub quality: String,
+    pub belt: Option<String>,
+    pub inserter: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]

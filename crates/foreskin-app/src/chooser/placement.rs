@@ -6,7 +6,7 @@ use foreskin_graph::nodes::{NodeDirection, NodeId, Point};
 use foreskin_graph::quality::{ItemQualityPair, RecipeQualityPair};
 use foreskin_graph::session::{Connect, Grid, NewNode, Session};
 
-use crate::canvas::layout::{NodeLayout, node_views};
+use crate::canvas::layout::{BadgeRows, NodeLayout, node_views};
 use crate::canvas::style::Detail;
 
 /// How nodes are measured and snapped.
@@ -16,7 +16,7 @@ pub struct Metrics {
     pub round_assemblers: bool,
     pub detail: Detail,
     /// Rows of belt and inserter badges on item tabs.
-    pub badge_rows: i32,
+    pub badge_rows: BadgeRows,
 }
 
 /// A button or icon of a recipe chooser.

@@ -1,12 +1,12 @@
 //! Link dragging, context menus and the clipboard.
 
 use foreskin_graph::links::LinkType;
-use foreskin_graph::nodes::{NodeDirection, NodeKind, NodeState};
+use foreskin_graph::nodes::{CarrierKind, NodeDirection, NodeKind, NodeState};
 use foreskin_graph::quality::{BeaconQualityPair, ModuleQualityPair, RecipeQualityPair};
 use foreskin_graph::session::{Connect, ModuleTarget};
 
 use super::*;
-use crate::canvas::interact::menu::{Action, Entry};
+use crate::canvas::interact::menu::{Action, Entry, Menu};
 
 const RIGHT: PointerButton = PointerButton::Secondary;
 const OUT: LinkType = LinkType::Output;
@@ -52,7 +52,10 @@ fn labels(entries: &[Entry]) -> Vec<&'static str> {
     entries
         .iter()
         .map(|entry| match entry {
-            Entry::Item { label, .. } | Entry::Check { label, .. } => *label,
+            Entry::Item { label, .. }
+            | Entry::Check { label, .. }
+            | Entry::Choice { label, .. }
+            | Entry::Submenu { label, .. } => *label,
             Entry::Separator => "-",
         })
         .collect()
@@ -251,13 +254,122 @@ fn right_click_menus() {
     // The tab menu deletes that tab's links.
     let at = tab(&f, consumer, IN);
     let menu = open(&mut f, at).unwrap();
-    assert_eq!(labels(&menu.entries), ["Delete connections"]);
+    assert_eq!(labels(&menu.entries), ["Delete connections", "-", "Belt", "Inserter"]);
     let Entry::Item { action, enabled, .. } = menu.entries[0].clone() else {
         panic!("not an item");
     };
     assert!(enabled);
     f.controller.choose(&mut f.session, &mut f.layer, &menu, action);
     assert!(links(&f).is_empty());
+}
+
+/// The choices of the submenu at `index` of the menu, with whether each is marked.
+fn choices(menu: &Menu, index: usize) -> Vec<(&'static str, bool)> {
+    let Entry::Submenu { entries, .. } = &menu.entries[index] else {
+        panic!("not a submenu");
+    };
+    entries
+        .iter()
+        .map(|entry| match entry {
+            Entry::Choice { label, selected, .. } => (*label, *selected),
+            _ => panic!("not a choice"),
+        })
+        .collect()
+}
+
+fn choose_in(f: &mut Fixture, menu: &Menu, index: usize, label: &str) {
+    let Entry::Submenu { entries, .. } = &menu.entries[index] else {
+        panic!("not a submenu");
+    };
+    let action = entries.iter().find_map(|entry| match entry {
+        Entry::Choice { label: l, action, .. } if *l == label => Some(action.clone()),
+        _ => None,
+    });
+    f.controller
+        .choose(&mut f.session, &mut f.layer, menu, action.expect("choice"));
+}
+
+fn open(f: &mut Fixture, at: Pos2) -> Option<Menu> {
+    f.act(|c, t| c.mouse_down(t, at, RIGHT, NONE));
+    f.release(at, RIGHT, NONE);
+    let request = f.controller.menu_request.take().unwrap();
+    f.controller.open_menu(&f.session, request, "")
+}
+
+fn carrier(f: &Fixture, id: NodeId, kind: CarrierKind) -> Option<String> {
+    let node = f.session.graph().node(id)?;
+    node.carrier_override(OUT, item(f))?.name(kind).map(str::to_string)
+}
+
+#[test]
+fn tab_menu_picks_a_belt_or_inserter_for_that_tab_only() {
+    let mut f = Fixture::new();
+    let (first, second) = (f.first, f.second);
+    let at = tab(&f, first, OUT);
+    let menu = open(&mut f, at).unwrap();
+    assert_eq!(labels(&menu.entries), ["Delete connections", "-", "Belt", "Inserter"]);
+    // Vanilla has no turbo belt and no stack inserter.
+    assert_eq!(
+        choices(&menu, 2),
+        [
+            ("Default", true),
+            ("Yellow belt", false),
+            ("Red belt", false),
+            ("Blue belt", false)
+        ]
+    );
+    let inserters: Vec<&str> = choices(&menu, 3).iter().map(|c| c.0).collect();
+    assert_eq!(
+        inserters,
+        [
+            "Default",
+            "Inserter",
+            "Long-handed inserter",
+            "Fast inserter",
+            "Bulk inserter",
+            "Burner inserter"
+        ]
+    );
+
+    choose_in(&mut f, &menu, 2, "Blue belt");
+    choose_in(&mut f, &menu, 3, "Fast inserter");
+    assert_eq!(
+        carrier(&f, first, CarrierKind::Belt).as_deref(),
+        Some("express-transport-belt")
+    );
+    assert_eq!(
+        carrier(&f, first, CarrierKind::Inserter).as_deref(),
+        Some("fast-inserter")
+    );
+    assert_eq!(carrier(&f, second, CarrierKind::Belt), None);
+    assert!(f.session.graph().node(second).unwrap().carrier_overrides().is_empty());
+    let node = f.session.node_view(first, false).unwrap();
+    assert_eq!(node.outputs[0].belt_override.as_deref(), Some("express-transport-belt"));
+
+    // Reopened, the choices are marked.
+    let menu = open(&mut f, at).unwrap();
+    assert!(choices(&menu, 2).contains(&("Blue belt", true)));
+    assert!(choices(&menu, 2).contains(&("Default", false)));
+    assert!(choices(&menu, 3).contains(&("Fast inserter", true)));
+
+    choose_in(&mut f, &menu, 2, "Default");
+    assert_eq!(carrier(&f, first, CarrierKind::Belt), None);
+    assert_eq!(
+        carrier(&f, first, CarrierKind::Inserter).as_deref(),
+        Some("fast-inserter")
+    );
+    choose_in(&mut f, &menu, 3, "Default");
+    assert!(f.session.graph().node(first).unwrap().carrier_overrides().is_empty());
+}
+
+#[test]
+fn a_fluid_tab_menu_has_no_carriers() {
+    let mut f = Fixture::new();
+    let data = f.session.data();
+    let water = ItemQualityPair::new(data.items().get("water").copied().unwrap(), data.default_quality());
+    let node = f.session.create_supplier_node(water, Point::new(0, 480));
+    let entries = menu::entries(&f.session, Place::Tab(node, OUT, water), &BTreeSet::new(), "");
+    assert_eq!(labels(&entries), ["Delete connections"]);
 }
 
 #[test]

@@ -1,6 +1,7 @@
 //! Mouse and keyboard handling of the canvas, apart from egui (except `menu_view`):
 //! `controller` takes the events, `drag` is the link being dragged, `menu` the context menus.
 
+mod carrier_menu;
 pub mod controller;
 pub mod drag;
 pub mod menu;

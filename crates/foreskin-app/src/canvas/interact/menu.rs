@@ -7,12 +7,12 @@ use eframe::egui::Pos2;
 use foreskin_data::model::FRange;
 use foreskin_graph::annotations::AnnotationId;
 use foreskin_graph::links::LinkType;
-use foreskin_graph::nodes::{NodeId, NodeKind, NodeState, Point};
+use foreskin_graph::nodes::{CarrierKind, NodeId, NodeKind, NodeState, Point};
 use foreskin_graph::quality::ItemQualityPair;
 use foreskin_graph::save::NodeCopyOptions;
 use foreskin_graph::session::{Connect, Fix, PasteSelection, Session};
 
-use super::ChooserRequest;
+use super::{ChooserRequest, carrier_menu};
 
 /// The checked entries of "Paste selected options".
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -67,6 +67,14 @@ pub enum Action {
     Summarize(Vec<NodeId>),
     PasteKeyNode(Vec<NodeId>, String),
     DeleteConnections(NodeId, LinkType, ItemQualityPair),
+    /// Counts one item tab in this belt or inserter item (`None`: the global setting).
+    TabCarrier {
+        node: NodeId,
+        side: LinkType,
+        tab: ItemQualityPair,
+        kind: CarrierKind,
+        name: Option<&'static str>,
+    },
     Fix(NodeId, Fix),
     /// The annotation entries, which the controller carries out.
     AddText,
@@ -88,6 +96,17 @@ pub enum Entry {
     Check {
         label: &'static str,
         option: PasteOption,
+    },
+    /// One of a group of choices; the current one is `selected`.
+    Choice {
+        label: &'static str,
+        selected: bool,
+        action: Action,
+    },
+    /// Opens to the side.
+    Submenu {
+        label: &'static str,
+        entries: Vec<Entry>,
     },
     Separator,
 }
@@ -174,11 +193,13 @@ pub fn entries(session: &Session, place: Place, selected: &BTreeSet<NodeId>, cli
                 };
                 links.iter().any(|&l| session.graph()[l].item() == tab)
             });
-            vec![Entry::Item {
+            let mut menu = vec![Entry::Item {
                 label: "Delete connections",
                 enabled: linked,
                 action: Action::DeleteConnections(node, side, tab),
-            }]
+            }];
+            menu.extend(carrier_menu::entries(session, node, side, tab));
+            menu
         }
         Place::Notice(id) => fixes(session, id)
             .into_iter()
@@ -441,6 +462,13 @@ pub fn perform(
             session.paste_key_node(&ids, &json);
         }
         Action::DeleteConnections(node, side, tab) => session.delete_connections(node, side, tab),
+        Action::TabCarrier {
+            node,
+            side,
+            tab,
+            kind,
+            name,
+        } => session.set_tab_carrier(node, side, tab, kind, name),
         Action::Fix(id, fix) => apply_fix(session, id, fix),
         Action::AddText
         | Action::AddShape

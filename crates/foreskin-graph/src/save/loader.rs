@@ -8,8 +8,8 @@ use foreskin_data::model::{DataCache, ImportError, ItemId, PlantProcessId, Quali
 
 use super::document::*;
 use crate::graph::{Graph, GraphError, RateUnit};
-use crate::links::{LinkId, is_possible_connection};
-use crate::nodes::{NodeId, Point, RateType};
+use crate::links::{LinkId, LinkType, is_possible_connection};
+use crate::nodes::{CarrierOverride, NodeId, Point, RateType};
 use crate::quality::{AssemblerQualityPair, BeaconQualityPair, ItemQualityPair, ModuleQualityPair, RecipeQualityPair};
 use crate::selectors::{AssemblerStyle, ModuleStyle};
 
@@ -258,9 +258,11 @@ impl Loader<'_> {
             let value = node.desired_set_value.or(rate).unwrap_or(0.0);
             self.graph.set_desired_set_value(data, id, value);
         }
+        let overrides = self.carrier_overrides(node);
         if let Some(created) = self.graph.node_mut(id) {
             created.direction = node.direction;
             created.set_completed(node.completed);
+            created.set_carrier_overrides(overrides);
             if let Some(title) = &node.key_node_title {
                 created.set_key_node(true);
                 created.set_key_node_title(title.as_str());
@@ -270,6 +272,23 @@ impl Loader<'_> {
             }
         }
         Ok(Some(id))
+    }
+
+    /// Those of tabs whose item and quality the cache knows; the carrier names stay as saved.
+    fn carrier_overrides(&self, node: &NodeDocument) -> Vec<CarrierOverride> {
+        node.carrier_overrides
+            .iter()
+            .filter_map(|c| {
+                let item = self.find_item(&c.item)?;
+                let &quality = self.links.qualities.get(&c.quality)?;
+                Some(CarrierOverride {
+                    side: if c.output { LinkType::Output } else { LinkType::Input },
+                    item: ItemQualityPair::new(item, quality),
+                    belt: c.belt.clone(),
+                    inserter: c.inserter.clone(),
+                })
+            })
+            .collect()
     }
 
     fn module(&self, module: &ModuleRef) -> Option<ModuleQualityPair> {

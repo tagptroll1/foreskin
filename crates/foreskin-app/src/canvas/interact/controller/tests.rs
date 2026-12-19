@@ -8,6 +8,7 @@ use foreskin_graph::quality::ItemQualityPair;
 
 use super::*;
 use crate::canvas::interact::drag::DragSettings;
+use crate::canvas::layout::BadgeRows;
 
 const NONE: Modifiers = Modifiers::NONE;
 const CTRL: Modifiers = Modifiers::COMMAND;
@@ -60,7 +61,7 @@ fn snap_to_grid() {
 fn the_badge_strip_of_a_tab_is_part_of_the_tab() {
     let mut fixture = Fixture::new();
     fixture.layout = LayoutOptions {
-        badge_rows: 2,
+        badge_rows: BadgeRows::new(true, true),
         node_limit: 100,
         ..LayoutOptions::default()
     };

@@ -8,6 +8,7 @@ use foreskin_graph::quality::ItemQualityPair;
 use foreskin_graph::session::{NodeView, NodeViewKind, Session, TabView};
 
 use super::style::Detail;
+use crate::settings::carrier::{BeltTier, InserterKind};
 
 /// Recipe nodes at low detail are as high as the others (`BaseSimpleHeight`).
 const LOW_DETAIL_HEIGHT: i32 = 96;
@@ -94,12 +95,41 @@ pub struct NodeLayout {
     pub notice: bool,
 }
 
+/// The belt and inserter a tab counts in instead of the global ones; names the app does not
+/// know (or the preset lacks) are no override.
+pub fn tab_overrides(tab: &TabView) -> (Option<BeltTier>, Option<InserterKind>) {
+    (
+        tab.belt_override.as_deref().and_then(BeltTier::from_item_name),
+        tab.inserter_override.as_deref().and_then(InserterKind::from_item_name),
+    )
+}
+
+/// Which badge rows the settings give every item tab.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct BadgeRows {
+    pub belt: bool,
+    pub inserter: bool,
+}
+
+impl BadgeRows {
+    pub fn new(belt: bool, inserter: bool) -> Self {
+        Self { belt, inserter }
+    }
+
+    /// The rows of `tab`: a row of the settings, or one its own choice asks for.
+    pub fn for_tab(self, tab: &TabView) -> i32 {
+        let (belt, inserter) = tab_overrides(tab);
+        i32::from(self.belt || belt.is_some()) + i32::from(self.inserter || inserter.is_some())
+    }
+}
+
 /// A row of tabs, centred on the node, at height `y`.
-fn row(tabs: &[TabView], center: Point, y: i32, strip: i32) -> Vec<TabBox> {
+fn row(tabs: &[TabView], center: Point, y: i32, rows: BadgeRows) -> Vec<TabBox> {
     let total = TAB_PADDING + tabs.len() as i32 * (TAB_WIDTH + TAB_PADDING);
     let mut x = -total / 2;
     tabs.iter()
         .map(|tab| {
+            let strip = rows.for_tab(tab) * BADGE_HEIGHT;
             x += TAB_PADDING;
             let position = Point::new(center.x + x + TAB_WIDTH / 2, center.y + y);
             x += TAB_WIDTH;
@@ -116,12 +146,11 @@ fn row(tabs: &[TabView], center: Point, y: i32, strip: i32) -> Vec<TabBox> {
 
 impl NodeLayout {
     pub fn new(view: &NodeView) -> Self {
-        Self::with_badge_rows(view, 0)
+        Self::with_badge_rows(view, BadgeRows::default())
     }
 
-    /// With room for `rows` rows of belt and inserter badges on every tab.
-    pub fn with_badge_rows(view: &NodeView, rows: i32) -> Self {
-        let strip = rows * BADGE_HEIGHT;
+    /// With room for the belt and inserter badges of `rows` on every tab, and a tab's own.
+    pub fn with_badge_rows(view: &NodeView, rows: BadgeRows) -> Self {
         let half = view.height / 2;
         let (output_y, input_y) = match view.direction {
             NodeDirection::Up => (-half + 1, half - 1),
@@ -133,8 +162,8 @@ impl NodeLayout {
             width: view.width,
             height: view.height,
             direction: view.direction,
-            inputs: row(&view.inputs, view.location, input_y, strip),
-            outputs: row(&view.outputs, view.location, output_y, strip),
+            inputs: row(&view.inputs, view.location, input_y, rows),
+            outputs: row(&view.outputs, view.location, output_y, rows),
             notice: matches!(view.state, NodeState::Error | NodeState::Warning),
         }
     }
@@ -254,6 +283,44 @@ mod tests {
         assert_eq!(tab(2 * BADGE_HEIGHT).bounds().height, TAB_HEIGHT + 2 * BADGE_HEIGHT);
         assert!(tab(0).far_side_below(NodeDirection::Up));
         assert!(!tab(0).far_side_below(NodeDirection::Down));
+    }
+
+    fn tab_view(belt: Option<&str>, inserter: Option<&str>) -> TabView {
+        TabView {
+            item: ItemQualityPair::new(ItemId(0), QualityId(0)),
+            side: LinkType::Input,
+            rate: 1.0,
+            used_rate: 0.0,
+            overproducing: false,
+            links: Vec::new(),
+            border: foreskin_graph::session::TabBorder::Regular,
+            text: String::new(),
+            belt_override: belt.map(str::to_string),
+            inserter_override: inserter.map(str::to_string),
+        }
+    }
+
+    #[test]
+    fn the_badge_strip_is_per_tab() {
+        let none = BadgeRows::default();
+        let belts = BadgeRows::new(true, false);
+        let plain = tab_view(None, None);
+        let belt = tab_view(Some("fast-transport-belt"), None);
+        let both = tab_view(Some("fast-transport-belt"), Some("stack-inserter"));
+        // Not known to the app: no override.
+        let unknown = tab_view(Some("mystery-belt"), None);
+        assert_eq!(
+            [plain.clone(), belt.clone(), both.clone()].map(|t| none.for_tab(&t)),
+            [0, 1, 2]
+        );
+        // The global flag or the override, not both.
+        assert_eq!([plain, belt, both, unknown].map(|t| belts.for_tab(&t)), [1, 1, 2, 1]);
+
+        let tabs = [tab_view(None, None), tab_view(None, Some("inserter"))];
+        let boxes = row(&tabs, Point::new(0, 0), 0, none);
+        assert_eq!(boxes[0].badge_strip, 0);
+        assert_eq!(boxes[1].badge_strip, BADGE_HEIGHT);
+        assert_eq!(boxes[1].height, TAB_HEIGHT + BADGE_HEIGHT);
     }
 
     #[test]

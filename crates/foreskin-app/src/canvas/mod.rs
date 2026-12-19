@@ -44,14 +44,14 @@ use self::interact::controller::{Controller, MenuRequest, Target};
 use self::interact::drag::DragSettings;
 use self::interact::menu::Menu;
 use self::interact::{ChooserRequest, PasteRequest};
-use self::layout::{node_at, rect};
+use self::layout::{BadgeRows, node_at, rect};
 use self::paint::Brush;
 use self::style::{Detail, Style};
 use self::transform::Viewport;
 use crate::chooser::placement::Metrics;
 use crate::document::Document;
 use crate::icons::IconTextures;
-use crate::settings::carrier::{BeltTier, InserterKind};
+use crate::settings::carrier::{BeltTier, Hands, InserterKind, hands};
 use crate::settings::store::{Settings, grid_unit};
 
 /// Deleting more nodes than this is asked about.
@@ -81,8 +81,8 @@ struct Options {
     belt_tier: BeltTier,
     show_inserter_count: bool,
     inserter_kind: InserterKind,
-    /// Items per second of one inserter of the chosen kind.
-    inserter_rate: f64,
+    /// Tabs may count in other kinds than the chosen one.
+    hands: Hands,
     /// What tab rates are in; the graph's, set when a scene is made.
     rate_unit: RateUnit,
 }
@@ -109,15 +109,15 @@ impl Options {
             belt_tier: settings.belt_tier,
             show_inserter_count: settings.show_inserter_count,
             inserter_kind: settings.inserter_kind,
-            inserter_rate: settings.inserter_kind.items_per_second(settings),
+            hands: hands(settings),
             // Only a placeholder: a scene takes the unit of the graph it draws.
             rate_unit: settings.rate_unit(),
         }
     }
 
-    /// How many rows of badges each item tab has room for.
-    fn badge_rows(&self) -> i32 {
-        i32::from(self.show_belt_count) + i32::from(self.show_inserter_count)
+    /// The rows of badges every item tab has room for; a tab's own choices may add more.
+    fn badge_rows(&self) -> BadgeRows {
+        BadgeRows::new(self.show_belt_count, self.show_inserter_count)
     }
 
     fn layout_options(&self) -> style::LayoutOptions {

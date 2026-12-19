@@ -9,6 +9,7 @@ use foreskin_data::model::{
 use super::document::*;
 use super::{Annotation, SAVE_VERSION};
 use crate::graph::Graph;
+use crate::links::LinkType;
 use crate::nodes::{Node, NodeKind, Point, RateType, RecipeNode};
 use crate::quality::ModuleQualityPair;
 
@@ -204,8 +205,30 @@ fn node_document(graph: &Graph, data: &DataCache, node: &Node) -> NodeDocument {
         direction: node.direction,
         key_node_title: node.is_key_node().then(|| node.key_node_title().to_string()),
         completed: node.is_completed(),
+        carrier_overrides: carrier_documents(data, node),
         data: kind,
     }
+}
+
+/// The overrides of tabs the node still has.
+fn carrier_documents(data: &DataCache, node: &Node) -> Vec<CarrierDocument> {
+    node.carrier_overrides()
+        .iter()
+        .filter(|o| {
+            let tabs = match o.side {
+                LinkType::Input => node.inputs(),
+                LinkType::Output => node.outputs(),
+            };
+            tabs.contains(&o.item)
+        })
+        .map(|o| CarrierDocument {
+            output: o.side == LinkType::Output,
+            item: data[o.item.item].name().to_string(),
+            quality: data[o.item.quality].name().to_string(),
+            belt: o.belt.clone(),
+            inserter: o.inserter.clone(),
+        })
+        .collect()
 }
 
 fn recipe_data(data: &DataCache, node: &RecipeNode) -> RecipeData {

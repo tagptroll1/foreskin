@@ -3,6 +3,7 @@
 //! Anything that needs the node's links, the graph's settings or a change of state goes
 //! through [`Graph`](crate::graph::Graph).
 
+mod carrier;
 mod item_quality;
 mod passthrough;
 mod plant;
@@ -11,9 +12,10 @@ mod spoil;
 
 use foreskin_data::model::{DataCache, DataObject, FRange};
 
-use crate::links::LinkId;
+use crate::links::{LinkId, LinkType};
 use crate::quality::ItemQualityPair;
 
+pub use carrier::{CarrierKind, CarrierOverride};
 pub use item_quality::{ItemNode, item_errors, item_warnings};
 pub use passthrough::{PassthroughNode, passthrough_errors};
 pub use plant::{PlantNode, plant_errors};
@@ -186,6 +188,8 @@ pub struct Node {
     key_node_title: String,
     /// Built in game; only changes how the node is drawn, never how it solves.
     completed: bool,
+    /// Per-tab belt / inserter choices for the badges; display only.
+    carrier_overrides: Vec<CarrierOverride>,
     pub(crate) rate_type: RateType,
     /// Flow rate set by hand; recipe, spoil and plant nodes derive theirs from
     /// `desired_set_value`.
@@ -208,6 +212,7 @@ impl Node {
             key_node: false,
             key_node_title: String::new(),
             completed: false,
+            carrier_overrides: Vec::new(),
             rate_type: RateType::Auto,
             desired_rate_per_sec: 0.0,
             desired_set_value: 0.0,
@@ -324,6 +329,24 @@ impl Node {
 
     pub fn set_completed(&mut self, completed: bool) {
         self.completed = completed;
+    }
+
+    /// Every override, including those of tabs the node no longer has.
+    pub fn carrier_overrides(&self) -> &[CarrierOverride] {
+        &self.carrier_overrides
+    }
+
+    pub fn carrier_override(&self, side: LinkType, item: ItemQualityPair) -> Option<&CarrierOverride> {
+        self.carrier_overrides.iter().find(|o| o.side == side && o.item == item)
+    }
+
+    /// `name` of `None` clears the choice.
+    pub fn set_carrier(&mut self, side: LinkType, item: ItemQualityPair, kind: CarrierKind, name: Option<&str>) {
+        carrier::set(&mut self.carrier_overrides, side, item, kind, name);
+    }
+
+    pub fn set_carrier_overrides(&mut self, overrides: Vec<CarrierOverride>) {
+        self.carrier_overrides = overrides;
     }
 
     /// Ignored unless this is a passthrough node.

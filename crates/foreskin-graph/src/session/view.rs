@@ -7,7 +7,7 @@ use super::format::{building_quantity_to_text, double_to_string, optional_decima
 use super::{Fix, Session};
 use crate::graph::RecipeTotals;
 use crate::links::{LinkId, LinkType};
-use crate::nodes::{Node, NodeDirection, NodeId, NodeKind, NodeState, Point, RateType, RecipeNode};
+use crate::nodes::{CarrierKind, Node, NodeDirection, NodeId, NodeKind, NodeState, Point, RateType, RecipeNode};
 use crate::quality::{AssemblerQualityPair, BeaconQualityPair, ItemQualityPair, ModuleQualityPair, RecipeQualityPair};
 
 const SIMPLE_HEIGHT: i32 = 96;
@@ -72,6 +72,10 @@ pub struct TabView {
     pub border: TabBorder,
     /// The rate; for an overproducing output the used rate on a line above it.
     pub text: String,
+    /// The belt / inserter item names chosen for this tab. Only those the loaded preset has, and
+    /// none for fluids; the app tells which of them it knows.
+    pub belt_override: Option<String>,
+    pub inserter_override: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -443,7 +447,16 @@ impl Session {
                 } else {
                     TabBorder::Regular
                 };
+                let chosen = node
+                    .carrier_override(side, item)
+                    .filter(|_| !data[item.item].is_fluid());
+                let known = |kind| {
+                    let name = chosen?.name(kind)?;
+                    data.items().contains_key(name).then(|| name.to_string())
+                };
                 TabView {
+                    belt_override: known(CarrierKind::Belt),
+                    inserter_override: known(CarrierKind::Inserter),
                     item,
                     side,
                     rate,

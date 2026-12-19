@@ -5,7 +5,7 @@ use foreskin_graph::links::LinkType;
 use foreskin_graph::nodes::NodeDirection;
 use foreskin_graph::session::TabView;
 
-use super::layout::{BADGE_HEIGHT, TabBox, rect};
+use super::layout::{BADGE_HEIGHT, TabBox, rect, tab_overrides};
 use super::paint::{VerticalAlign, color, points};
 use super::{Options, Scene};
 use crate::settings::carrier::{BeltTier, InserterKind, carrier_count};
@@ -84,22 +84,30 @@ impl Carrier {
     }
 }
 
-/// The badges a tab shows, belt first: none for fluids, no rate or the simple view.
-fn badges(options: &Options, detailed: bool, fluid: bool, rate: f64) -> Vec<(Carrier, u32)> {
+/// The badges a tab shows, belt first: none for fluids, no rate or the simple view. The tab's own
+/// choices (`over`) count whether or not the setting shows badges, and win over its carriers.
+fn badges(
+    options: &Options,
+    detailed: bool,
+    fluid: bool,
+    rate: f64,
+    over: (Option<BeltTier>, Option<InserterKind>),
+) -> Vec<(Carrier, u32)> {
     let mut found = Vec::new();
     if !detailed || fluid {
         return found;
     }
-    if options.show_belt_count {
-        let capacity = options.belt_tier.items_per_second();
-        if let Some(count) = carrier_count(rate, options.rate_unit, capacity) {
-            found.push((Carrier::Belt(options.belt_tier), count));
-        }
-    }
-    if options.show_inserter_count
-        && let Some(count) = carrier_count(rate, options.rate_unit, options.inserter_rate)
+    let belt = over.0.or(options.show_belt_count.then_some(options.belt_tier));
+    if let Some(tier) = belt
+        && let Some(count) = carrier_count(rate, options.rate_unit, tier.items_per_second())
     {
-        found.push((Carrier::Inserter(options.inserter_kind), count));
+        found.push((Carrier::Belt(tier), count));
+    }
+    let inserter = over.1.or(options.show_inserter_count.then_some(options.inserter_kind));
+    if let Some(kind) = inserter
+        && let Some(count) = carrier_count(rate, options.rate_unit, kind.rate(options.hands))
+    {
+        found.push((Carrier::Inserter(kind), count));
     }
     found
 }
@@ -108,7 +116,13 @@ fn badges(options: &Options, detailed: bool, fluid: bool, rate: f64) -> Vec<(Car
 /// of the tab; `far` is 1 when the strip is below it, -1 when above.
 fn draw_badges(scene: &mut Scene, tab: &TabView, left: i32, width: i32, edge: i32, far: i32) {
     let fluid = scene.data[tab.item.item].is_fluid();
-    let found = badges(&scene.options, scene.style.detailed(), fluid, tab.rate);
+    let found = badges(
+        &scene.options,
+        scene.style.detailed(),
+        fluid,
+        tab.rate,
+        tab_overrides(tab),
+    );
     let icon_x = left + BORDER;
     let width = width - BORDER * 2;
     for (row, (carrier, count)) in (0..).zip(found) {
@@ -159,12 +173,14 @@ mod tests {
         Options::new(&settings)
     }
 
+    const NONE: (Option<BeltTier>, Option<InserterKind>) = (None, None);
+
     #[test]
     fn badges_follow_the_toggles() {
-        assert!(badges(&options(false, false), true, false, 20.0).is_empty());
-        let belt = badges(&options(true, false), true, false, 20.0);
+        assert!(badges(&options(false, false), true, false, 20.0, NONE).is_empty());
+        let belt = badges(&options(true, false), true, false, 20.0, NONE);
         assert_eq!(belt, [(Carrier::Belt(BeltTier::Yellow), 2)]);
-        let both = badges(&options(true, true), true, false, 15.0);
+        let both = badges(&options(true, true), true, false, 15.0, NONE);
         assert_eq!(both.len(), 2);
         assert_eq!(both[0], (Carrier::Belt(BeltTier::Yellow), 1));
         assert!(matches!(both[1].0, Carrier::Inserter(InserterKind::Inserter)));
@@ -175,16 +191,52 @@ mod tests {
     #[test]
     fn no_badges_in_the_simple_view_nor_for_fluids_nor_zero_rates() {
         let on = options(true, true);
-        assert!(badges(&on, false, false, 20.0).is_empty());
-        assert!(badges(&on, true, true, 20.0).is_empty());
-        assert!(badges(&on, true, false, 0.0).is_empty());
+        assert!(badges(&on, false, false, 20.0, NONE).is_empty());
+        assert!(badges(&on, true, true, 20.0, NONE).is_empty());
+        assert!(badges(&on, true, false, 0.0, NONE).is_empty());
+        // Nor does a tab's own choice change that.
+        let own = (Some(BeltTier::Blue), Some(InserterKind::Fast));
+        assert!(badges(&on, false, false, 20.0, own).is_empty());
+        assert!(badges(&on, true, true, 20.0, own).is_empty());
+        assert!(badges(&on, true, false, 0.0, own).is_empty());
+    }
+
+    #[test]
+    fn a_tab_override_shows_with_the_setting_off_and_replaces_the_global_tier() {
+        let blue = (Some(BeltTier::Blue), None);
+        // Off: only that tab's belt row, counted in blue belts (45/s): 100/s needs 3.
+        let off = badges(&options(false, false), true, false, 100.0, blue);
+        assert_eq!(off, [(Carrier::Belt(BeltTier::Blue), 3)]);
+        // On: blue instead of yellow (7), the inserter row as before.
+        let on = badges(&options(true, true), true, false, 100.0, blue);
+        assert_eq!(on[0], (Carrier::Belt(BeltTier::Blue), 3));
+        assert!(matches!(on[1].0, Carrier::Inserter(InserterKind::Inserter)));
+        assert_eq!(badges(&options(true, false), true, false, 100.0, NONE)[0].1, 7);
+        // Counts round up, at least one; the other tabs keep the global tier.
+        assert_eq!(badges(&options(false, false), true, false, 0.5, blue)[0].1, 1);
+        assert_eq!(badges(&options(false, false), true, false, 45.1, blue)[0].1, 2);
+        assert!(badges(&options(false, false), true, false, 100.0, NONE).is_empty());
+    }
+
+    #[test]
+    fn an_inserter_override_counts_with_its_own_speed() {
+        let settings = Settings {
+            show_inserter_count: false,
+            bulk_inserter_hand_size: 4,
+            ..Settings::default()
+        };
+        let options = Options::new(&settings);
+        let stack = (None, Some(InserterKind::Stack));
+        // A stack inserter with a hand of 4 moves 10 items per second.
+        let found = badges(&options, true, false, 25.0, stack);
+        assert_eq!(found, [(Carrier::Inserter(InserterKind::Stack), 3)]);
     }
 
     #[test]
     fn the_rate_unit_of_the_graph_is_converted() {
         let mut on = options(true, false);
         on.rate_unit = RateUnit::Per1Min;
-        assert_eq!(badges(&on, true, false, 1200.0)[0].1, 2);
-        assert_eq!(badges(&on, true, false, 900.0)[0].1, 1);
+        assert_eq!(badges(&on, true, false, 1200.0, NONE)[0].1, 2);
+        assert_eq!(badges(&on, true, false, 900.0, NONE)[0].1, 1);
     }
 }

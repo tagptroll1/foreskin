@@ -218,6 +218,53 @@ fn completed_nodes_round_trip_and_others_are_saved_as_before() {
 }
 
 #[test]
+fn carrier_overrides_round_trip_keep_unknown_names_and_skip_missing_tabs() {
+    use crate::links::LinkType;
+    use crate::nodes::CarrierKind;
+
+    let mut built = chain();
+    let before = chain_json(&built, true);
+    assert!(!before.contains("CarrierOverrides"));
+    let id = built.graph.nodes().map(|n| n.id()).nth(1).expect("node");
+    let node = built.graph.node(id).expect("node");
+    let (input, output) = (node.inputs()[0], node.outputs()[0]);
+
+    let node = built.graph.node_mut(id).expect("node");
+    node.set_carrier(
+        LinkType::Output,
+        output,
+        CarrierKind::Belt,
+        Some("express-transport-belt"),
+    );
+    node.set_carrier(
+        LinkType::Output,
+        output,
+        CarrierKind::Inserter,
+        Some("mystery-inserter"),
+    );
+    // The node has no such output tab: not written.
+    node.set_carrier(LinkType::Output, input, CarrierKind::Belt, Some("transport-belt"));
+    let saved = chain_json(&built, false);
+    let nodes = json(&saved)["Nodes"].clone();
+    let list = nodes[1]["CarrierOverrides"].as_array().expect("list").clone();
+    assert_eq!(list.len(), 1);
+    assert_eq!(list[0]["Side"], "Output");
+    assert_eq!(list[0]["Belt"], "express-transport-belt");
+    assert_eq!(list[0]["Inserter"], "mystery-inserter");
+    for other in [0, 2] {
+        assert!(nodes[other].get("CarrierOverrides").is_none());
+    }
+
+    delete_all(&mut built);
+    let batch = load(&mut built, &read_graph(&saved).expect("reads"));
+    let node = &built.graph[batch.nodes[1]];
+    let found = node.carrier_override(LinkType::Output, output).expect("kept");
+    assert_eq!(found.name(CarrierKind::Belt), Some("express-transport-belt"));
+    assert_eq!(found.name(CarrierKind::Inserter), Some("mystery-inserter"));
+    assert_eq!(built.graph[batch.nodes[0]].carrier_overrides().len(), 0);
+}
+
+#[test]
 fn only_the_chosen_nodes_are_saved() {
     let mut built = chain();
     let recipe = built

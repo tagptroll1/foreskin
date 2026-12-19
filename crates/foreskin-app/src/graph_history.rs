@@ -269,6 +269,37 @@ mod tests {
     }
 
     #[test]
+    fn undo_restores_the_previous_tab_carrier() {
+        use foreskin_graph::links::LinkType;
+        use foreskin_graph::nodes::CarrierKind;
+
+        let mut document = document();
+        let a = supplier(&mut document, 0);
+        document.track_history(true, false);
+        let tab = document.session().graph().node(a).unwrap().outputs()[0];
+        let belt = |document: &Document| {
+            let node = document.session().graph().node(a).unwrap();
+            let found = node.carrier_override(LinkType::Output, tab);
+            found.and_then(|o| o.belt.clone())
+        };
+        let set = |document: &mut Document, name| {
+            let name: Option<&str> = name;
+            frame(document, |d| {
+                d.edit(|s| s.set_tab_carrier(a, LinkType::Output, tab, CarrierKind::Belt, name));
+            });
+        };
+        set(&mut document, Some("fast-transport-belt"));
+        set(&mut document, Some("express-transport-belt"));
+        assert_eq!(belt(&document).as_deref(), Some("express-transport-belt"));
+        assert!(document.undo());
+        assert_eq!(belt(&document).as_deref(), Some("fast-transport-belt"));
+        assert!(document.undo());
+        assert_eq!(belt(&document), None);
+        assert!(document.redo());
+        assert_eq!(belt(&document).as_deref(), Some("fast-transport-belt"));
+    }
+
+    #[test]
     fn deleting_many_nodes_is_one_step() {
         let mut document = document();
         let ids: Vec<_> = (0..5).map(|x| supplier(&mut document, x * 10)).collect();

@@ -5,7 +5,7 @@ use foreskin_data::model::{ItemId, PlantProcessId, QualityId};
 
 use super::{Grid, Session, SessionError};
 use crate::links::{LinkId, LinkType};
-use crate::nodes::{NodeDirection, NodeId, NodeKind, Point, RateType};
+use crate::nodes::{CarrierKind, NodeDirection, NodeId, NodeKind, Point, RateType};
 use crate::quality::{ItemQualityPair, RecipeQualityPair};
 
 impl Session {
@@ -160,6 +160,21 @@ impl Session {
             if let Some(node) = self.graph.node_mut(id) {
                 node.set_completed(completed);
             }
+        }
+    }
+
+    /// Counts one item tab's belts or inserters in `name` (an item name); `None` goes back to
+    /// the global setting. Display only: nothing is recalculated.
+    pub fn set_tab_carrier(
+        &mut self,
+        id: NodeId,
+        side: LinkType,
+        item: ItemQualityPair,
+        kind: CarrierKind,
+        name: Option<&str>,
+    ) {
+        if let Some(node) = self.graph.node_mut(id) {
+            node.set_carrier(side, item, kind, name);
         }
     }
 

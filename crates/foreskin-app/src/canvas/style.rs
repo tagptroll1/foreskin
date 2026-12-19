@@ -3,7 +3,7 @@
 
 use foreskin_graph::graph::Bounds;
 
-use super::layout::NodeLayout;
+use super::layout::{BadgeRows, NodeLayout};
 
 /// Zoomed out further than this, nodes are drawn without their insides.
 const SIMPLE_VIEW_SCALE: f32 = 0.2;
@@ -92,8 +92,8 @@ pub fn style(
 /// What decides the style and the room for badges on tabs.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct LayoutOptions {
-    /// Rows of belt and inserter badges on each tab.
-    pub badge_rows: i32,
+    /// Rows of belt and inserter badges on each tab; a tab's own choices may add to them.
+    pub badge_rows: BadgeRows,
     pub icons_only: bool,
     pub icons_size: i32,
     pub node_limit: i32,
@@ -119,7 +119,7 @@ pub fn layouts_and_style(
         options.icons_size,
         options.node_limit,
     );
-    if found.detailed() || options.badge_rows == 0 {
+    if found.detailed() {
         (with_badges, found)
     } else {
         (nodes.iter().map(NodeLayout::new).collect(), found)
