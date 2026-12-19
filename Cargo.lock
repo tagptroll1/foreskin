@@ -1375,7 +1375,7 @@ checksum = "aa9a19cbb55df58761df49b23516a86d432839add4af60fc256da840f66ed35b"
 
 [[package]]
 name = "foreskin-app"
-version = "0.7.2"
+version = "0.7.3"
 dependencies = [
  "anyhow",
  "directories",
@@ -1395,7 +1395,7 @@ dependencies = [
 
 [[package]]
 name = "foreskin-data"
-version = "0.7.2"
+version = "0.7.3"
 dependencies = [
  "flate2",
  "image",
@@ -1407,7 +1407,7 @@ dependencies = [
 
 [[package]]
 name = "foreskin-graph"
-version = "0.7.2"
+version = "0.7.3"
 dependencies = [
  "foreskin-data",
  "good_lp",
@@ -1419,7 +1419,7 @@ dependencies = [
 
 [[package]]
 name = "foreskin-map"
-version = "0.7.2"
+version = "0.7.3"
 dependencies = [
  "foreskin-data",
  "image",
@@ -1432,7 +1432,7 @@ dependencies = [
 
 [[package]]
 name = "foreskin-mcp"
-version = "0.7.2"
+version = "0.7.3"
 dependencies = [
  "anyhow",
  "foreskin-app",
@@ -1445,7 +1445,7 @@ dependencies = [
 
 [[package]]
 name = "foreskin-template"
-version = "0.7.2"
+version = "0.7.3"
 dependencies = [
  "foreskin-map",
  "log",
@@ -1456,7 +1456,7 @@ dependencies = [
 
 [[package]]
 name = "foreskin-update"
-version = "0.7.2"
+version = "0.7.3"
 dependencies = [
  "flate2",
  "rustls",
