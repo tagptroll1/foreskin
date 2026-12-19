@@ -297,6 +297,7 @@ mod tests {
             text: String::new(),
             belt_override: belt.map(str::to_string),
             inserter_override: inserter.map(str::to_string),
+            per_machine_rate: None,
         }
     }
 

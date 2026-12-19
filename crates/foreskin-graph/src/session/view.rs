@@ -4,6 +4,7 @@
 use foreskin_data::model::{DataObject, EntityKind, ItemId};
 
 use super::format::{building_quantity_to_text, double_to_string, optional_decimals, signed_percent};
+use super::per_machine::per_machine_rate;
 use super::{Fix, Session};
 use crate::graph::RecipeTotals;
 use crate::links::{LinkId, LinkType};
@@ -76,6 +77,9 @@ pub struct TabView {
     /// none for fluids; the app tells which of them it knows.
     pub belt_override: Option<String>,
     pub inserter_override: Option<String>,
+    /// What one machine of the node moves through this tab at full speed, in the graph's rate
+    /// unit. None for nodes without buildings, plants, and the output of drills.
+    pub per_machine_rate: Option<f64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -426,6 +430,7 @@ impl Session {
             LinkType::Output => node.outputs(),
         };
         let data = self.data();
+        let machines = self.machines_of(node);
         let mut tabs: Vec<TabView> = items
             .iter()
             .map(|&item| {
@@ -454,7 +459,11 @@ impl Session {
                     let name = chosen?.name(kind)?;
                     data.items().contains_key(name).then(|| name.to_string())
                 };
+                let per_machine_rate = machines
+                    .and_then(|(kind, count)| per_machine_rate(kind, side, rate, count))
+                    .filter(|_| !data[item.item].is_fluid());
                 TabView {
+                    per_machine_rate,
                     belt_override: known(CarrierKind::Belt),
                     inserter_override: known(CarrierKind::Inserter),
                     item,

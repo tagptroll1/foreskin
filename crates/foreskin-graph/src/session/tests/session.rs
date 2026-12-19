@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use foreskin_data::model::PlantProcess;
+use foreskin_data::model::{EntityKind, PlantProcess};
 
 use super::super::{NodeViewKind, Session, SessionEvent};
 use super::{ORIGIN, chain, session, view};
@@ -284,6 +284,90 @@ fn solved_views_show_rates_and_link_throughput() {
     assert_eq!(node.outputs[0].text, "10");
     assert_eq!(node.width, 144);
     assert_eq!(node.height, 144);
+}
+
+#[test]
+fn recipe_tabs_carry_the_rate_of_one_machine_and_other_nodes_none() {
+    let mut session = chain();
+    session.recalculate();
+    let id = recipe_id(&session);
+    let machines = session.graph().actual_set_value(session.data(), id);
+    assert!(machines > 0.0);
+
+    let node = view(&session, id);
+    for tab in node.inputs.iter().chain(&node.outputs) {
+        assert_eq!(tab.per_machine_rate, Some(tab.rate / machines));
+    }
+    for other in session.node_views(false).iter().filter(|n| n.id != id) {
+        for tab in other.inputs.iter().chain(&other.outputs) {
+            assert_eq!(tab.per_machine_rate, None);
+        }
+    }
+}
+
+#[test]
+fn nodes_without_buildings_have_no_per_machine_rate() {
+    let mut ctx = TestContext::new();
+    let ore = ctx.item("ore");
+    let rotten = ctx.item("rotten");
+    let seed = ctx.item("seed");
+    let crop = ctx.item("crop");
+    ctx.data[ore.item].spoil_result = Some(rotten.item);
+    ctx.data[ore.item].spoilage_times.insert(ctx.quality, 60.0);
+    let mut process = PlantProcess::new("test-plant-seed");
+    process.seed = Some(seed.item);
+    process.add_product(crop.item, 1.0);
+    let process = ctx.data.insert_plant_process(process);
+    ctx.data[seed.item].plant_result = Some(process);
+    let quality = ctx.quality;
+    let mut session = session(ctx);
+
+    let ids = [
+        session.create_supplier_node(ore, ORIGIN),
+        session.create_consumer_node(ore, ORIGIN),
+        session.create_passthrough_node(ore, ORIGIN),
+        session.create_spoil_node(ore, rotten.item, ORIGIN),
+        session.create_plant_node(process, quality, ORIGIN).expect("plant node"),
+    ];
+    for id in ids {
+        // A real rate, so a None comes from the kind of node.
+        session.graph.set_solved_rate(id, 2.0);
+        let node = view(&session, id);
+        assert!(node.inputs.iter().chain(&node.outputs).any(|tab| tab.rate > 0.0));
+        for tab in node.inputs.iter().chain(&node.outputs) {
+            assert_eq!(tab.per_machine_rate, None);
+        }
+    }
+}
+
+#[test]
+fn drills_skip_their_output_tabs_only() {
+    let mut ctx = TestContext::new();
+    let ore = ctx.item("ore");
+    let plate = ctx.item("plate");
+    let recipe = ctx.recipe("mine");
+    ctx.data
+        .recipe_add_ingredient(recipe, ore.item, 1.0, f64::NAN, f64::NAN);
+    ctx.data.recipe_add_product(recipe, plate.item, 1.0, 0.0, f64::NAN);
+    let drill = *ctx.data.assemblers().values().next().expect("assembler");
+    ctx.data[drill].kind = EntityKind::Miner;
+    let quality = ctx.quality;
+    let mut session = session(ctx);
+    let id = session
+        .create_recipe_node(RecipeQualityPair::new(recipe, quality), ORIGIN)
+        .expect("recipe node");
+    session.graph.set_solved_rate(id, 3.0);
+    let machines = session.graph().actual_set_value(session.data(), id);
+    assert!(machines > 0.0);
+
+    let node = view(&session, id);
+    assert!(!node.inputs.is_empty() && !node.outputs.is_empty());
+    for tab in &node.inputs {
+        assert_eq!(tab.per_machine_rate, Some(tab.rate / machines));
+    }
+    for tab in &node.outputs {
+        assert_eq!(tab.per_machine_rate, None);
+    }
 }
 
 #[test]

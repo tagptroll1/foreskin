@@ -112,6 +112,19 @@ fn badges(
     found
 }
 
+/// The inserters of `kind` one machine needs for the rate it moves through the tab, if it has one.
+fn per_machine_count(options: &Options, kind: InserterKind, per_machine_rate: Option<f64>) -> Option<u32> {
+    carrier_count(per_machine_rate?, options.rate_unit, kind.rate(options.hands))
+}
+
+/// The count of a badge, with the per machine count of an inserter badge after it: `x100 (5)`.
+fn badge_count_text(count: u32, per_machine: Option<u32>) -> String {
+    match per_machine {
+        Some(per) => format!("x{count} ({per})"),
+        None => format!("x{count}"),
+    }
+}
+
 /// Small labels in the strip of the tab, stacked away from `edge`, the end of the icon's part
 /// of the tab; `far` is 1 when the strip is below it, -1 when above.
 fn draw_badges(scene: &mut Scene, tab: &TabView, left: i32, width: i32, edge: i32, far: i32) {
@@ -135,14 +148,19 @@ fn draw_badges(scene: &mut Scene, tab: &TabView, left: i32, width: i32, edge: i3
         scene
             .brush
             .fill_round(area, 2.0, Color32::from_rgba_unmultiplied(255, 255, 255, 210));
+        let per_machine = match carrier {
+            Carrier::Inserter(kind) => per_machine_count(&scene.options, kind, tab.per_machine_rate),
+            Carrier::Belt(_) => None,
+        };
+        let count = badge_count_text(count, per_machine);
         let data = scene.data;
         let label = match data.items().get(carrier.item_name()) {
             Some(&id) => {
                 let texture = scene.icon(&data[id].base.icon);
                 scene.brush.image(texture, rect(icon_x, y, BADGE_HEIGHT, BADGE_HEIGHT));
-                format!("x{count}")
+                count
             }
-            None => format!("{} x{count}", carrier.fallback()),
+            None => format!("{} {count}", carrier.fallback()),
         };
         let text_x = icon_x + width / 2 + if label.starts_with('x') { BADGE_HEIGHT / 2 } else { 0 };
         scene.brush.text(
@@ -230,6 +248,40 @@ mod tests {
         // A stack inserter with a hand of 4 moves 10 items per second.
         let found = badges(&options, true, false, 25.0, stack);
         assert_eq!(found, [(Carrier::Inserter(InserterKind::Stack), 3)]);
+    }
+
+    #[test]
+    fn the_per_machine_count_uses_the_kind_of_the_badge() {
+        // Global plain inserter (60/70 per second) with a fast override (2.31/s).
+        let on = options(false, true);
+        let fast = (None, Some(InserterKind::Fast));
+        let found = badges(&on, true, false, 100.0, fast);
+        let Carrier::Inserter(kind) = found[0].0 else {
+            panic!("inserter badge")
+        };
+        assert_eq!(kind, InserterKind::Fast);
+        let per = per_machine_count(&on, kind, Some(4.0));
+        assert_eq!(per, Some(2));
+        assert_eq!(badge_count_text(found[0].1, per), format!("x{} (2)", found[0].1));
+        // The global kind is slower, so it needs more.
+        assert_eq!(per_machine_count(&on, InserterKind::Inserter, Some(4.0)), Some(5));
+    }
+
+    #[test]
+    fn the_per_machine_count_rounds_up_to_at_least_one() {
+        let on = options(false, true);
+        let fast = InserterKind::Fast.rate(on.hands);
+        assert_eq!(per_machine_count(&on, InserterKind::Fast, Some(fast * 1.1)), Some(2));
+        assert_eq!(per_machine_count(&on, InserterKind::Fast, Some(0.001)), Some(1));
+        assert_eq!(per_machine_count(&on, InserterKind::Fast, None), None);
+    }
+
+    #[test]
+    fn badge_text_without_a_per_machine_count_is_plain() {
+        assert_eq!(badge_count_text(100, None), "x100");
+        assert_eq!(badge_count_text(100, Some(5)), "x100 (5)");
+        // Hidden inserter badges leave nothing to attach it to.
+        assert!(badges(&options(false, false), true, false, 100.0, NONE).is_empty());
     }
 
     #[test]

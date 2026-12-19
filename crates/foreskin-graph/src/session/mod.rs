@@ -13,6 +13,7 @@ mod copy_options;
 mod format;
 mod grid;
 mod new_node;
+mod per_machine;
 mod recipe_edit;
 mod view;
 
