@@ -11,6 +11,7 @@ pub mod export;
 pub mod graph_history;
 pub mod history;
 pub mod icons;
+mod key_pan;
 pub mod loading;
 pub mod logging;
 pub mod main_window;

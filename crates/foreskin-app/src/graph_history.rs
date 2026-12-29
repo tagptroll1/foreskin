@@ -11,6 +11,7 @@ use foreskin_graph::save::{Annotation, LinkDocument, NodeDocument, build_graph};
 use foreskin_graph::session::Session;
 
 use crate::history::History;
+use crate::key_pan;
 
 /// What makes two states the same step-wise: everything but where things are.
 #[derive(Debug, Clone, PartialEq)]
@@ -152,6 +153,12 @@ pub fn edits_possible(ctx: &egui::Context) -> bool {
             )
         })
     })
+}
+
+/// Whether the input is still under way, so that the step it makes has to wait: a button
+/// is down, a widget has focus or a key that pans is held.
+pub fn held(ctx: &egui::Context) -> bool {
+    ctx.input(|i| i.pointer.any_down() || key_pan::held(i)) || ctx.memory(|m| m.focused().is_some())
 }
 
 #[cfg(test)]

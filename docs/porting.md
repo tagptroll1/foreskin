@@ -99,7 +99,7 @@ Every form, control, menu, shortcut and README section of Foreman, marked `porte
 | Interaction | Status |
 |---|---|
 | Ctrl+C, Ctrl+X, Ctrl+V; Delete (confirm over 10 nodes) | ported |
-| Arrow keys move (Shift: major grid); W/A/S/D pan (Shift: x5); Escape cancels Add Shape | ported |
+| Arrow keys move (Shift: major grid); W/A/S/D pan (Shift: x5); Escape cancels Add Shape | ported; W/A/S/D differ on purpose: Foreman pans 10 pixels per key event (so at the OS repeat delay and rate), Foreskin slides the view while a key is held, 800 screen points a second (4000 with Shift) from the first frame, like the map view; not with Ctrl/Command or Alt, while a widget has focus or after the window loses it. The dirty mark and the undo step are taken when the pan ends |
 | Shift locks a drag to one axis | ported |
 | Middle / right drag pans, wheel zooms about the cursor | ported |
 | Left click node (editor), left click warning sign (auto resolve), double click annotation | ported |

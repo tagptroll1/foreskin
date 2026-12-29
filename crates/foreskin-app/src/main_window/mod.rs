@@ -608,11 +608,9 @@ impl eframe::App for MainWindow {
         self.show_update_window(&ctx);
         self.map.view.show_progress(&ctx);
         if let Some(document) = &mut self.document {
-            // Held: a drag, typing in a field, or the properties window (Cancel takes its
-            // changes back, so it is one step at OK and none at Cancel).
-            let hold = ctx.input(|i| i.pointer.any_down())
-                || ctx.memory(|m| m.focused().is_some())
-                || self.properties.is_open();
+            // Held: a drag, typing in a field, panning with the keys, or the properties window
+            // (Cancel takes its changes back, so it is one step at OK and none at Cancel).
+            let hold = crate::graph_history::held(&ctx) || self.properties.is_open();
             let input = crate::graph_history::edits_possible(&ctx) || was_properties;
             document.track_history(input, hold);
         }

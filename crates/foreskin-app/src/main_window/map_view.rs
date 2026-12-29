@@ -88,6 +88,9 @@ impl MainWindow {
         egui::CentralPanel::default().frame(egui::Frame::new()).show(ui, |ui| {
             if self.map.shown {
                 self.map.area = Some(ui.max_rect());
+                if let Some(document) = &mut self.document {
+                    self.canvas.end_pan(document);
+                }
                 let (data, plan) = match &mut self.document {
                     Some(document) => {
                         let (data, plan) = document.data_and_plan();

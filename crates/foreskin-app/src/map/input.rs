@@ -1,8 +1,9 @@
 //! Panning with a middle drag or the WASD keys, and zooming with the wheel.
 
-use eframe::egui::{self, Event, Key, MouseWheelUnit, PointerButton, Rect, Vec2, vec2};
+use eframe::egui::{self, Event, MouseWheelUnit, PointerButton, Rect, Vec2};
 
 use super::camera::Camera;
+use crate::key_pan;
 
 /// Points of scrolling are turned into a zoom factor `exp(points * SCROLL_ZOOM)`.
 const SCROLL_ZOOM: f64 = 0.004;
@@ -26,23 +27,12 @@ fn zoom_factor(event: &Event) -> Option<f64> {
     }
 }
 
-/// How far WASD moves the view, in screen points per second, at any zoom.
-const KEY_PAN_SPEED: f32 = 800.0;
-
-/// The drag-like delta for `camera.pan` when the view moves by `direction` (W is up: y -1)
-/// for `dt` seconds.
-fn key_pan_delta(direction: Vec2, dt: f32) -> Vec2 {
-    // Panning moves the world with the delta, so the view goes the other way.
-    -direction * (KEY_PAN_SPEED * dt)
-}
-
 /// The direction the held WASD keys ask for; none with a modifier held.
 fn key_direction(i: &egui::InputState) -> Vec2 {
     if !i.modifiers.is_none() {
         return Vec2::ZERO;
     }
-    let held = |key| if i.key_down(key) { 1.0 } else { 0.0 };
-    vec2(held(Key::D) - held(Key::A), held(Key::S) - held(Key::W))
+    key_pan::direction(|key| i.key_down(key))
 }
 
 /// `keys` is off while something else takes the keyboard.
@@ -53,7 +43,7 @@ pub fn apply(ui: &egui::Ui, response: &egui::Response, area: Rect, camera: &mut 
     if keys && ui.memory(|m| m.focused().is_none()) {
         let (direction, dt) = ui.input(|i| (key_direction(i), i.stable_dt));
         if direction != Vec2::ZERO {
-            camera.pan(key_pan_delta(direction, dt));
+            camera.pan(key_pan::delta(direction, dt));
             // Held keys send no events of their own.
             ui.ctx().request_repaint();
         }
@@ -77,18 +67,45 @@ mod tests {
         assert_eq!(zoom_factor(&Event::PointerGone), None);
     }
 
-    #[test]
-    fn key_pan_is_speed_times_dt_at_any_zoom() {
-        let delta = key_pan_delta(vec2(0.0, -1.0), 0.01);
-        assert_eq!(delta, vec2(0.0, 8.0));
-        // W moves the view up on the map, at every zoom the same on screen.
-        for scale in [0.5, 32.0] {
-            let mut camera = Camera::new(foreskin_map::geometry::Position::default());
-            camera.scale = scale;
-            camera.pan(delta);
-            assert!((camera.center.y * scale + 8.0).abs() < 1e-9);
+    /// How far one second of held W moves the map's centre, in screen points.
+    fn pan_with_w(modifiers: egui::Modifiers) -> f64 {
+        let ctx = egui::Context::default();
+        let area = Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
+        let mut camera = Camera::new(foreskin_map::geometry::Position::default());
+        camera.scale = 4.0;
+        for frame in 0..=10 {
+            let w = Event::Key {
+                key: egui::Key::W,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers,
+            };
+            let input = egui::RawInput {
+                screen_rect: Some(area),
+                time: Some(f64::from(frame) * 0.1),
+                predicted_dt: 0.1,
+                events: if frame == 1 {
+                    vec![Event::ModifiersChanged(modifiers), w]
+                } else {
+                    vec![]
+                },
+                ..Default::default()
+            };
+            let mut output = ctx.run_ui(input, |ui| {
+                let response = ui.allocate_rect(area, egui::Sense::click_and_drag());
+                apply(ui, &response, area, &mut camera, 0.1, true);
+            });
+            output.textures_delta.clear();
         }
-        let diagonal = key_pan_delta(vec2(1.0, 1.0), 0.5);
-        assert_eq!(diagonal, vec2(-400.0, -400.0));
+        camera.center.y * camera.scale
+    }
+
+    #[test]
+    fn held_keys_pan_at_800_points_a_second_without_modifiers() {
+        assert!((pan_with_w(egui::Modifiers::NONE) + 800.0).abs() < 0.01);
+        for modifiers in [egui::Modifiers::SHIFT, egui::Modifiers::ALT, egui::Modifiers::COMMAND] {
+            assert_eq!(pan_with_w(modifiers), 0.0);
+        }
     }
 }

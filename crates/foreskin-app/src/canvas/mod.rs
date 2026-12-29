@@ -51,6 +51,7 @@ use self::transform::Viewport;
 use crate::chooser::placement::Metrics;
 use crate::document::Document;
 use crate::icons::IconTextures;
+use crate::key_pan;
 use crate::settings::carrier::{BeltTier, Hands, InserterKind, hands};
 use crate::settings::store::{Settings, grid_unit};
 
@@ -58,6 +59,10 @@ use crate::settings::store::{Settings, grid_unit};
 const DELETE_WITHOUT_ASKING: usize = 10;
 /// Pixels of smooth (touchpad) scrolling that make one zoom step.
 const SCROLL_STEP: f32 = 50.0;
+/// The most seconds one frame pans for, so that a slow frame makes no jump.
+const MAX_PAN_DT: f32 = 0.1;
+/// How much faster WASD pans with Shift held.
+const FAST_PAN: f32 = 5.0;
 
 /// The settings that change how the graph looks and moves.
 #[derive(Debug, Clone, Copy)]
@@ -145,6 +150,25 @@ fn snapping(settings: &Settings) -> Grid {
     }
 }
 
+/// The direction WASD pans the graph in: keys held, and keys tapped within this frame.
+/// None with Ctrl, Command or Alt.
+fn pan_direction(input: &egui::InputState) -> Vec2 {
+    let command = |m: egui::Modifiers| m.ctrl || m.command || m.alt;
+    if command(input.modifiers) {
+        return Vec2::ZERO;
+    }
+    key_pan::direction(|wanted| {
+        input.key_down(wanted)
+            || input.events.iter().any(|event| {
+                matches!(
+                    event,
+                    Event::Key { key, pressed: true, repeat: false, modifiers, .. }
+                        if *key == wanted && !command(*modifiers)
+                )
+            })
+    })
+}
+
 /// What the element files draw with.
 struct Scene<'a> {
     brush: Brush<'a>,
@@ -201,6 +225,8 @@ pub struct Canvas {
     textures: IconTextures,
     /// Smooth scrolling not yet turned into zoom steps.
     scrolled: f32,
+    /// Set while WASD pans: the movement in graph units still short of a whole one.
+    pan: Option<Vec2>,
     area: Option<Rect>,
     epoch: u32,
     /// Waiting for the answer to the delete question.
@@ -217,6 +243,7 @@ impl Canvas {
             controller: Controller::default(),
             textures: IconTextures::new(graphics_dir),
             scrolled: 0.0,
+            pan: None,
             area: None,
             epoch: 0,
             confirm_delete: None,
@@ -331,6 +358,7 @@ impl Canvas {
             self.controller = Controller::default();
             self.menu_request = None;
             self.menu = None;
+            self.pan = None;
         }
         self.controller.prune(document.session(), document.annotations());
 
@@ -342,6 +370,7 @@ impl Canvas {
         self.area = Some(area);
 
         let mut changed = false;
+        let panned = self.pan.is_some();
         if enabled && self.confirm_delete.is_none() {
             let hovered = response.contains_pointer();
             let double = response
@@ -349,12 +378,16 @@ impl Canvas {
                 .then(|| response.interact_pointer_pos())
                 .flatten();
             changed = self.input(ui.ctx(), document, &mut view, options, settings, hovered, double);
+        } else {
+            self.pan = None;
         }
         if (view.offset, view.scale) != (offset, scale) {
             document.set_view(view.offset, view.scale);
         }
-        // Comparing with the file is too slow to do while dragging.
-        if changed && !self.controller.busy() {
+        // Comparing with the file is too slow to do while dragging or panning; a pan is
+        // compared once, when it is over.
+        let pan_ended = panned && self.pan.is_none();
+        if pan_ended || (changed && self.pan.is_none() && !self.controller.busy()) {
             document.refresh_dirty();
         }
 
@@ -517,7 +550,38 @@ impl Canvas {
         if let Some(redo) = history {
             changed |= self.step_history(document, redo);
         }
+        if typing {
+            self.pan = None;
+        } else {
+            self.pan_keys(ctx, view, document.session().graph().bounds());
+        }
         changed
+    }
+
+    /// Slides the view while WASD is held, by the time the frame took.
+    fn pan_keys(&mut self, ctx: &egui::Context, view: &mut Viewport, bounds: Bounds) {
+        let (direction, dt, fast) = ctx.input(|i| (pan_direction(i), i.stable_dt, i.modifiers.shift));
+        if direction == Vec2::ZERO {
+            self.pan = None;
+            return;
+        }
+        let speed = if fast { FAST_PAN } else { 1.0 };
+        let delta = key_pan::delta(direction, dt.min(MAX_PAN_DT)) * speed / view.scale;
+        let step = self.pan.unwrap_or_default() + delta;
+        // The offset is in whole graph units; the rest is kept for the next frame.
+        let (x, y) = (step.x as i32, step.y as i32);
+        self.pan = Some(step - Vec2::new(x as f32, y as f32));
+        view.pan(x, y);
+        view.limit(bounds);
+        // Held keys send no events of their own.
+        ctx.request_repaint();
+    }
+
+    /// For when the graph is no longer shown: a pan under way is over.
+    pub fn end_pan(&mut self, document: &mut Document) {
+        if self.pan.take().is_some() {
+            document.refresh_dirty();
+        }
     }
 
     /// Undo or redo; ids that are gone leave the selection.

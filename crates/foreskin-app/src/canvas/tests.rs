@@ -515,3 +515,261 @@ fn undo_and_redo_reach_the_document_through_the_canvas() {
     assert_eq!(document.session().graph().nodes().count(), 1);
     assert!(document.session().graph().node(b).is_some());
 }
+
+/// One canvas over many frames of one context, `fps` of them a second.
+struct Frames {
+    ctx: egui::Context,
+    canvas: Canvas,
+    document: Document,
+    fps: f64,
+    time: f64,
+    enabled: bool,
+    window_focused: bool,
+    text_field: bool,
+}
+
+impl Frames {
+    /// A graph reaching `reach` to each side of the view, which is on its middle.
+    fn new(reach: i32, scale: f32, fps: u32) -> Self {
+        let mut document = Document::new(space_age(), &Settings::default(), false);
+        add_supplier(&mut document, -reach);
+        add_supplier(&mut document, reach);
+        document.track_history(true, false);
+        document.set_view(Point::new(0, 0), scale);
+        let mut frames = Self {
+            ctx: egui::Context::default(),
+            canvas: canvas(),
+            document,
+            fps: f64::from(fps),
+            time: 0.0,
+            enabled: true,
+            window_focused: true,
+            text_field: false,
+        };
+        frames.frame(vec![]);
+        frames
+    }
+
+    fn frame(&mut self, events: Vec<Event>) {
+        self.time += 1.0 / self.fps;
+        let input = egui::RawInput {
+            screen_rect: Some(SCREEN),
+            time: Some(self.time),
+            predicted_dt: (1.0 / self.fps) as f32,
+            focused: self.window_focused,
+            events,
+            ..Default::default()
+        };
+        let mut text = String::new();
+        let mut output = self.ctx.run_ui(input, |ui| {
+            if self.text_field {
+                ui.text_edit_singleline(&mut text).request_focus();
+            }
+            self.canvas
+                .show(ui, &mut self.document, &Settings::default(), self.enabled);
+        });
+        output.textures_delta.clear();
+    }
+
+    /// A frame that ends as the main window ends it.
+    fn window_frame(&mut self, events: Vec<Event>) {
+        self.frame(events);
+        let input = crate::graph_history::edits_possible(&self.ctx);
+        let hold = crate::graph_history::held(&self.ctx);
+        self.document.track_history(input, hold);
+    }
+
+    /// Presses `key` and keeps it down for `frames` frames in all.
+    fn hold(&mut self, key: Key, frames: u32) {
+        self.frame(vec![press(key)]);
+        for _ in 1..frames {
+            self.frame(vec![]);
+        }
+    }
+
+    /// How far the graph has moved on screen.
+    fn moved(&self) -> Vec2 {
+        let (offset, scale) = self.document.view();
+        Vec2::new(offset.x as f32, offset.y as f32) * scale
+    }
+}
+
+fn add_supplier(document: &mut Document, x: i32) {
+    let session = document.session_mut();
+    let item = session.data().items().get("iron-plate").copied().unwrap();
+    let quality = session.data().default_quality();
+    session.create_supplier_node(ItemQualityPair::new(item, quality), Point::new(x, x));
+}
+
+fn key_event(key: Key, pressed: bool, repeat: bool) -> Event {
+    Event::Key {
+        key,
+        physical_key: None,
+        pressed,
+        repeat,
+        modifiers: egui::Modifiers::NONE,
+    }
+}
+
+fn press(key: Key) -> Event {
+    key_event(key, true, false)
+}
+
+fn release(key: Key) -> Event {
+    key_event(key, false, false)
+}
+
+const FAR: i32 = 100_000;
+
+#[test]
+fn a_held_key_pans_every_frame_until_it_is_released() {
+    let mut frames = Frames::new(FAR, 1.0, 60);
+    frames.frame(vec![press(Key::W)]);
+    assert!(frames.moved().y > 0.0, "nothing on the press frame");
+    for _ in 0..10 {
+        let before = frames.moved().y;
+        frames.frame(vec![]);
+        assert!(frames.moved().y > before);
+    }
+    frames.frame(vec![release(Key::W)]);
+    let stopped = frames.moved();
+    frames.frame(vec![]);
+    assert_eq!(frames.moved(), stopped);
+    assert_eq!(stopped.x, 0.0);
+}
+
+#[test]
+fn key_repeats_add_nothing_to_a_pan() {
+    let pan = |repeats: bool| {
+        let mut frames = Frames::new(FAR, 1.0, 60);
+        frames.hold(Key::A, 1);
+        for _ in 0..30 {
+            let repeat = repeats.then(|| key_event(Key::A, true, true));
+            frames.frame(repeat.into_iter().collect());
+        }
+        frames.moved()
+    };
+    assert!(pan(false).x > 0.0);
+    assert_eq!(pan(true), pan(false));
+}
+
+#[test]
+fn panning_speed_is_the_same_at_any_frame_rate_and_zoom() {
+    for fps in [60, 144] {
+        for scale in [0.1, 1.0, 2.0] {
+            let mut frames = Frames::new(FAR, scale, fps);
+            // Half a second.
+            frames.hold(Key::W, fps / 2);
+            let moved = frames.moved().y;
+            assert!((moved - 400.0).abs() <= scale + 0.1, "{fps} fps, {scale}: {moved}");
+        }
+    }
+}
+
+#[test]
+fn shift_pans_faster_and_other_keyboard_users_stop_the_pan() {
+    use egui::Modifiers;
+    let pan = |modifiers: Modifiers, text_field: bool, enabled: bool| {
+        let mut frames = Frames::new(FAR, 1.0, 60);
+        frames.text_field = text_field;
+        frames.enabled = enabled;
+        frames.frame(vec![Event::ModifiersChanged(modifiers), press(Key::S)]);
+        for _ in 0..29 {
+            frames.frame(vec![]);
+        }
+        frames.moved().y
+    };
+    let plain = pan(Modifiers::NONE, false, true);
+    assert!((plain + 400.0).abs() <= 1.1, "{plain}");
+    let fast = pan(Modifiers::SHIFT, false, true);
+    assert!((fast + 2000.0).abs() <= 1.1, "{fast}");
+    for modifiers in [Modifiers::CTRL, Modifiers::COMMAND, Modifiers::ALT] {
+        assert_eq!(pan(modifiers, false, true), 0.0, "{modifiers:?}");
+    }
+    assert_eq!(pan(Modifiers::NONE, true, true), 0.0);
+    assert_eq!(pan(Modifiers::NONE, false, false), 0.0);
+}
+
+#[test]
+fn a_tap_within_one_frame_pans_and_focus_loss_stops_a_pan() {
+    let mut frames = Frames::new(FAR, 1.0, 60);
+    frames.frame(vec![press(Key::D), release(Key::D)]);
+    let tapped = frames.moved();
+    assert!(tapped.x < 0.0);
+    frames.frame(vec![]);
+    assert_eq!(frames.moved(), tapped);
+
+    frames.hold(Key::D, 5);
+    assert!(frames.moved().x < tapped.x);
+    // The release goes to another window.
+    frames.window_focused = false;
+    frames.frame(vec![Event::WindowFocused(false)]);
+    let stopped = frames.moved();
+    frames.frame(vec![]);
+    frames.window_focused = true;
+    frames.frame(vec![Event::WindowFocused(true)]);
+    assert_eq!(frames.moved(), stopped);
+}
+
+#[test]
+fn panning_stays_in_the_graph_bounds() {
+    let mut frames = Frames::new(300, 1.0, 60);
+    let bounds = frames.document.session().graph().bounds();
+    frames.hold(Key::D, 120);
+    let (offset, _) = frames.document.view();
+    assert_eq!(-offset.x, bounds.x + bounds.width);
+}
+
+#[test]
+fn a_held_pan_is_compared_and_made_an_undo_step_once_it_is_over() {
+    #[derive(Debug)]
+    enum End {
+        Release,
+        FocusLoss,
+        Modifier,
+        Disabled,
+    }
+    let count = |d: &Document| d.session().graph().nodes().count();
+    let folder = tempfile::tempdir().unwrap();
+    for end in [End::Release, End::FocusLoss, End::Modifier, End::Disabled] {
+        let mut frames = Frames::new(FAR, 1.0, 60);
+        frames.document.save(folder.path().join("graph.fjson")).unwrap();
+        assert!(!frames.document.dirty());
+
+        frames.window_frame(vec![press(Key::W)]);
+        // Two edits, frames apart.
+        for x in [0, 500] {
+            add_supplier(&mut frames.document, x);
+            frames.window_frame(vec![key_event(Key::W, true, true)]);
+        }
+        assert!(frames.moved().y > 0.0);
+        // A comparison with the file would have seen the view and the nodes.
+        assert!(!frames.document.dirty(), "{end:?}");
+
+        match end {
+            End::Release => frames.window_frame(vec![release(Key::W)]),
+            End::FocusLoss => {
+                frames.window_focused = false;
+                frames.window_frame(vec![Event::WindowFocused(false)]);
+            }
+            End::Modifier => frames.window_frame(vec![Event::ModifiersChanged(egui::Modifiers::COMMAND)]),
+            End::Disabled => {
+                frames.enabled = false;
+                frames.window_frame(vec![]);
+            }
+        }
+        assert!(frames.document.dirty(), "{end:?}");
+        // With Ctrl or a dialog the key is still down; the step waits for it.
+        if matches!(end, End::Modifier | End::Disabled) {
+            frames.window_frame(vec![release(Key::W)]);
+        }
+
+        // The step of the pan was taken when it ended: this is one of its own.
+        add_supplier(&mut frames.document, 900);
+        assert!(frames.document.undo());
+        assert_eq!(count(&frames.document), 4, "{end:?}");
+        // The two made while panning are one step: no snapshot in between.
+        assert!(frames.document.undo());
+        assert_eq!(count(&frames.document), 2, "{end:?}");
+    }
+}

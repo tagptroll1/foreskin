@@ -48,8 +48,8 @@ impl Controller {
         }
     }
 
-    /// Arrow keys move the selection, WASD the view, Escape stops "Add Shape". `false` if
-    /// nothing that is saved can have changed.
+    /// Arrow keys move the selection, Escape stops "Add Shape". `false` if nothing that is
+    /// saved can have changed. WASD pans while held, which the canvas does itself.
     pub fn key(&mut self, target: &mut Target, key: Key, shift: bool) -> bool {
         if key == Key::Escape && self.annotations.drawing {
             self.annotations.drawing = false;
@@ -59,22 +59,11 @@ impl Controller {
             return false;
         }
         let unit = move_unit(target.grid.unit, target.major, shift);
-        let pan = (10.0 / target.view.scale) as i32 * if shift { 5 } else { 1 };
         let offset = match key {
             Key::ArrowLeft => Point::new(-unit, 0),
             Key::ArrowRight => Point::new(unit, 0),
             Key::ArrowUp => Point::new(0, -unit),
             Key::ArrowDown => Point::new(0, unit),
-            Key::W | Key::A | Key::S | Key::D => {
-                match key {
-                    Key::W => target.view.pan(0, pan),
-                    Key::A => target.view.pan(pan, 0),
-                    Key::S => target.view.pan(0, -pan),
-                    _ => target.view.pan(-pan, 0),
-                }
-                target.view.limit(target.session.graph().bounds());
-                return true;
-            }
             _ => return false,
         };
         let selected: Vec<NodeId> = self.selected.iter().copied().collect();
