@@ -236,6 +236,58 @@ fn beacons_take_the_values_of_the_inputs() {
 }
 
 #[test]
+fn drills_and_pumpjacks_take_beacons() {
+    let mut s = session();
+    let beacon = s.data().beacons().get("beacon").copied().unwrap();
+    let speed = module(s.data(), "speed-module");
+    for (recipe, machine) in [
+        ("§§r:e:crude-oil", "pumpjack"),
+        ("§§r:e:iron-ore", "electric-mining-drill"),
+    ] {
+        let mut editor = open(&mut s, recipe);
+        let machine = entity(s.data(), machine);
+        editor.apply(&mut s, RecipeCommand::Assembler(machine));
+        s.clear_assembler_modules(&[editor.node]);
+        let offered = options::beacons(s.data(), node(&s, &editor), editor.selected_quality());
+        assert!(offered.iter().any(|c| c.value == beacon));
+
+        editor.apply(&mut s, RecipeCommand::Beacon(beacon));
+        let modules = options::beacon_module_options(s.data(), node(&s, &editor));
+        assert!(modules.iter().any(|c| c.value == speed));
+
+        let multipliers = |s: &Session, editor: &RecipeEditor| {
+            let node = node(s, editor);
+            (
+                node.speed_multiplier(s.data(), 1.0),
+                node.consumption_multiplier(s.data()),
+            )
+        };
+        let before = multipliers(&s, &editor);
+        editor.apply(&mut s, RecipeCommand::FillModules(ModuleTarget::Beacon, speed));
+        editor.apply(&mut s, RecipeCommand::BeaconCount(8.0));
+        let after = multipliers(&s, &editor);
+        assert!(after.0 > before.0 && after.1 > before.1, "{before:?} {after:?}");
+    }
+}
+
+#[test]
+fn machines_without_module_effects_take_no_beacons() {
+    let mut s = session();
+    for (recipe, machine) in [
+        ("§§r:e:iron-ore", "burner-mining-drill"),
+        ("§§r:e:water", "offshore-pump"),
+    ] {
+        let mut editor = open(&mut s, recipe);
+        let machine = entity(s.data(), machine);
+        editor.apply(&mut s, RecipeCommand::Assembler(machine));
+        assert_eq!(node(&s, &editor).assembler(), machine);
+        let offered = options::beacons(s.data(), node(&s, &editor), editor.selected_quality());
+        assert!(offered.is_empty());
+        assert!(!options::shows_beacon_modules(s.data(), node(&s, &editor)));
+    }
+}
+
+#[test]
 fn counts_priority_and_key_node() {
     let mut s = session();
     let mut editor = open(&mut s, "iron-gear-wheel");

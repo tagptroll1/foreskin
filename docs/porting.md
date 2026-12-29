@@ -277,6 +277,9 @@ without GDI+.
   "Machines/Beacon:" instead of "/Assembler:". It shows `1 / beacons_per_assembler` (0 if that is
   0) and stores `1 / value` (0 for 0). Only `beacons_per_assembler` is saved, so the file format
   is unchanged. Stacking beacons keep "/Assembler:".
+- Deliberate divergence: extraction recipes take beacon modules, so pumpjacks and mining drills
+  offer beacons as in the game (Foreman 2.0 gives these recipes assembler modules only). A
+  machine that accepts no module effects (burner mining drill) offers no beacons.
 - Importing a recipe or plant process naming an item that was never imported returns
   `ImportError` before anything is created.
 - FOIC write truncates an existing file. C# opens with `FileMode.OpenOrCreate`, so rewriting a

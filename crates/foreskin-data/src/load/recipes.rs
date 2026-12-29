@@ -65,10 +65,12 @@ impl Loader<'_> {
         self.cache[module].recipes.insert(recipe);
     }
 
-    /// Generated recipes take every module; the assembler sorts out which ones apply.
+    /// Generated recipes take every module, also in beacons (the game allows them on mining
+    /// drills and pumpjacks); the machine and the beacon sort out which ones apply.
     pub(super) fn link_all_modules(&mut self, recipe: RecipeId) {
         for module in self.module_ids() {
             self.link_assembler_module(recipe, module);
+            self.cache[recipe].beacon_modules.insert(module);
         }
     }
 

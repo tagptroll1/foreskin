@@ -80,9 +80,15 @@ fn assembler_module_ids(data: &DataCache, node: &RecipeNode) -> Vec<ModuleId> {
     by_name(data, modules)
 }
 
+/// A machine that takes no module effects (burner mining drill) gains nothing from beacons,
+/// whatever its prototype says.
+fn takes_beacons(data: &DataCache, node: &RecipeNode) -> bool {
+    let assembler = &data[node.assembler()];
+    !assembler.modules.is_empty() && assembler.assembler().is_some_and(|a| a.allow_beacons)
+}
+
 fn beacon_module_ids(data: &DataCache, node: &RecipeNode) -> Vec<ModuleId> {
-    let allowed = data[node.assembler()].assembler().is_some_and(|a| a.allow_beacons);
-    let Some(beacon) = node.beacon().filter(|_| allowed) else {
+    let Some(beacon) = node.beacon().filter(|_| takes_beacons(data, node)) else {
         return Vec::new();
     };
     let modules = data[node.recipe().recipe]
@@ -150,7 +156,7 @@ pub fn selected_beacon_modules(data: &DataCache, node: &RecipeNode) -> Vec<Choic
 
 /// Beacons that take some module of the recipe; none if the assembler takes no beacons.
 pub fn beacons(data: &DataCache, node: &RecipeNode, quality: QualityId) -> Vec<Choice<EntityId>> {
-    if !data[node.assembler()].assembler().is_some_and(|a| a.allow_beacons) {
+    if !takes_beacons(data, node) {
         return Vec::new();
     }
     let recipe = &data[node.recipe().recipe];

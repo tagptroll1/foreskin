@@ -251,6 +251,15 @@ fn vanilla_electronic_circuit_values() {
 }
 
 #[test]
+fn vanilla_extraction_recipes_take_beacon_modules() {
+    let cache = vanilla();
+    let speed = cache.modules().get("speed-module").copied().unwrap();
+    for name in ["§§r:e:crude-oil", "§§r:e:iron-ore"] {
+        assert!(cache[recipe(cache, name)].beacon_modules.contains(speed), "{name}");
+    }
+}
+
+#[test]
 fn vanilla_generated_recipes() {
     let cache = vanilla();
     let normal = cache.default_quality();
