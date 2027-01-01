@@ -112,6 +112,8 @@ pub struct MainWindow {
     messages: VecDeque<Message>,
     updates: update::Updates,
     confirm: Option<(SavePrompt, Action)>,
+    /// A Save As target that exists, until the user says whether to replace it.
+    overwrite: Option<PathBuf>,
     paused: bool,
     title: String,
     started: bool,
@@ -148,6 +150,7 @@ impl MainWindow {
             selection: None,
             messages: VecDeque::new(),
             confirm: None,
+            overwrite: None,
             paused: false,
             title: String::new(),
             started: false,
@@ -161,6 +164,7 @@ impl MainWindow {
             || self.comparison.is_some()
             || self.selection.is_some()
             || self.confirm.is_some()
+            || self.overwrite.is_some()
             || !self.messages.is_empty()
             || self.settings_window.is_some()
             || self.summary.is_some()
@@ -356,7 +360,17 @@ impl MainWindow {
         }
         let chosen = self.dialog().set_file_name("Flowchart.fjson").save_file();
         if let Some(path) = chosen {
-            self.save_to(document::with_extension(path));
+            self.save_chosen(path);
+        }
+    }
+
+    /// Saves to the path the save dialog returned, or asks first.
+    fn save_chosen(&mut self, chosen: PathBuf) {
+        let target = document::with_extension(chosen.clone());
+        if document::needs_overwrite_question(&chosen, &target) {
+            self.overwrite = Some(target);
+        } else {
+            self.save_to(target);
         }
     }
 

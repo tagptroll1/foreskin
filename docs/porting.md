@@ -343,6 +343,8 @@ without GDI+.
 - "Help / Git repo" opens the Foreskin repository.
 - File dialogs start in the folder of `LastSaveFileLocation`, else `<data dir>/Saved Graphs`, and
   only list `.fjson` (no old `.json` files).
+- "Save As" asks itself before replacing a file when the app, not the dialog, added `.fjson` (C#:
+  the dialog completes the name and asks).
 - "Export Image" starts in `<data dir>/Exported Graphs` (C#: next to the executable).
 - The top bar is always dark, whatever `FlagDarkMode` says.
 - The log is `<data dir>/foreskin.log`, with UTC times.

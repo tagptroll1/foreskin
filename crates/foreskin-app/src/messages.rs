@@ -14,6 +14,10 @@ pub const DEFAULT_PRESET_REMOVED: &str =
 pub const UPDATE_CHECK_FAILED: &str = "Could not check for updates. See log for more details";
 pub const START_FAILED: &str = "Could not start the new version. See log for more details";
 
+pub fn overwrite(file_name: &str) -> String {
+    format!("{file_name} already exists.\nDo you wish to replace it?")
+}
+
 /// `current` is shown in the tag format, like the version label.
 pub fn up_to_date(current: foreskin_update::Version) -> String {
     format!("Foreskin {current} is up to date.")
