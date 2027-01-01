@@ -606,6 +606,86 @@ fn a_plan_changed_outside_the_builder_clears_the_history() {
 }
 
 #[test]
+fn a_panel_edit_is_an_undo_step_and_keeps_the_earlier_ones() {
+    let (mut planner, mut plan) = setup();
+    let a = plan.place(SITE, furnace(0, Some("iron-plate"))).unwrap();
+    let b = plan.place(SITE, furnace(2, Some("iron-plate"))).unwrap();
+    edited(&mut planner, &mut plan, 9);
+    planner.selection = vec![a, b];
+    planner.history_step(&mut edit(&mut plan), |planner, edit| planner.group(edit, None));
+    // The next frame's `handle`.
+    planner.history_sync(&plan);
+
+    assert!(planner.undo(&mut plan));
+    assert!(plan.blocks("nauvis").is_empty());
+    assert_eq!(xs(&plan), [0, 5, 0, 2, 9]);
+    assert!(planner.undo(&mut plan));
+    assert_eq!(xs(&plan), [0, 5, 0, 2]);
+    assert!(planner.redo(&mut plan));
+    assert_eq!(xs(&plan), [0, 5, 0, 2, 9]);
+    assert!(planner.redo(&mut plan));
+    assert_eq!(plan.blocks("nauvis")[0].members, [a, b]);
+}
+
+#[test]
+fn a_refused_panel_edit_adds_no_step() {
+    let (mut planner, mut plan) = setup();
+    let a = plan.place(SITE, furnace(0, Some("iron-plate"))).unwrap();
+    let b = plan.place(SITE, furnace(2, Some("copper-plate"))).unwrap();
+    edited(&mut planner, &mut plan, 9);
+    edited(&mut planner, &mut plan, 12);
+    assert!(planner.undo(&mut plan));
+    planner.selection = vec![a, b];
+    planner.history_step(&mut edit(&mut plan), |planner, edit| planner.group(edit, None));
+    planner.history_sync(&plan);
+
+    assert!(planner.redo(&mut plan));
+    assert_eq!(xs(&plan), [0, 5, 0, 2, 9, 12]);
+    assert!(planner.undo(&mut plan));
+    assert!(planner.undo(&mut plan));
+    assert_eq!(xs(&plan), [0, 5, 0, 2]);
+    assert!(!planner.undo(&mut plan));
+}
+
+#[test]
+fn a_panel_write_of_the_same_value_keeps_the_redo_steps() {
+    let (mut planner, mut plan) = setup();
+    let id = plan.place(SITE, furnace(0, Some("iron-plate"))).unwrap();
+    edited(&mut planner, &mut plan, 9);
+    edited(&mut planner, &mut plan, 12);
+    assert!(planner.undo(&mut plan));
+    planner.history_step(&mut edit(&mut plan), |_, edit| {
+        let recipe = Some("iron-plate".to_owned());
+        edit.apply(|plan, site| plan.set_recipe(site.surface, id, recipe))
+            .is_ok()
+    });
+    planner.history_sync(&plan);
+
+    assert!(planner.redo(&mut plan));
+    assert_eq!(xs(&plan), [0, 5, 0, 9, 12]);
+    assert!(planner.undo(&mut plan));
+    assert!(planner.undo(&mut plan));
+    assert_eq!(xs(&plan), [0, 5, 0]);
+    assert!(!planner.undo(&mut plan));
+}
+
+#[test]
+fn clearing_a_recipe_from_the_panel_is_undone_by_one_undo() {
+    let (mut planner, mut plan) = setup();
+    let id = plan.place(SITE, furnace(0, Some("iron-plate"))).unwrap();
+    planner.history_step(&mut edit(&mut plan), |_, edit| {
+        edit.apply(|plan, site| plan.set_recipe(site.surface, id, None)).is_ok()
+    });
+    planner.history_sync(&plan);
+    let recipe = |plan: &Plan| plan.entity("nauvis", id).unwrap().recipe.clone();
+    assert_eq!(recipe(&plan), None);
+
+    assert!(planner.undo(&mut plan));
+    assert_eq!(recipe(&plan).as_deref(), Some("iron-plate"));
+    assert!(!planner.undo(&mut plan));
+}
+
+#[test]
 fn reset_clears_the_history() {
     let (mut planner, mut plan) = setup();
     planner.history_sync(&plan);

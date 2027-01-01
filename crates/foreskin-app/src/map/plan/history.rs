@@ -2,7 +2,7 @@
 
 use foreskin_map::plan::Plan;
 
-use super::Planner;
+use super::{Edit, Planner};
 
 pub(super) use crate::history::History;
 
@@ -15,6 +15,17 @@ impl Planner {
     /// The plan was edited by the builder.
     pub(super) fn history_commit(&mut self, plan: &Plan) {
         self.history.commit(plan);
+    }
+
+    /// An edit made outside `handle`, such as from the Build panel: one undo step if `run` changed the plan.
+    /// Left unrecorded, the next `history_sync` would take it for an outside change and clear the history.
+    pub(super) fn history_step(&mut self, edit: &mut Edit<'_>, run: impl FnOnce(&mut Self, &mut Edit<'_>) -> bool) {
+        self.history_sync(edit.plan);
+        // A control reports a write even when it writes the value already there; committing that
+        // would drop the redo steps and add a step that undoes nothing.
+        if run(self, edit) && self.history.seen() != Some(&*edit.plan) {
+            self.history_commit(edit.plan);
+        }
     }
 
     /// Edits until `history_end_group` are one undo step.
