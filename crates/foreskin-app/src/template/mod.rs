@@ -79,6 +79,17 @@ impl TemplateEditor {
         self.open
     }
 
+    /// A closed editor keeps a dirty session whose changes were already discarded.
+    pub fn has_unsaved(&self) -> bool {
+        self.open && self.session.is_dirty()
+    }
+
+    #[cfg(test)]
+    pub fn open_with_changes(&mut self) {
+        self.open = true;
+        self.session.name = "Smelting".into();
+    }
+
     /// The Templates button: opens the editor, or asks to close it.
     pub fn toggle(&mut self) {
         if self.open {
@@ -273,4 +284,26 @@ fn yes_no(ctx: &egui::Context, id: &'static str, text: &str) -> Option<bool> {
     });
     let dismissed = response.should_close().then_some(false);
     response.inner.or(dismissed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unsaved_only_while_open_with_changes() {
+        let mut editor = TemplateEditor::default();
+        assert!(!editor.has_unsaved());
+        editor.toggle();
+        assert!(!editor.has_unsaved());
+        editor.session.name = "Smelting".into();
+        assert!(editor.has_unsaved());
+
+        // Close, then "Yes" to discarding: the session stays dirty.
+        editor.toggle();
+        let change = editor.session.answer(true).expect("closing asks first");
+        editor.apply(change);
+        assert!(editor.session.is_dirty());
+        assert!(!editor.has_unsaved());
+    }
 }

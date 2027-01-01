@@ -1,6 +1,7 @@
 //! The main window (`MainForm`): the top bar, the graph canvas, the file flows and the modal
 //! windows.
 
+mod exit;
 mod export;
 mod map_view;
 mod modals;
@@ -77,6 +78,11 @@ impl Action {
             self,
             Self::New | Self::Load | Self::Quit | Self::Restart | Self::RunInstaller
         )
+    }
+
+    /// Whether the app closes, which loses everything unsaved.
+    pub fn exits(self) -> bool {
+        matches!(self, Self::Quit | Self::Restart | Self::RunInstaller)
     }
 }
 
@@ -173,26 +179,35 @@ impl MainWindow {
     }
 
     fn request(&mut self, ctx: &egui::Context, action: Action) {
-        let prompt = self.document.as_ref().and_then(Document::save_prompt);
-        match prompt {
-            Some(prompt) if action.discards_graph() => self.confirm = Some((prompt, action)),
-            _ => self.perform(ctx, action),
-        }
+        self.proceed(ctx, action, None);
     }
 
     fn answer(&mut self, ctx: &egui::Context, answer: Answer) {
-        let Some((_, action)) = self.confirm.take() else {
+        let Some((prompt, action)) = self.confirm.take() else {
             return;
         };
         match document::decide(answer) {
-            Decision::Proceed => self.perform(ctx, action),
+            Decision::Proceed => self.proceed(ctx, action, Some(prompt)),
             Decision::SaveThenProceed => {
                 if self.save_current() {
-                    self.perform(ctx, action);
+                    self.proceed(ctx, action, Some(prompt));
                 }
             }
             Decision::Abort => {}
         }
+    }
+
+    /// Asks what is still to be asked, else performs `action`.
+    fn proceed(&mut self, ctx: &egui::Context, action: Action, answered: Option<SavePrompt>) {
+        match self.next_prompt(action, answered) {
+            Some(prompt) => self.confirm = Some((prompt, action)),
+            None => self.perform(ctx, action),
+        }
+    }
+
+    fn next_prompt(&self, action: Action, answered: Option<SavePrompt>) -> Option<SavePrompt> {
+        let graph = self.document.as_ref().and_then(Document::save_prompt);
+        exit::next_prompt(graph, self.map.view.has_unsaved_template(), action, answered)
     }
 
     fn perform(&mut self, ctx: &egui::Context, action: Action) {
@@ -549,7 +564,7 @@ impl MainWindow {
         if self.closing || !ctx.input(|i| i.viewport().close_requested()) {
             return;
         }
-        if let Some(prompt) = self.document.as_ref().and_then(Document::save_prompt) {
+        if let Some(prompt) = self.next_prompt(Action::Quit, None) {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             self.confirm = Some((prompt, Action::Quit));
         }
