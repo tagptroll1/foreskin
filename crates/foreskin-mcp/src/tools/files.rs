@@ -60,7 +60,7 @@ pub(super) fn open_graph(server: &mut Server, args: Args) -> ToolResult {
         }
         Err(error) => warnings.push(format!("Could not compare preset '{name}': {error}")),
     }
-    let data = server.data_for(&preset)?;
+    let data = server.data_beside_graph(&preset)?;
     let mut document = Document::open(data, &server.settings, false, path.clone(), &saved)
         .map_err(|error| format!("Error loading file '{}': {error:#}", path.display()))?;
     warnings.extend(document.take_plan_warning());
