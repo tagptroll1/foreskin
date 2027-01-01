@@ -215,6 +215,46 @@ fn save_and_open_round_trip() {
 }
 
 #[test]
+fn failed_open_keeps_the_open_graph() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut client = Client::start();
+    gear_graph(&mut client);
+    let target = dir.path().join("good.fjson");
+    let saved = client.ok("save_graph", json!({"path": target.to_str().unwrap()}));
+    let good = saved["path"].as_str().unwrap();
+
+    // Parses, but names an item the save does not include.
+    let mut file: Value = serde_json::from_str(&std::fs::read_to_string(good).unwrap()).unwrap();
+    let nodes = file["ProductionGraph"]["Nodes"].as_array_mut().unwrap();
+    let supplier = nodes.iter_mut().find(|node| node["Item"] == "iron-plate").unwrap();
+    supplier["Item"] = json!("no-such-item");
+    let bad = dir.path().join("bad.fjson");
+    std::fs::write(&bad, file.to_string()).unwrap();
+
+    // Unsaved, and the graph is still one of new_graph, whose data counts as pristine.
+    client.add(json!({"kind": "supplier", "item": "copper-plate"}));
+    let before = client.ok("get_graph", json!({}));
+
+    let error = client.error("open_graph", json!({"path": bad.to_str().unwrap()}));
+    assert!(error.contains("no-such-item"), "{error}");
+    assert_eq!(client.ok("get_graph", json!({})), before);
+
+    assert_eq!(client.ok("open_graph", json!({"path": good}))["nodes"], 3);
+}
+
+#[test]
+fn new_graph_reuses_the_data_of_a_pristine_graph() {
+    let mut client = Client::start();
+    gear_graph(&mut client);
+    let load = client.ok("perf_stats", json!({}))["last_preset_load"].clone();
+    assert!(load.is_object(), "{load}");
+
+    client.ok("new_graph", json!({"preset": DEFAULT_PRESET}));
+    // Another load would have taken another time.
+    assert_eq!(client.ok("perf_stats", json!({}))["last_preset_load"], load);
+}
+
+#[test]
 fn tool_errors_keep_the_server_working() {
     let mut client = Client::start();
     let error = client.error("get_graph", json!({}));
