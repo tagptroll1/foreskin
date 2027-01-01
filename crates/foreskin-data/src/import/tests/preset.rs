@@ -167,7 +167,14 @@ impl Setup {
     fn preset_file(&self, extension: &str) -> PathBuf {
         self.tree.join(&format!("presets/My preset 2.0{extension}"))
     }
+
+    /// Which of `.pjson`, `.json` and `.dat` exist.
+    fn preset_files_exist(&self) -> [bool; 3] {
+        PRESET_EXTENSIONS.map(|extension| self.preset_file(extension).exists())
+    }
 }
+
+const PRESET_EXTENSIONS: [&str; 3] = [".pjson", ".json", ".dat"];
 
 #[derive(Default)]
 struct Observer {
@@ -175,6 +182,7 @@ struct Observer {
     keep_missing: bool,
     asked: Option<MissingIcons>,
     cancel_at_icons: Option<CancelToken>,
+    cancel_at_question: Option<CancelToken>,
 }
 
 impl ImportObserver for Observer {
@@ -187,6 +195,9 @@ impl ImportObserver for Observer {
 
     fn confirm_missing_icons(&mut self, missing: MissingIcons) -> bool {
         self.asked = Some(missing);
+        if let Some(cancel) = &self.cancel_at_question {
+            cancel.cancel();
+        }
         self.keep_missing
     }
 }
@@ -336,7 +347,7 @@ fn cancelling_a_run_cleans_up_silently() {
 }
 
 #[test]
-fn cancelling_the_icons_writes_no_cache() {
+fn cancelling_the_icons_writes_no_preset() {
     let setup = Setup::new("iconcancel");
     let cancel = CancelToken::new();
     let mut observer = Observer {
@@ -346,9 +357,64 @@ fn cancelling_the_icons_writes_no_cache() {
     let result = import_preset(&setup.request, &setup.good(), &cancel, &mut observer);
     assert!(matches!(result, Err(ImportError::Cancelled)));
     setup.assert_cleaned();
-    assert!(!setup.preset_file(".dat").exists());
-    // As in Foreman, the data files stay.
-    assert!(setup.preset_file(".pjson").is_file());
+    assert_eq!(setup.preset_files_exist(), [false; 3]);
+}
+
+#[test]
+fn an_unfinished_import_leaves_the_existing_preset_untouched() {
+    let setup = Setup::new("untouched");
+    fs::create_dir_all(&setup.request.presets_dir).unwrap();
+    let old = PRESET_EXTENSIONS.map(|extension| format!("old {extension}").into_bytes());
+    for (extension, contents) in PRESET_EXTENSIONS.iter().zip(&old) {
+        fs::write(setup.preset_file(extension), contents).unwrap();
+    }
+    let read = || PRESET_EXTENSIONS.map(|extension| fs::read(setup.preset_file(extension)).unwrap());
+    let import = |cancel: &CancelToken, observer: &mut Observer| {
+        let result = import_preset(&setup.request, &setup.good(), cancel, observer);
+        setup.assert_cleaned();
+        result
+    };
+
+    let cancel = CancelToken::new();
+    let mut observer = Observer {
+        cancel_at_icons: Some(cancel.clone()),
+        ..Observer::default()
+    };
+    assert!(matches!(import(&cancel, &mut observer), Err(ImportError::Cancelled)));
+    assert_eq!(read(), old);
+
+    let mod_dir = setup.mods().join("TestMod_1.0.0");
+    let moved = setup.tree.join("TestMod_1.0.0");
+    fs::rename(&mod_dir, &moved).unwrap();
+    let result = import(&CancelToken::new(), &mut Observer::default());
+    assert!(matches!(result, Err(ImportError::ModInconsistency)));
+    assert_eq!(read(), old);
+    fs::rename(&moved, &mod_dir).unwrap();
+
+    let image = mod_dir.join("graphics/plate.png");
+    fs::remove_file(&image).unwrap();
+    let result = import(&CancelToken::new(), &mut Observer::default());
+    assert!(matches!(result, Err(ImportError::MissingIconsDeclined)));
+    assert_eq!(read(), old);
+
+    // A cancel while the question is open wins over "Yes".
+    let cancel = CancelToken::new();
+    let mut observer = Observer {
+        keep_missing: true,
+        cancel_at_question: Some(cancel.clone()),
+        ..Observer::default()
+    };
+    assert!(matches!(import(&cancel, &mut observer), Err(ImportError::Cancelled)));
+    assert_eq!(read(), old);
+
+    setup.tree.write(
+        "game/mods/TestMod_1.0.0/graphics/plate.png",
+        png(&solid(64, 64, [200, 100, 50, 255])),
+    );
+    import(&CancelToken::new(), &mut Observer::default()).unwrap();
+    for (new, old) in read().iter().zip(&old) {
+        assert_ne!(new, old);
+    }
 }
 
 #[test]
@@ -365,6 +431,7 @@ fn missing_icons_are_confirmed_by_the_user() {
     fs::remove_file(setup.mods().join("TestMod_1.0.0/graphics/plate.png")).unwrap();
     let error = fail(&setup, &setup.good());
     assert!(matches!(error, ImportError::MissingIconsDeclined));
+    assert_eq!(setup.preset_files_exist(), [false; 3]);
 
     let mut observer = Observer {
         keep_missing: true,
@@ -374,7 +441,7 @@ fn missing_icons_are_confirmed_by_the_user() {
     let missing = observer.asked.unwrap();
     assert_eq!(missing, MissingIcons { failed: 1, total: 1 });
     assert!(missing.message().starts_with("1/1 images that were processed"));
-    assert!(setup.preset_file(".dat").is_file());
+    assert_eq!(setup.preset_files_exist(), [true; 3]);
     setup.assert_cleaned();
 }
 
