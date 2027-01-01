@@ -114,6 +114,15 @@ impl Plan {
         cut
     }
 
+    /// The graph nodes were numbered again: `new_id` gives a node's new id from its old one,
+    /// and a tie to a node without one is cut. All at once, as old and new ids overlap.
+    pub fn renumber_nodes(&mut self, new_id: impl Fn(u32) -> Option<u32>) {
+        let blocks = self.surfaces.values_mut().flat_map(|surface| &mut surface.blocks);
+        for block in blocks {
+            block.graph_node = block.graph_node.and_then(&new_id);
+        }
+    }
+
     /// Where a graph node is placed, if it is.
     pub fn block_for_node(&self, node: u32) -> Option<(&str, &Block)> {
         for (name, surface) in &self.surfaces {
@@ -250,6 +259,35 @@ mod tests {
         assert_eq!(plan.unlink_node(7), 0);
         plan.delete("nauvis", &[b]).unwrap();
         assert!(plan.surfaces.is_empty());
+    }
+
+    #[test]
+    fn renumbering_nodes_moves_every_tie_once() {
+        let mut plan = Plan::default();
+        // Blocks on two surfaces, tied to 1, 2, a node that is gone and none.
+        let ties = [
+            ("nauvis", Some(1)),
+            ("vulcanus", Some(2)),
+            ("nauvis", Some(9)),
+            ("nauvis", None),
+        ];
+        let mut blocks = Vec::new();
+        for (x, (surface, node)) in (0..).step_by(4).zip(ties) {
+            let site = Site { surface, map: None };
+            let machine = furnace(&mut plan, site, x, Some("iron-plate"));
+            let block = plan.group(surface, &[machine], "Stone furnace", &io()).unwrap();
+            plan.set_graph_node(surface, block, node).unwrap();
+            blocks.push((surface, block));
+        }
+
+        plan.renumber_nodes(|old| match old {
+            1 => Some(0),
+            2 => Some(1),
+            _ => None,
+        });
+        let tie = |&(surface, id): &(&str, BlockId)| plan.block(surface, id).unwrap().graph_node;
+        let after: Vec<_> = blocks.iter().map(tie).collect();
+        assert_eq!(after, [Some(0), Some(1), None, None]);
     }
 
     #[test]

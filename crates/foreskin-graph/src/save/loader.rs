@@ -29,6 +29,9 @@ pub enum LoadError {
 pub struct Batch {
     pub nodes: Vec<NodeId>,
     pub links: Vec<LinkId>,
+    /// The id each created node has in the document, to its new one, so that what refers to
+    /// nodes from outside the graph can follow them.
+    pub ids: HashMap<i32, NodeId>,
 }
 
 impl Batch {
@@ -166,13 +169,13 @@ struct Loader<'a> {
 
 impl Loader<'_> {
     fn run(&mut self, document: &GraphDocument) -> Result<(), LoadError> {
-        let mut ids = HashMap::new();
         for node in &document.nodes {
             if let Some(id) = self.node(node)? {
-                ids.insert(node.node_id, id);
+                self.batch.ids.insert(node.node_id, id);
             }
         }
         for link in &document.links {
+            let ids = &self.batch.ids;
             let (Some(&supplier), Some(&consumer)) = (ids.get(&link.supplier_id), ids.get(&link.consumer_id)) else {
                 continue;
             };
