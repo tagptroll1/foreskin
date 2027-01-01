@@ -19,6 +19,7 @@ pub mod map;
 pub mod messages;
 pub mod paths;
 pub mod presets;
+mod safe_write;
 pub mod settings;
 pub mod summary;
 pub mod template;

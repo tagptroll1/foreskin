@@ -9,6 +9,7 @@ use foreskin_graph::selectors::{AssemblerStyle, ModuleStyle};
 use serde::{Deserialize, Serialize};
 
 use super::carrier::{BeltTier, InserterKind};
+use crate::safe_write;
 
 /// The entries of the gridline dropdowns after "none".
 pub const GRIDLINE_STEPS: i32 = 11;
@@ -280,7 +281,8 @@ impl SettingsStore {
         if let Some(dir) = self.path.parent() {
             fs::create_dir_all(dir)?;
         }
-        fs::write(&self.path, serde_json::to_string_pretty(&self.values)?)?;
+        let json = serde_json::to_string_pretty(&self.values)?;
+        safe_write::write(&self.path, json.as_bytes())?;
         Ok(())
     }
 }

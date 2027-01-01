@@ -65,6 +65,9 @@ connected-component split as `Models/Solver/*.cs`. Treat non-optimal status as "
   shared by all graphs.
 - Settings: one serde struct with the same settings and defaults as
   `Properties/Settings.settings`, saved on change.
+- Graph, plan and settings files are written to a temporary file beside the target and renamed
+  over it, with an in-place write only when that temporary file cannot be created for a reason
+  other than a full disk or quota.
 - Map cache: `data_dir/maps/<save file stem>.fmapdata`, zstd-compressed serde JSON holding a
   format number (2), the save's path and modified time, and the snapshot. Used until Refresh, whatever the
   save's modified time (only format and path must match). Entity prototypes carry belt, inserter, beacon (supply distance, module slots,
