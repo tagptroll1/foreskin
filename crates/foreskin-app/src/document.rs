@@ -48,6 +48,12 @@ pub fn with_extension(path: PathBuf) -> PathBuf {
     name.into()
 }
 
+/// Whether Save As has to ask before writing `target`: the save dialog only confirms replacing
+/// the name it returned, `chosen`.
+pub fn needs_overwrite_question(chosen: &Path, target: &Path) -> bool {
+    chosen != target && target.exists()
+}
+
 /// What has to be asked before the graph is thrown away.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SavePrompt {
@@ -428,6 +434,18 @@ mod tests {
         assert_eq!(with_extension("a".into()), PathBuf::from("a.fjson"));
         assert_eq!(with_extension("a.v2".into()), PathBuf::from("a.v2.fjson"));
         assert_eq!(with_extension("a.FJSON".into()), PathBuf::from("a.FJSON"));
+    }
+
+    #[test]
+    fn overwrite_is_asked_only_for_a_completed_name_that_exists() {
+        let dir = tempfile::tempdir().unwrap();
+        let chosen = dir.path().join("base");
+        let target = with_extension(chosen.clone());
+        assert!(!needs_overwrite_question(&chosen, &target));
+
+        fs::write(&target, "").unwrap();
+        assert!(needs_overwrite_question(&chosen, &target));
+        assert!(!needs_overwrite_question(&target, &target));
     }
 
     #[test]
