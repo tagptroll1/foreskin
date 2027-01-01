@@ -46,11 +46,18 @@ pub fn after_import(current: &str, imported: &str) -> AfterImport {
     }
 }
 
-/// The name an imported preset is listed under (an overwrite keeps the old file name's case).
+/// The name an imported preset is listed under.
 pub fn listed_name(presets: &[Preset], imported: &str) -> String {
-    let same = |p: &&Preset| p.name.to_uppercase() == imported.to_uppercase();
-    let found = presets.iter().find(same);
-    found.map_or_else(|| imported.to_string(), |p| p.name.clone())
+    resolve_name(imported, presets.iter().map(|p| p.name.as_str()))
+}
+
+/// Names differing only in case are one preset, but not one file on every system: the existing
+/// spelling is used, an exact one first.
+fn resolve_name<'a>(typed: &str, existing: impl Iterator<Item = &'a str>) -> String {
+    let upper = typed.to_uppercase();
+    let mut same = existing.filter(|n| n.to_uppercase() == upper).peekable();
+    let first = same.peek().copied();
+    same.find(|n| *n == typed).or(first).unwrap_or(typed).to_string()
 }
 
 pub const SWITCH_QUESTION: &str = "Preset import complete! Do you wish to switch to the new preset?";
@@ -108,10 +115,10 @@ impl ImportForm {
     }
 
     /// The request for an import; the mods folder is the typed one if any.
-    pub fn request(&self, env: &PresetEnv) -> ImportRequest {
+    pub fn request(&self, env: &PresetEnv, existing: &[String]) -> ImportRequest {
         let mods = self.mods.trim();
         ImportRequest {
-            preset_name: self.name.clone(),
+            preset_name: resolve_name(&self.name, existing.iter().map(String::as_str)),
             install_path: PathBuf::from(&self.location),
             mods_path: (!mods.is_empty()).then(|| PathBuf::from(mods)),
             system: env.system.clone(),
@@ -353,8 +360,13 @@ impl ImportWindow {
         }
     }
 
+    /// Apart from `start` so that tests can see it without running Factorio.
+    fn request(&self) -> ImportRequest {
+        self.form.request(&self.env, &self.existing)
+    }
+
     fn start(&mut self) {
-        let task = spawn_import(self.form.request(&self.env), ProcessRunner);
+        let task = spawn_import(self.request(), ProcessRunner);
         self.stage = Stage::Running(Running {
             task,
             progress: Progress::default(),
@@ -515,9 +527,37 @@ mod tests {
     fn a_blank_mods_folder_is_auto_detected() {
         let env = PresetEnv::for_tests();
         let mut form = ImportForm::new("/factorio".into());
-        assert_eq!(form.request(&env).mods_path, None);
+        assert_eq!(form.request(&env, &[]).mods_path, None);
         form.mods = " /mods ".into();
-        assert_eq!(form.request(&env).mods_path, Some(PathBuf::from("/mods")));
-        assert_eq!(form.request(&env).install_path, PathBuf::from("/factorio"));
+        assert_eq!(form.request(&env, &[]).mods_path, Some(PathBuf::from("/mods")));
+        assert_eq!(form.request(&env, &[]).install_path, PathBuf::from("/factorio"));
+    }
+
+    #[test]
+    fn a_name_differing_in_case_writes_the_existing_preset() {
+        let env = PresetEnv::for_tests();
+        let name = |typed: &str| form_in(Path::new("."), typed).request(&env, &existing()).preset_name;
+        assert_eq!(name("my preset"), "My Preset");
+        assert_eq!(name("brand NEW"), "brand NEW");
+    }
+
+    #[test]
+    fn the_window_requests_the_listed_spelling() {
+        let presets = [Preset::new("My Preset", "/p")];
+        let mut window = ImportWindow::new(PresetEnv::for_tests(), &presets);
+        window.form.set_name("my preset");
+        assert_eq!(window.request().preset_name, "My Preset");
+    }
+
+    #[test]
+    fn an_exact_name_wins_over_other_case_variants() {
+        let env = PresetEnv::for_tests();
+        let names = ["My Preset".to_string(), "my preset".to_string()];
+        let presets = [Preset::new("My Preset", "/p"), Preset::new("my preset", "/q")];
+        let name = |typed: &str| form_in(Path::new("."), typed).request(&env, &names).preset_name;
+        assert_eq!(name("my preset"), "my preset");
+        assert_eq!(listed_name(&presets, "my preset"), "my preset");
+        assert_eq!(name("MY PRESET"), "My Preset");
+        assert_eq!(listed_name(&presets, "MY PRESET"), "My Preset");
     }
 }
