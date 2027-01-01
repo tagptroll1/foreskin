@@ -92,31 +92,59 @@ pub fn install_tarball(archive: &Path, install_dir: &Path) -> Result<(), Error> 
 }
 
 /// Windows zip: the folder of a running exe cannot be renamed, so its contents are replaced.
-/// The running exe is renamed (allowed) to `<exe>.old` first; nothing is changed if that fails.
+/// The running exe is renamed (allowed) to `<exe>.old` and the other old entries are moved to
+/// `<install_dir>.old`. If anything fails they are all moved back, as far as possible.
 pub fn install_zip(archive: &Path, install_dir: &Path, exe: &Path) -> Result<(), Error> {
     let (staging, tree) = unpack_next_to(archive, install_dir, unpack_zip)?;
+    let aside = sibling(install_dir, ".old");
+    let replaced = replace_keeping_old_exe(install_dir, &tree, exe, &aside);
+    let _ = remove_any(&staging);
+    let _ = match replaced {
+        Ok(()) => remove_any(&aside),
+        // Only if empty: after an incomplete rollback it holds the only copy of a file.
+        Err(_) => fs::remove_dir(&aside),
+    };
+    Ok(replaced?)
+}
+
+fn replace_keeping_old_exe(install_dir: &Path, tree: &Path, exe: &Path, aside: &Path) -> io::Result<()> {
+    remove_any(aside)?;
+    fs::create_dir(aside)?;
     let old = old_exe(exe);
     remove_any(&old)?;
     fs::rename(exe, &old)?;
-    let replaced = replace_contents(install_dir, &tree, &old);
-    let _ = remove_any(&staging);
-    replaced.map_err(|error| {
-        // Put the program back; the rest of the folder is whatever the replacement reached.
+    replace_contents(install_dir, tree, &old, aside).inspect_err(|_| {
         let _ = fs::rename(&old, exe);
-        error.into()
     })
 }
 
-fn replace_contents(install_dir: &Path, tree: &Path, keep: &Path) -> io::Result<()> {
-    for entry in fs::read_dir(install_dir)? {
-        let path = entry?.path();
-        if path != keep {
-            remove_any(&path)?;
+/// Moves everything in `install_dir` but `keep` to `aside`, then the new `tree` in. Nothing old
+/// is deleted, so a failure can be undone.
+fn replace_contents(install_dir: &Path, tree: &Path, keep: &Path, aside: &Path) -> io::Result<()> {
+    let mut moved_aside = Vec::new();
+    let mut moved_in = Vec::new();
+    let replaced = move_entries(install_dir, aside, keep, &mut moved_aside)
+        .and_then(|()| move_entries(tree, install_dir, keep, &mut moved_in));
+    if replaced.is_err() {
+        // Best effort: one entry that fails must not stop the others from being restored.
+        for name in moved_in {
+            let _ = remove_any(&install_dir.join(name));
+        }
+        for name in moved_aside {
+            let _ = fs::rename(aside.join(&name), install_dir.join(&name));
         }
     }
-    for entry in fs::read_dir(tree)? {
-        let entry = entry?;
-        fs::rename(entry.path(), install_dir.join(entry.file_name()))?;
+    replaced
+}
+
+/// Renames the entries of `from`, except `keep`, into `to` and records those that made it.
+fn move_entries(from: &Path, to: &Path, keep: &Path, moved: &mut Vec<OsString>) -> io::Result<()> {
+    // Listed before the first rename, so the folder does not change while it is iterated.
+    for entry in fs::read_dir(from)?.collect::<io::Result<Vec<_>>>()? {
+        if entry.path() != keep {
+            fs::rename(entry.path(), to.join(entry.file_name()))?;
+            moved.push(entry.file_name());
+        }
     }
     Ok(())
 }
@@ -175,10 +203,11 @@ mod tests {
         tar.into_inner().unwrap().finish().unwrap();
     }
 
-    fn zipfile(path: &Path) {
+    /// A release zip: `FILES` and the `extra` entries, all inside the top folder.
+    fn zipfile(path: &Path, extra: &[(&str, &str)]) {
         let mut zip = zip::ZipWriter::new(File::create(path).unwrap());
         let options = zip::write::SimpleFileOptions::default();
-        for (name, content) in FILES {
+        for &(name, content) in FILES.iter().chain(extra) {
             zip.start_file(format!("{TOP}/{name}"), options).unwrap();
             zip.write_all(content.as_bytes()).unwrap();
         }
@@ -256,7 +285,7 @@ mod tests {
         let dir = old_install(root.path());
         let exe = dir.join("foreskin");
         let archive = root.path().join("a.zip");
-        zipfile(&archive);
+        zipfile(&archive, &[]);
 
         install_zip(&archive, &dir, &exe).unwrap();
 
@@ -264,7 +293,44 @@ mod tests {
         assert_eq!(read(dir.join("foreskin.old")), "old binary");
         assert_eq!(read(dir.join("presets/a.json")), "new preset");
         assert!(!dir.join("presets/old.json").exists());
-        assert!(!sibling(&dir, ".new").exists());
+        assert!(!sibling(&dir, ".new").exists() && !sibling(&dir, ".old").exists());
+    }
+
+    #[test]
+    fn a_zip_that_fails_while_moving_in_restores_the_old_install() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = old_install(root.path());
+        let exe = dir.join("foreskin");
+        let archive = root.path().join("a.zip");
+        // A folder cannot be renamed over the file that the old exe becomes.
+        zipfile(&archive, &[("foreskin.old/x", "x")]);
+
+        assert!(install_zip(&archive, &dir, &exe).is_err());
+
+        assert_eq!(read(exe), "old binary");
+        assert_eq!(read(dir.join("presets/old.json")), "old preset");
+        assert!(!dir.join("presets/a.json").exists());
+        assert!(!dir.join("README.md").exists());
+        assert!(!dir.join("foreskin.old").exists());
+        assert!(!sibling(&dir, ".new").exists() && !sibling(&dir, ".old").exists());
+    }
+
+    #[test]
+    fn a_failure_while_moving_aside_keeps_every_old_file() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = old_install(root.path());
+        let tree = root.path().join("tree");
+        fs::create_dir(&tree).unwrap();
+        let aside = sibling(&dir, ".old");
+        // A folder cannot be renamed over one that is not empty.
+        fs::create_dir_all(aside.join("presets/blocker")).unwrap();
+
+        assert!(replace_contents(&dir, &tree, &dir.join("foreskin.old"), &aside).is_err());
+
+        assert_eq!(read(dir.join("foreskin")), "old binary");
+        assert_eq!(read(dir.join("presets/old.json")), "old preset");
+        assert!(!dir.join("presets/blocker").exists());
+        assert!(aside.join("presets/blocker").exists());
     }
 
     #[test]
