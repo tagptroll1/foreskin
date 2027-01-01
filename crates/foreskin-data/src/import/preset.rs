@@ -1,5 +1,6 @@
 //! The import itself (`PresetImportForm.ProcessPreset`).
 
+use std::collections::HashMap;
 use std::ffi::OsString;
 use std::fs;
 use std::io;
@@ -13,6 +14,7 @@ use super::mods::{self, EXPORT_MOD, EXPORT_MOD_FILES};
 use super::paths::{self, SystemPaths};
 use super::runner::{self, CancelToken, FactorioRunner, RunResult, TEMP_SAVE};
 use super::{ImportError, MissingIcons, Phase};
+use crate::icons::IconEntry;
 use crate::load::Preset;
 
 /// Written to the work directory when the export fails.
@@ -157,10 +159,11 @@ pub fn import_preset(
         run.write_failure_log(&export.output);
     })?;
 
-    let preset = Preset::new(&request.preset_name, &request.presets_dir);
-    write_preset_data(request, &preset, &parsed)?;
+    // Nothing is written before the icons are done: an existing preset must survive a cancel or a "No".
+    let icons = build_icons(&parsed, &mods, &install.join("data"), cancel, observer)?;
     check_cancel(cancel)?;
-    build_icons(&preset, &parsed, &mods, &install.join("data"), cancel, observer)?;
+    let preset = Preset::new(&request.preset_name, &request.presets_dir);
+    write_preset(request, &preset, &parsed, &icons)?;
     Ok(preset)
 }
 
@@ -211,28 +214,35 @@ impl Run<'_> {
     }
 }
 
-/// Writes `<name>.pjson` and a fresh `<name>.json` of custom overrides.
-fn write_preset_data(request: &ImportRequest, preset: &Preset, export: &Export) -> Result<(), ImportError> {
-    fs::create_dir_all(&preset.dir).map_err(ImportError::io(&preset.dir))?;
-    let data_path = preset.dir.join(format!("{}.pjson", preset.name));
+/// Writes `<name>.dat`, `<name>.pjson` and a fresh `<name>.json` of custom overrides.
+fn write_preset(
+    request: &ImportRequest,
+    preset: &Preset,
+    export: &Export,
+    icons: &HashMap<String, IconEntry>,
+) -> Result<(), ImportError> {
+    // What can fail without touching the preset comes first.
     let text = serde_json::to_string_pretty::<Value>(&export.data).map_err(|e| ImportError::Parse(e.to_string()))?;
-    fs::write(&data_path, text).map_err(ImportError::io(data_path))?;
-
     let base = request.assets_dir.join("baseCustom.json");
     let custom = fs::read(&base).map_err(ImportError::io(base))?;
+    fs::create_dir_all(&preset.dir).map_err(ImportError::io(&preset.dir))?;
+
+    // The cache goes first: it checks its limits before it creates the file.
+    crate::icons::write_foic(preset.icon_cache_path(), icons, crate::icons::DEFAULT_COMPRESSION_LEVEL)?;
+    let data_path = preset.dir.join(format!("{}.pjson", preset.name));
+    fs::write(&data_path, text).map_err(ImportError::io(data_path))?;
     let path = preset.custom_path();
     fs::write(&path, custom).map_err(ImportError::io(path))
 }
 
-/// Builds `<name>.dat`, percentages 30 to 100.
+/// Builds the icon cache in memory, percentages 30 to 100, and has missing images confirmed.
 fn build_icons(
-    preset: &Preset,
     export: &Export,
     mods: &Path,
     data_dir: &Path,
     cancel: &CancelToken,
     observer: &mut dyn ImportObserver,
-) -> Result<(), ImportError> {
+) -> Result<HashMap<String, IconEntry>, ImportError> {
     let mut processor = IconProcessor::default();
     if !processor.prepare_mod_paths(&mod_set(&export.data), mods, data_dir, cancel) {
         check_cancel(cancel)?;
@@ -244,12 +254,8 @@ fn build_icons(
     let icons = processor.create_icons(&export.icons, 30, 100, cancel, &mut |percent, status| {
         observer.progress(percent, status);
     })?;
+    // A cancelled import must not go on to ask about missing images.
     check_cancel(cancel)?;
-    crate::icons::write_foic(
-        preset.icon_cache_path(),
-        &icons,
-        crate::icons::DEFAULT_COMPRESSION_LEVEL,
-    )?;
 
     if processor.failed_path_count() > 0 {
         let missing = MissingIcons {
@@ -265,5 +271,5 @@ fn build_icons(
             return Err(ImportError::MissingIconsDeclined);
         }
     }
-    Ok(())
+    Ok(icons)
 }

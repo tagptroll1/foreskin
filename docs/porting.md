@@ -336,6 +336,9 @@ without GDI+.
 - Image paths in mod folders are matched ignoring case on Linux too.
 - A leftover `temp-save.zip` is removed before the create run; the export mod, its
   `mod-list.json` entry and the save are removed however the import ends.
+- The preset files are written only after the icons are done and confirmed, so an import that is
+  cancelled, declined or fails before then leaves an existing preset as it was (C# writes the data
+  files first).
 - Factorio runs in a writable work directory, with absolute install and mods paths.
 - "Yes" in the modified graph prompt saves (C# compares the result with `OK`, so it never saves);
   if that save fails, the graph is kept.
