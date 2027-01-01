@@ -20,7 +20,7 @@ mod view;
 #[cfg(test)]
 mod tests;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 
 use foreskin_data::model::DataCache;
@@ -178,12 +178,17 @@ impl Session {
 
     /// Replaces the graph with that of a graph file, applying its settings.
     pub fn open(&mut self, document: &ViewerDocument) -> Result<(), SessionError> {
-        self.open_with(document, true)
+        self.open_with(document, true).map(|_| ())
     }
 
     /// Like [`Self::open`]; without `set_enables` the data keeps its own enabled objects
-    /// (`LoadFromSaveDocument(.., setEnablesFromJson: false)`).
-    pub fn open_with(&mut self, document: &ViewerDocument, set_enables: bool) -> Result<(), SessionError> {
+    /// (`LoadFromSaveDocument(.., setEnablesFromJson: false)`). Returns the new id of every
+    /// node by its id in `document` ([`crate::save::Batch::ids`]).
+    pub fn open_with(
+        &mut self,
+        document: &ViewerDocument,
+        set_enables: bool,
+    ) -> Result<HashMap<i32, NodeId>, SessionError> {
         if Arc::get_mut(&mut self.data).is_none() {
             return Err(SessionError::DataShared);
         }
@@ -194,7 +199,7 @@ impl Session {
         }
         let result = load_graph(&mut self.graph, data, &document.graph, true);
         self.recalculate();
-        result.map(|_| ()).map_err(SessionError::from)
+        result.map(|batch| batch.ids).map_err(SessionError::from)
     }
 
     /// Records the events for what differs from the last call.

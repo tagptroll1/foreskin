@@ -2,6 +2,7 @@
 //! changes prompt (the file handling of `MainForm`). The map plan of the graph is kept in a
 //! `.fmap` file beside it.
 
+use std::collections::HashMap;
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -11,7 +12,7 @@ use anyhow::Context;
 use foreskin_data::model::DataCache;
 use foreskin_graph::annotations::{AnnotationLayer, DPI};
 use foreskin_graph::graph::Graph;
-use foreskin_graph::nodes::Point;
+use foreskin_graph::nodes::{NodeId, Point};
 use foreskin_graph::save::{ViewState, ViewerDocument, build_viewer, read_graph_payload, write_viewer};
 use foreskin_graph::session::{Grid, Session};
 use foreskin_map::plan::{Plan, file as plan_file};
@@ -133,8 +134,9 @@ impl Document {
         path: PathBuf,
         saved: &ViewerDocument,
     ) -> anyhow::Result<Self> {
-        let mut document = Self::restored(data, settings, paused, saved, true)?;
+        let (mut document, ids) = Self::restored(data, settings, paused, saved, true)?;
         document.read_plan(&plan_path(&path));
+        document.follow_nodes(&ids);
         document.path = Some(path);
         document.baseline = Some(document.to_json());
         Ok(document)
@@ -159,6 +161,17 @@ impl Document {
                 self.unreadable_plan = Some(path.to_path_buf());
             }
         }
+    }
+
+    /// Loading numbered the nodes again, `ids` by their old numbers: the ties of the plan,
+    /// and of the saved plan so that this is no change, go along.
+    fn follow_nodes(&mut self, ids: &HashMap<i32, NodeId>) {
+        let new_id = |old: u32| {
+            let node = ids.get(&i32::try_from(old).ok()?)?;
+            u32::try_from(node.0).ok()
+        };
+        self.plan.renumber_nodes(new_id);
+        self.plan_baseline.renumber_nodes(new_id);
     }
 
     /// Writes the plan file. One that could not be read is left alone while nothing is
@@ -206,11 +219,12 @@ impl Document {
         old: &Document,
         saved: &ViewerDocument,
     ) -> anyhow::Result<Self> {
-        let mut document = Self::restored(data, settings, paused, saved, false)?;
+        let (mut document, ids) = Self::restored(data, settings, paused, saved, false)?;
         document.path = old.path.clone();
         document.baseline = old.baseline.clone();
         document.plan = old.plan.clone();
         document.plan_baseline = old.plan_baseline.clone();
+        document.follow_nodes(&ids);
         document.unreadable_plan = old.unreadable_plan.clone();
         document.refresh_dirty();
         Ok(document)
@@ -222,16 +236,16 @@ impl Document {
         paused: bool,
         saved: &ViewerDocument,
         set_enables: bool,
-    ) -> anyhow::Result<Self> {
+    ) -> anyhow::Result<(Self, HashMap<i32, NodeId>)> {
         let mut document = Self::new(data, settings, paused);
-        document.session.open_with(saved, set_enables)?;
+        let ids = document.session.open_with(saved, set_enables)?;
         if let Some(ui) = &saved.ui {
             document.view.view_offset = ui.view_offset;
             document.view.view_scale = ui.view_scale;
         }
         document.annotations = AnnotationLayer::load(&saved.annotations, saved.annotation_dpi);
         document.reset_history();
-        Ok(document)
+        Ok((document, ids))
     }
 
     /// The graph as saved to a file, to carry it over to another preset.
@@ -390,12 +404,13 @@ impl Document {
 #[cfg(test)]
 mod tests {
     use foreskin_data::load::{LoadOptions, Preset, load_preset};
-    use foreskin_graph::quality::ItemQualityPair;
+    use foreskin_graph::quality::{ItemQualityPair, RecipeQualityPair};
     use foreskin_graph::save::{Annotation, ShapeAnnotation, TextAnnotation, read_viewer};
     use foreskin_map::geometry::TilePosition;
-    use foreskin_map::plan::{NewEntity, PlanDirection, Site};
+    use foreskin_map::plan::{GridSpec, NewEntity, PlanDirection, Site};
 
     use super::*;
+    use crate::map::graph_link::{placement_of, recipe_io};
 
     fn vanilla() -> DataCache {
         let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/presets");
@@ -603,6 +618,73 @@ mod tests {
         assert!(loaded.dirty());
         loaded.save(path).unwrap();
         assert!(!loaded.dirty());
+    }
+
+    /// A supplier and two recipe nodes with a block tied to each, then the supplier deleted:
+    /// the saved ids of the recipe nodes are not those a load gives them.
+    fn tied_blocks_after_a_deletion() -> Document {
+        let mut document = Document::new(vanilla(), &Settings::default(), false);
+        add_supplier(&mut document);
+        let supplier = document.session().graph().nodes().next().unwrap().id();
+        for (x, recipe) in [(0, "iron-plate"), (10, "copper-plate")] {
+            let node = document.edit(|session| {
+                let found = session.data().recipes().get(recipe).copied().unwrap();
+                let quality = session.data().default_quality();
+                let pair = RecipeQualityPair::new(found, quality);
+                session.create_recipe_node(pair, Point::new(x, 100)).unwrap()
+            });
+            let (data, plan) = document.data_and_plan();
+            let site = Site {
+                surface: "nauvis",
+                map: None,
+            };
+            let machine = NewEntity {
+                name: "stone-furnace".into(),
+                size: (2, 2),
+                position: TilePosition::new(x, 0),
+                direction: PlanDirection::North,
+                recipe: Some(recipe.into()),
+                settings: None,
+            };
+            let spec = GridSpec { columns: 1, gap: false };
+            let io = recipe_io(data, recipe).unwrap();
+            let block = plan.place_block(site, &machine, 1, spec, "Stone furnace", &io).unwrap();
+            let node = u32::try_from(node.0).unwrap();
+            plan.set_graph_node("nauvis", block, Some(node)).unwrap();
+        }
+        document.edit(|session| session.delete_node(supplier));
+        document
+    }
+
+    fn assert_tied_by_recipe(document: &Document) {
+        let blocks = document.plan().blocks("nauvis");
+        assert_eq!(blocks.len(), 2);
+        for block in blocks {
+            let node = block.graph_node.and_then(|node| placement_of(document.session(), node));
+            assert_eq!(node.map(|node| node.recipe), block.recipe);
+        }
+    }
+
+    #[test]
+    fn ties_follow_their_nodes_when_reopened() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("tied.fjson");
+        let mut document = tied_blocks_after_a_deletion();
+        document.save(path.clone()).unwrap();
+
+        let saved = read_viewer(&fs::read_to_string(&path).unwrap()).unwrap();
+        let loaded = Document::open(vanilla(), &Settings::default(), false, path, &saved).unwrap();
+        assert_tied_by_recipe(&loaded);
+        assert!(!loaded.dirty());
+        assert_eq!(loaded.save_prompt(), None);
+    }
+
+    #[test]
+    fn ties_follow_their_nodes_on_reload() {
+        let document = tied_blocks_after_a_deletion();
+        let old = document.viewer_document();
+        let carried = Document::reload(vanilla(), &Settings::default(), false, &document, &old).unwrap();
+        assert_tied_by_recipe(&carried);
     }
 
     #[test]
