@@ -17,6 +17,7 @@ use foreskin_graph::session::{Grid, Session};
 use foreskin_map::plan::{Plan, file as plan_file};
 
 use crate::graph_history::GraphHistory;
+use crate::safe_write;
 use crate::settings::store::Settings;
 
 pub const EXTENSION: &str = "fjson";
@@ -174,7 +175,7 @@ impl Document {
             self.unreadable_plan = None;
         }
         let json = plan_file::to_json(&self.plan).with_context(context)?;
-        fs::write(path, json).with_context(context)?;
+        safe_write::write(path, json.as_bytes()).with_context(context)?;
         self.plan_baseline = self.plan.clone();
         Ok(())
     }
@@ -363,7 +364,7 @@ impl Document {
 
     pub fn save(&mut self, path: PathBuf) -> anyhow::Result<()> {
         let json = self.to_json();
-        fs::write(&path, &json).with_context(|| format!("Error saving file '{}'", path.display()))?;
+        safe_write::write(&path, json.as_bytes()).with_context(|| format!("Error saving file '{}'", path.display()))?;
         let plan = self.write_plan(&plan_path(&path));
         self.path = Some(path);
         self.baseline = Some(json);
