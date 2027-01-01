@@ -7,6 +7,8 @@ use foreskin_map::plan::{Clipboard, NewEntity, Plan, PlanDirection, PlanId, Save
 use super::remove::RightClick;
 use super::*;
 
+mod place_block;
+
 const SITE: Site<'static> = Site {
     surface: "nauvis",
     map: None,

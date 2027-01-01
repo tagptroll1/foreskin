@@ -227,9 +227,10 @@ impl Planner {
         let (placement, spec) = (tool.placement.clone(), tool.spec());
         // The first machine is the grid's top left; the grid is laid out from it.
         let result = edit.apply(|plan, site| {
-            plan.unlink_node(placement.node);
             let label = &placement.machine_label;
             let id = plan.place_block(site, &machine, placement.count, spec, label, &placement.io)?;
+            // Only after placing: a refused placement must not cut the old tie.
+            plan.unlink_node(placement.node);
             plan.set_graph_node(site.surface, id, Some(placement.node))?;
             Ok::<BlockId, PlanError>(id)
         });
