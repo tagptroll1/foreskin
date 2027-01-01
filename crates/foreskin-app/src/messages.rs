@@ -4,6 +4,8 @@
 pub const CONFIRM_TITLE: &str = "Are you sure?";
 pub const UNSAVED: &str = "The current graph hasn't been saved!\nIf you continue, you will lose it forever!";
 pub const MODIFIED: &str = "The current graph has been modified!\nDo you wish to save before continuing?";
+pub const UNSAVED_TEMPLATE: &str =
+    "The template being edited has unsaved changes!\nIf you continue, you will lose them forever!";
 pub const SAVE_FAILED: &str = "Could not save this file. See log for more details";
 pub const LOAD_FAILED: &str = "This save file is too old or corrupt. Try opening it in the previous Foreman \
      release and saving it again, then open the new file here.";

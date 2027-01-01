@@ -33,8 +33,10 @@ impl MainWindow {
                 ui.label(load.status());
             });
         } else if let Some((prompt, _)) = self.confirm {
+            const OK_CANCEL: &[(&str, Answer)] = &[("OK", Answer::Ok), ("Cancel", Answer::Cancel)];
             let (text, buttons): (_, &[(&str, Answer)]) = match prompt {
-                SavePrompt::Discard => (messages::UNSAVED, &[("OK", Answer::Ok), ("Cancel", Answer::Cancel)]),
+                SavePrompt::Discard => (messages::UNSAVED, OK_CANCEL),
+                SavePrompt::Template => (messages::UNSAVED_TEMPLATE, OK_CANCEL),
                 SavePrompt::Modified => (
                     messages::MODIFIED,
                     &[("Yes", Answer::Yes), ("No", Answer::No), ("Cancel", Answer::Cancel)],
