@@ -54,6 +54,18 @@ impl Default for FlowLabels {
     }
 }
 
+impl FlowLabels {
+    /// Drops the numbers: their key only counts the built entities of the map.
+    pub(super) fn map_changed(&mut self) {
+        self.cache = None;
+    }
+
+    #[cfg(test)]
+    pub(super) fn cached(&self) -> bool {
+        self.cache.is_some()
+    }
+}
+
 fn center(tile: TilePosition) -> Position {
     Position::new(f64::from(tile.x) + 0.5, f64::from(tile.y) + 0.5)
 }
@@ -396,11 +408,30 @@ mod tests {
     use foreskin_map::geometry::{BoundingBox, CHUNK_SIZE, ChunkPosition};
     use foreskin_map::plan::block::{Marker, Port};
     use foreskin_map::plan::{
-        BeltPort, Block, BlockId, Flow, NewEntity, PlanDirection, PlanLink, PlanSurface, Priority, Settings,
+        BeltPort, Block, BlockId, Flow, NewEntity, PlanDirection, PlanId, PlanLink, PlanSurface, Priority, Settings,
     };
     use foreskin_map::snapshot::{Chunk, EntityPrototype, MapSnapshot, Surface, TileId, TilePrototype, TileRun};
 
     use super::*;
+    use crate::map::plan::Tool;
+
+    #[test]
+    fn a_new_map_drops_the_numbers_but_not_what_the_user_chose() {
+        let mut planner = Planner::default();
+        planner.arm("splitter");
+        planner.selection = vec![PlanId(1)];
+        *planner.show_throughput() = false;
+        planner.flow.cache = Some((0, Vec::new()));
+        let tool = planner.tool.clone();
+
+        planner.map_changed();
+
+        assert!(!planner.flow.cached());
+        assert!(!planner.flow.shown);
+        assert_ne!(tool, Tool::Select);
+        assert_eq!(planner.tool, tool);
+        assert_eq!(planner.selection(), [PlanId(1)]);
+    }
 
     const SURFACE: &str = "nauvis";
     /// Blue belt: 0.09375 tiles per tick.

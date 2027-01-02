@@ -203,6 +203,20 @@ impl Planner {
         self.history.clear();
     }
 
+    /// Forgets what was worked out from the built belts of the map shown until now. The
+    /// tool, selection and history are of the plan and stay.
+    pub fn map_changed(&mut self) {
+        self.belts.map_changed();
+        self.flow.map_changed();
+    }
+
+    /// Whether built belts, a belt graph and flow labels are kept.
+    #[cfg(test)]
+    pub(super) fn cached(&self) -> [bool; 3] {
+        let [built, graph] = self.belts.cached();
+        [built, graph, self.flow.cached()]
+    }
+
     pub fn set_surface(&mut self, surface: &str) {
         if self.surface != surface {
             self.surface = surface.to_string();

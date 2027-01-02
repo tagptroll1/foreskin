@@ -80,6 +80,19 @@ impl BeltState {
         self.link_menu = None;
     }
 
+    /// Drops what was read off the map: another map can match in surface name and entity
+    /// count and still have its belts turned, upgraded or prioritised differently.
+    pub(super) fn map_changed(&mut self) {
+        self.built = None;
+        self.graph = None;
+    }
+
+    /// Whether built belts and a graph are kept.
+    #[cfg(test)]
+    pub(super) fn cached(&self) -> [bool; 2] {
+        [self.built.is_some(), self.graph.is_some()]
+    }
+
     /// The graph of the belts built on the surface and planned on it.
     pub(super) fn graph(&mut self, map: &MapSnapshot, surface: &Surface, plan: &Plan) -> &BeltGraph {
         let count = surface.entities.len();
@@ -478,5 +491,62 @@ pub(super) fn paint(planner: &mut Planner, frame: Frame<'_>, plan: &Plan, site: 
         if index % 2 == 0 {
             arrow(frame, rect, node.piece.direction, FOLLOW_EDGE);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use foreskin_map::geometry::{BoundingBox, Direction};
+    use foreskin_map::snapshot::{Entity, EntityDetails, EntityPrototype, PrototypeId};
+
+    use super::*;
+
+    /// One built belt on the tile 0,0, facing `direction`.
+    fn map(direction: Direction) -> MapSnapshot {
+        let prototype = EntityPrototype {
+            name: DEFAULT_BELT.into(),
+            kind: DEFAULT_BELT.into(),
+            tile_width: 1,
+            tile_height: 1,
+            collision_box: BoundingBox::default(),
+            map_color: None,
+            belt_speed: Some(0.03125),
+            inserter: None,
+            max_underground_distance: None,
+            beacon: None,
+            pole: None,
+            electric: false,
+        };
+        let belt = Entity {
+            prototype: PrototypeId(0),
+            position: Position::new(0.5, 0.5),
+            direction,
+            details: EntityDetails::Plain,
+        };
+        let surface = Surface {
+            game_index: 1,
+            name: "nauvis".into(),
+            label: "Nauvis".into(),
+            zone: None,
+            chunks: Vec::new(),
+            entities: vec![belt],
+        };
+        MapSnapshot::new(BTreeMap::new(), vec![surface], vec![prototype], Vec::new())
+    }
+
+    fn facing(planner: &mut Planner, map: &MapSnapshot) -> PlanDirection {
+        let graph = planner.belts.graph(map, &map.surfaces[0], &Plan::default());
+        let node = graph.node_at(TilePosition::new(0, 0)).unwrap();
+        graph.node(node).unwrap().piece.direction
+    }
+
+    #[test]
+    fn a_new_map_with_the_same_count_is_read_again() {
+        let mut planner = Planner::default();
+        assert_eq!(facing(&mut planner, &map(Direction(4))), PlanDirection::East);
+        planner.map_changed();
+        assert_eq!(facing(&mut planner, &map(Direction(8))), PlanDirection::South);
     }
 }
