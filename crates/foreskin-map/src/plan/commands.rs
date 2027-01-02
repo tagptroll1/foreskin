@@ -168,11 +168,17 @@ impl Plan {
         Ok(removed)
     }
 
+    /// A block member given another recipe than its block's leaves the block.
     pub fn set_recipe(&mut self, surface: &str, id: PlanId, recipe: Option<String>) -> Result<(), PlanError> {
+        let mut blocks = self.blocks(surface).iter();
+        let leaves = blocks.any(|block| block.members.contains(&id) && block.recipe != recipe);
         let found = self.surfaces.get_mut(surface);
         let mut entities = found.into_iter().flat_map(|found| &mut found.entities);
         let entity = entities.find(|entity| entity.id == id);
         entity.ok_or(PlanError::Unknown)?.recipe = recipe;
+        if leaves {
+            self.forget_members(surface, &[id]);
+        }
         Ok(())
     }
 

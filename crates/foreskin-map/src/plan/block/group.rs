@@ -156,7 +156,7 @@ impl Plan {
         result
     }
 
-    /// Takes deleted machines out of their blocks; a block left empty goes, with its links.
+    /// Takes machines out of their blocks; a block left empty goes, with its links.
     pub(in crate::plan) fn forget_members(&mut self, surface: &str, ids: &[PlanId]) {
         let Some(found) = self.surfaces.get_mut(surface) else {
             return;
@@ -175,7 +175,7 @@ impl Plan {
 
 #[cfg(test)]
 mod tests {
-    use super::super::model::Flow;
+    use super::super::model::{Flow, PortRef};
     use super::*;
     use crate::plan::testing::{at, map, new_entity};
 
@@ -250,6 +250,63 @@ mod tests {
         assert_eq!(plan.unlink_node(7), 0);
         plan.delete("nauvis", &[b]).unwrap();
         assert!(plan.surfaces.is_empty());
+    }
+
+    /// Two iron plate furnaces in one block with a graph node and a link.
+    fn linked_pair() -> (Plan, BlockId, PlanId, PlanId) {
+        let snapshot = map();
+        let site = site(&snapshot);
+        let mut plan = Plan::default();
+        let a = furnace(&mut plan, site, 0, Some("iron-plate"));
+        let b = furnace(&mut plan, site, 2, Some("iron-plate"));
+        let block = plan.group("nauvis", &[a, b], "Stone furnace", &io()).unwrap();
+        plan.set_graph_node("nauvis", block, Some(7)).unwrap();
+        plan.link_ground("nauvis", PortRef { block, port: 1 }, at(9, 9))
+            .unwrap();
+        (plan, block, a, b)
+    }
+
+    #[test]
+    fn a_machine_given_another_recipe_or_none_leaves_its_block() {
+        for recipe in [Some("copper-plate"), None] {
+            let (mut plan, block, a, b) = linked_pair();
+            let before = plan.block("nauvis", block).unwrap().clone();
+            let links = plan.links("nauvis").to_vec();
+
+            plan.set_recipe("nauvis", a, recipe.map(Into::into)).unwrap();
+
+            let after = plan.block("nauvis", block).unwrap();
+            assert_eq!(after.members, [b]);
+            assert_eq!(after.recipe, before.recipe);
+            assert_eq!(after.graph_node, Some(7));
+            assert_eq!(after.ports, before.ports);
+            assert_eq!(plan.links("nauvis"), links);
+            assert_eq!(plan.entity("nauvis", a).unwrap().recipe.as_deref(), recipe);
+        }
+    }
+
+    #[test]
+    fn the_blocks_own_recipe_or_an_unknown_id_changes_nothing() {
+        let (mut plan, _, a, _) = linked_pair();
+        let before = plan.clone();
+        plan.set_recipe("nauvis", a, Some("iron-plate".into())).unwrap();
+        assert_eq!(plan, before);
+
+        for (surface, id) in [("nauvis", PlanId(99)), ("vulcanus", a)] {
+            assert_eq!(plan.set_recipe(surface, id, None), Err(PlanError::Unknown));
+        }
+        assert_eq!(plan, before);
+    }
+
+    #[test]
+    fn the_last_member_takes_its_block_and_links_along() {
+        let (mut plan, _, a, b) = linked_pair();
+        plan.set_recipe("nauvis", a, None).unwrap();
+        plan.set_recipe("nauvis", b, Some("copper-plate".into())).unwrap();
+
+        assert!(plan.blocks("nauvis").is_empty());
+        assert!(plan.links("nauvis").is_empty());
+        assert_eq!(plan.entities("nauvis").len(), 2);
     }
 
     #[test]
