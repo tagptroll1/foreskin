@@ -64,7 +64,8 @@ connected-component split as `Models/Solver/*.cs`. Treat non-optimal status as "
 - Template library: `data_dir/templates/<slug>.ftemplate`, one JSON per template (`foreskin-template`),
   shared by all graphs.
 - Settings: one serde struct with the same settings and defaults as
-  `Properties/Settings.settings`, saved on change.
+  `Properties/Settings.settings`, saved on change. A file that could not be read is kept as
+  `settings.json.bak` before it is replaced.
 - Map cache: `data_dir/maps/<save file stem>.fmapdata`, zstd-compressed serde JSON holding a
   format number (2), the save's path and modified time, and the snapshot. Used until Refresh, whatever the
   save's modified time (only format and path must match). Entity prototypes carry belt, inserter, beacon (supply distance, module slots,

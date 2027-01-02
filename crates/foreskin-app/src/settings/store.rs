@@ -1,8 +1,10 @@
 //! `Properties/Settings.settings` as a JSON file, saved on change.
 
 use std::fs;
+use std::io::ErrorKind;
 use std::path::PathBuf;
 
+use anyhow::Context;
 use foreskin_graph::graph::{Graph, RateUnit};
 use foreskin_graph::nodes::NodeDirection;
 use foreskin_graph::selectors::{AssemblerStyle, ModuleStyle};
@@ -239,25 +241,30 @@ impl Settings {
 pub struct SettingsStore {
     path: PathBuf,
     values: Settings,
+    /// The file holds something we could not read, so keep it before writing over it.
+    unreadable: bool,
 }
 
 impl SettingsStore {
     /// Reads `path`; a missing or unreadable file gives the defaults.
     pub fn load(path: PathBuf) -> Self {
+        let mut unreadable = false;
+        let mut failed = |error: &dyn std::fmt::Display| {
+            log::error!("Error reading settings '{}': {error}", path.display());
+            unreadable = true;
+            Settings::default()
+        };
         let mut values = match fs::read_to_string(&path) {
-            Ok(json) => serde_json::from_str(&json).unwrap_or_else(|error| {
-                log::error!("Error reading settings '{}': {error}", path.display());
-                Settings::default()
-            }),
-            Err(error) => {
-                if error.kind() != std::io::ErrorKind::NotFound {
-                    log::error!("Error reading settings '{}': {error}", path.display());
-                }
-                Settings::default()
-            }
+            Ok(json) => serde_json::from_str(&json).unwrap_or_else(|error| failed(&error)),
+            Err(error) if error.kind() == ErrorKind::NotFound => Settings::default(),
+            Err(error) => failed(&error),
         };
         values.normalize();
-        Self { path, values }
+        Self {
+            path,
+            values,
+            unreadable,
+        }
     }
 
     pub fn get(&self) -> &Settings {
@@ -271,14 +278,28 @@ impl SettingsStore {
         if next != self.values {
             self.values = next;
             if let Err(error) = self.save() {
-                log::error!("Error saving settings '{}': {error}", self.path.display());
+                log::error!("Error saving settings '{}': {error:#}", self.path.display());
             }
         }
     }
 
-    fn save(&self) -> anyhow::Result<()> {
+    fn save(&mut self) -> anyhow::Result<()> {
         if let Some(dir) = self.path.parent() {
             fs::create_dir_all(dir)?;
+        }
+        if self.unreadable {
+            let mut backup = self.path.clone().into_os_string();
+            backup.push(".bak");
+            let backup = PathBuf::from(backup);
+            match fs::rename(&self.path, &backup) {
+                Ok(()) => log::warn!("Kept the unreadable settings as '{}'", backup.display()),
+                // Removed since loading: nothing left to keep.
+                Err(error) if error.kind() == ErrorKind::NotFound => {}
+                Err(error) => {
+                    return Err(error).with_context(|| format!("could not back up to '{}'", backup.display()));
+                }
+            }
+            self.unreadable = false;
         }
         fs::write(&self.path, serde_json::to_string_pretty(&self.values)?)?;
         Ok(())
@@ -379,6 +400,73 @@ mod tests {
         let json = fs::read_to_string(&path).unwrap();
         assert!(json.contains("\"FlagOUSuppliedNodes\": true"));
         assert_eq!(SettingsStore::load(path).get(), store.get());
+    }
+
+    #[test]
+    fn an_unreadable_file_is_backed_up_once() {
+        for original in ["{ not json", r#"{"BeltTier":"Plaid"}"#] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("settings.json");
+            let backup = dir.path().join("settings.json.bak");
+            fs::write(&path, original).unwrap();
+
+            let mut store = SettingsStore::load(path.clone());
+            assert_eq!(store.get(), &Settings::default());
+            store.update(|_| {});
+            assert_eq!(fs::read_to_string(&path).unwrap(), original);
+            assert!(!backup.exists());
+
+            store.update(|s| s.default_rate_unit = 1);
+            assert_eq!(fs::read_to_string(&backup).unwrap(), original);
+            assert_eq!(SettingsStore::load(path.clone()).get().default_rate_unit, 1);
+
+            store.update(|s| s.default_rate_unit = 2);
+            assert_eq!(fs::read_to_string(&backup).unwrap(), original);
+            assert_eq!(SettingsStore::load(path).get().default_rate_unit, 2);
+        }
+    }
+
+    #[test]
+    fn a_failed_backup_leaves_the_file_until_a_later_save() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let backup = dir.path().join("settings.json.bak");
+        fs::write(&path, "{ not json").unwrap();
+        // A file cannot be renamed onto a non-empty directory.
+        fs::create_dir(&backup).unwrap();
+        fs::write(backup.join("keep"), "").unwrap();
+
+        let mut store = SettingsStore::load(path.clone());
+        store.update(|s| s.default_rate_unit = 1);
+        assert_eq!(fs::read_to_string(&path).unwrap(), "{ not json");
+        assert_eq!(store.get().default_rate_unit, 1);
+
+        fs::remove_dir_all(&backup).unwrap();
+        store.update(|s| s.default_rate_unit = 2);
+        assert_eq!(fs::read_to_string(&backup).unwrap(), "{ not json");
+        assert_eq!(SettingsStore::load(path).get().default_rate_unit, 2);
+    }
+
+    #[test]
+    fn an_unreadable_file_removed_since_loading_needs_no_backup() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        fs::write(&path, "{ not json").unwrap();
+
+        let mut store = SettingsStore::load(path.clone());
+        fs::remove_file(&path).unwrap();
+        store.update(|s| s.default_rate_unit = 1);
+        assert_eq!(SettingsStore::load(path).get().default_rate_unit, 1);
+        assert!(!dir.path().join("settings.json.bak").exists());
+    }
+
+    #[test]
+    fn missing_and_valid_files_are_not_backed_up() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        SettingsStore::load(path.clone()).update(|s| s.default_rate_unit = 1);
+        SettingsStore::load(path).update(|s| s.default_rate_unit = 2);
+        assert!(!dir.path().join("settings.json.bak").exists());
     }
 
     #[test]
