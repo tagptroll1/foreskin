@@ -2,6 +2,7 @@
 //! changes prompt (the file handling of `MainForm`). The map plan of the graph is kept in a
 //! `.fmap` file beside it.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -11,7 +12,7 @@ use anyhow::Context;
 use foreskin_data::model::DataCache;
 use foreskin_graph::annotations::{AnnotationLayer, DPI};
 use foreskin_graph::graph::Graph;
-use foreskin_graph::nodes::Point;
+use foreskin_graph::nodes::{NodeId, Point};
 use foreskin_graph::save::{ViewState, ViewerDocument, build_viewer, read_graph_payload, write_viewer};
 use foreskin_graph::session::{Grid, Session};
 use foreskin_map::plan::{Plan, file as plan_file};
@@ -133,8 +134,9 @@ impl Document {
         path: PathBuf,
         saved: &ViewerDocument,
     ) -> anyhow::Result<Self> {
-        let mut document = Self::restored(data, settings, paused, saved, true)?;
+        let (mut document, ids) = Self::restored(data, settings, paused, saved, true)?;
         document.read_plan(&plan_path(&path));
+        document.remap_plan(&ids);
         document.path = Some(path);
         document.baseline = Some(document.to_json());
         Ok(document)
@@ -206,32 +208,45 @@ impl Document {
         old: &Document,
         saved: &ViewerDocument,
     ) -> anyhow::Result<Self> {
-        let mut document = Self::restored(data, settings, paused, saved, false)?;
+        let (mut document, ids) = Self::restored(data, settings, paused, saved, false)?;
         document.path = old.path.clone();
         document.baseline = old.baseline.clone();
         document.plan = old.plan.clone();
         document.plan_baseline = old.plan_baseline.clone();
+        document.remap_plan(&ids);
         document.unreadable_plan = old.unreadable_plan.clone();
         document.refresh_dirty();
         Ok(document)
     }
 
+    /// Also returns the id each saved node has now, for [`Document::remap_plan`].
     fn restored(
         data: DataCache,
         settings: &Settings,
         paused: bool,
         saved: &ViewerDocument,
         set_enables: bool,
-    ) -> anyhow::Result<Self> {
+    ) -> anyhow::Result<(Self, BTreeMap<i32, NodeId>)> {
         let mut document = Self::new(data, settings, paused);
-        document.session.open_with(saved, set_enables)?;
+        let batch = document.session.open_with(saved, set_enables)?;
         if let Some(ui) = &saved.ui {
             document.view.view_offset = ui.view_offset;
             document.view.view_scale = ui.view_scale;
         }
         document.annotations = AnnotationLayer::load(&saved.annotations, saved.annotation_dpi);
         document.reset_history();
-        Ok(document)
+        Ok((document, batch.ids))
+    }
+
+    /// Keeps blocks tied to the same nodes after loading gave those new ids. The baseline
+    /// moves along, so that this is no change to save.
+    fn remap_plan(&mut self, ids: &BTreeMap<i32, NodeId>) {
+        let new_id = |node: u32| {
+            let id = ids.get(&i32::try_from(node).ok()?)?;
+            u32::try_from(id.0).ok()
+        };
+        self.plan.remap_nodes(new_id);
+        self.plan_baseline.remap_nodes(new_id);
     }
 
     /// The graph as saved to a file, to carry it over to another preset.

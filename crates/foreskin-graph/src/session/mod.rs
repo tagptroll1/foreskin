@@ -28,7 +28,7 @@ use foreskin_data::model::DataCache;
 use crate::graph::{Graph, GraphError};
 use crate::links::LinkId;
 use crate::nodes::{NodeId, NodeState};
-use crate::save::{LoadError, SaveError, ViewerDocument, apply_viewer_settings, load_graph};
+use crate::save::{Batch, LoadError, SaveError, ViewerDocument, apply_viewer_settings, load_graph};
 use crate::solver::SolveError;
 
 pub use clipboard::Pasted;
@@ -178,12 +178,12 @@ impl Session {
 
     /// Replaces the graph with that of a graph file, applying its settings.
     pub fn open(&mut self, document: &ViewerDocument) -> Result<(), SessionError> {
-        self.open_with(document, true)
+        self.open_with(document, true).map(|_| ())
     }
 
     /// Like [`Self::open`]; without `set_enables` the data keeps its own enabled objects
-    /// (`LoadFromSaveDocument(.., setEnablesFromJson: false)`).
-    pub fn open_with(&mut self, document: &ViewerDocument, set_enables: bool) -> Result<(), SessionError> {
+    /// (`LoadFromSaveDocument(.., setEnablesFromJson: false)`). Returns what was loaded.
+    pub fn open_with(&mut self, document: &ViewerDocument, set_enables: bool) -> Result<Batch, SessionError> {
         if Arc::get_mut(&mut self.data).is_none() {
             return Err(SessionError::DataShared);
         }
@@ -194,7 +194,7 @@ impl Session {
         }
         let result = load_graph(&mut self.graph, data, &document.graph, true);
         self.recalculate();
-        result.map(|_| ()).map_err(SessionError::from)
+        result.map_err(SessionError::from)
     }
 
     /// Records the events for what differs from the last call.

@@ -1,7 +1,7 @@
 //! Builds graph nodes from a document against a cache (`GraphSaveLoader.cs`, and
 //! `ProductionGraphViewer.ApplySaveUi` / `ImportNodesFromDocument`).
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use foreskin_data::enabled::{SavedEnabled, restore_saved_enabled};
 use foreskin_data::model::{DataCache, ImportError, ItemId, PlantProcessId, QualityId, RecipeId};
@@ -29,6 +29,9 @@ pub enum LoadError {
 pub struct Batch {
     pub nodes: Vec<NodeId>,
     pub links: Vec<LinkId>,
+    /// Saved node id to the id it has now, for what refers to nodes from outside the graph.
+    /// A skipped node has no entry.
+    pub ids: BTreeMap<i32, NodeId>,
 }
 
 impl Batch {
@@ -166,13 +169,13 @@ struct Loader<'a> {
 
 impl Loader<'_> {
     fn run(&mut self, document: &GraphDocument) -> Result<(), LoadError> {
-        let mut ids = HashMap::new();
         for node in &document.nodes {
             if let Some(id) = self.node(node)? {
-                ids.insert(node.node_id, id);
+                self.batch.ids.insert(node.node_id, id);
             }
         }
         for link in &document.links {
+            let ids = &self.batch.ids;
             let (Some(&supplier), Some(&consumer)) = (ids.get(&link.supplier_id), ids.get(&link.consumer_id)) else {
                 continue;
             };
