@@ -223,7 +223,7 @@ impl MainWindow {
                 self.map.view.set_template_recipe(request.id, name);
             } else {
                 let plan = document.plan_mut();
-                if let Err(error) = plan.set_recipe(&request.surface, request.id, Some(name)) {
+                if let Err(error) = self.map.view.set_plan_recipe(plan, &request.surface, request.id, name) {
                     log::error!("The recipe was not set: {error}");
                 }
                 document.refresh_dirty();
