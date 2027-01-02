@@ -46,11 +46,18 @@ pub fn after_import(current: &str, imported: &str) -> AfterImport {
     }
 }
 
-/// The name an imported preset is listed under (an overwrite keeps the old file name's case).
+/// The name an imported preset is listed under.
 pub fn listed_name(presets: &[Preset], imported: &str) -> String {
-    let same = |p: &&Preset| p.name.to_uppercase() == imported.to_uppercase();
-    let found = presets.iter().find(same);
-    found.map_or_else(|| imported.to_string(), |p| p.name.clone())
+    matching_name(presets.iter().map(|p| p.name.as_str()), imported).to_string()
+}
+
+/// The preset `name` refers to: an exact match, else the first one ignoring case, else `name`.
+fn matching_name<'a>(mut names: impl Iterator<Item = &'a str> + Clone, name: &'a str) -> &'a str {
+    if names.clone().any(|other| other == name) {
+        return name;
+    }
+    let upper = name.to_uppercase();
+    names.find(|other| other.to_uppercase() == upper).unwrap_or(name)
 }
 
 pub const SWITCH_QUESTION: &str = "Preset import complete! Do you wish to switch to the new preset?";
@@ -108,10 +115,12 @@ impl ImportForm {
     }
 
     /// The request for an import; the mods folder is the typed one if any.
-    pub fn request(&self, env: &PresetEnv) -> ImportRequest {
+    pub fn request(&self, env: &PresetEnv, existing: &[String]) -> ImportRequest {
         let mods = self.mods.trim();
+        // An overwrite has to use the old file names: on Linux another case is another file.
+        let name = matching_name(existing.iter().map(String::as_str), &self.name);
         ImportRequest {
-            preset_name: self.name.clone(),
+            preset_name: name.to_string(),
             install_path: PathBuf::from(&self.location),
             mods_path: (!mods.is_empty()).then(|| PathBuf::from(mods)),
             system: env.system.clone(),
@@ -353,8 +362,12 @@ impl ImportWindow {
         }
     }
 
+    fn request(&self) -> ImportRequest {
+        self.form.request(&self.env, &self.existing)
+    }
+
     fn start(&mut self) {
-        let task = spawn_import(self.form.request(&self.env), ProcessRunner);
+        let task = spawn_import(self.request(), ProcessRunner);
         self.stage = Stage::Running(Running {
             task,
             progress: Progress::default(),
@@ -515,9 +528,39 @@ mod tests {
     fn a_blank_mods_folder_is_auto_detected() {
         let env = PresetEnv::for_tests();
         let mut form = ImportForm::new("/factorio".into());
-        assert_eq!(form.request(&env).mods_path, None);
+        assert_eq!(form.request(&env, &[]).mods_path, None);
         form.mods = " /mods ".into();
-        assert_eq!(form.request(&env).mods_path, Some(PathBuf::from("/mods")));
-        assert_eq!(form.request(&env).install_path, PathBuf::from("/factorio"));
+        assert_eq!(form.request(&env, &[]).mods_path, Some(PathBuf::from("/mods")));
+        assert_eq!(form.request(&env, &[]).install_path, PathBuf::from("/factorio"));
+    }
+
+    #[test]
+    fn an_overwrite_writes_to_the_existing_preset() {
+        let env = PresetEnv::for_tests();
+        let request = |name: &str| form_in(Path::new("."), name).request(&env, &existing());
+        assert_eq!(request("my preset").preset_name, "My Preset");
+        assert_eq!(request("brand New").preset_name, "brand New");
+    }
+
+    #[test]
+    fn the_window_requests_an_overwrite_of_its_listed_preset() {
+        let presets = [Preset::new("My Preset", "/p")];
+        let mut window = ImportWindow::new(PresetEnv::for_tests(), &presets);
+        window.form.set_name("my preset");
+        assert_eq!(window.request().preset_name, "My Preset");
+    }
+
+    #[test]
+    fn an_exact_match_wins_over_another_case() {
+        let env = PresetEnv::for_tests();
+        let names = ["My Preset", "my preset"];
+        let existing = names.map(String::from);
+        let presets = names.map(|name| Preset::new(name, "/p"));
+        for name in names {
+            let request = form_in(Path::new("."), name).request(&env, &existing);
+            assert_eq!(request.preset_name, name);
+            assert_eq!(listed_name(&presets, name), name);
+        }
+        assert_eq!(listed_name(&presets, "MY PRESET"), "My Preset");
     }
 }

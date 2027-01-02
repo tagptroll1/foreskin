@@ -76,7 +76,7 @@ Every form, control, menu, shortcut and README section of Foreman, marked `porte
 | `GraphSummaryForm`: "Export CSV" to a file | missing (M3) |
 | Node menu "Summarize node" / "Summarize selection" (new, no Foreman 2.0 counterpart): `foreskin-graph::summary::selection`, `foreskin-app::summary::selection`. Shopping list of the recipe nodes: machines, modules, beacons (machines x "# Beacons", nothing shared) and beacon modules, plus power from `recipe_totals`. Counts follow the round assembler count setting | added |
 | `ImageExportForm`: path and Browse, Scale, Transparent Background, Limit to View, Image Size, Export, messages | ported |
-| `PresetImportForm`: Factorio location and Browse, mod folder and Browse, preset name (rules), notes, Import, Cancel, progress, overwrite and missing icon prompts | ported |
+| `PresetImportForm`: Factorio location and Browse, mod folder and Browse, preset name (rules), notes, Import, Cancel, progress, overwrite and missing icon prompts | ported; an overwrite keeps the existing preset's file name, whatever case is typed |
 | `PresetSelectionForm`: columns, compatibility, hover details, double click, load / don't load buttons | ported |
 | `PresetComparatorForm`: preset drop-downs, Read / Select, tabs, Hide Equal / Similar, Show Unavailables, Filter, three synced lists, Close | ported |
 | `PresetComparatorForm`: list icons, recipe tooltip | missing (M9) |
