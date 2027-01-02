@@ -73,9 +73,7 @@ pub(super) fn port_at(plan: &Plan, surface: &str, point: Position) -> Option<Por
 
 /// The tile of a port of a block of the surface.
 pub(super) fn port_tile(plan: &Plan, surface: &str, port: PortRef) -> Option<TilePosition> {
-    let block = plan.block(surface, port.block)?;
-    let bounds = plan.block_bounds(surface, port.block)?;
-    port_tiles(block, bounds).get(port.port as usize).copied()
+    plan.port_tile(surface, port)
 }
 
 /// The tiles a link goes between, from the port to the other end.

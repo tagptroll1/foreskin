@@ -1,8 +1,8 @@
 //! Ports: made from a recipe, placed on the ring of tiles around the block's members.
 
-use super::model::{Block, BlockError, Port, PortKind, PortRef, RecipeIo};
+use super::model::{Block, BlockError, BlockId, Port, PortKind, PortRef, RecipeIo};
 use crate::geometry::{TilePosition, TileRect};
-use crate::plan::model::Plan;
+use crate::plan::model::{BeltPort, Plan, PlanId};
 
 /// One input port per ingredient, then one output port per product.
 pub fn generate_ports(io: &RecipeIo) -> Vec<Port> {
@@ -89,7 +89,45 @@ impl Plan {
         let block = block.ok_or(BlockError::Unknown)?;
         let index = usize::try_from(port.port).map_err(|_| BlockError::Unknown)?;
         block.ports.get_mut(index).ok_or(BlockError::Unknown)?.slot = slot;
+        // The whole block: a port given a slot shifts the default places of the ones after it.
+        self.drop_parted_joins(surface, |joined| joined.port.block == port.block);
         Ok(())
+    }
+
+    /// The tile of a port of a block of the surface.
+    pub fn port_tile(&self, surface: &str, port: PortRef) -> Option<TilePosition> {
+        let block = self.block(surface, port.block)?;
+        let bounds = self.block_bounds(surface, port.block)?;
+        let index = usize::try_from(port.port).ok()?;
+        port_tiles(block, bounds).get(index).copied()
+    }
+
+    /// The blocks that have any of these entries as a member.
+    pub(in crate::plan) fn blocks_with(&self, surface: &str, ids: &[PlanId]) -> Vec<BlockId> {
+        let blocks = self.blocks(surface).iter();
+        let with = blocks.filter(|block| block.members.iter().any(|member| ids.contains(member)));
+        with.map(|block| block.id).collect()
+    }
+
+    /// Drops those of the joins an edit touched whose belt is no longer on the port's tile, or
+    /// the solver would go on feeding a loose belt.
+    pub(in crate::plan) fn drop_parted_joins(&mut self, surface: &str, touched: impl Fn(&BeltPort) -> bool) {
+        let joins = self
+            .surfaces
+            .get(surface)
+            .into_iter()
+            .flat_map(|found| &found.belt_ports);
+        let parted: Vec<BeltPort> = joins
+            .filter(|joined| touched(joined))
+            .filter(|joined| {
+                let belt = self.entity(surface, joined.belt).map(|belt| belt.position);
+                self.port_tile(surface, joined.port) != belt
+            })
+            .copied()
+            .collect();
+        if let Some(found) = self.surfaces.get_mut(surface) {
+            found.belt_ports.retain(|joined| !parted.contains(joined));
+        }
     }
 }
 
@@ -108,7 +146,160 @@ pub fn nearest_slot(bounds: TileRect, tile: TilePosition) -> u32 {
 mod tests {
     use super::super::model::Flow;
     use super::*;
-    use crate::plan::testing::at;
+    use crate::belts::{End, path_between};
+    use crate::plan::testing::{at, map, new_entity};
+    use crate::plan::{PlanDirection, PlanError, Site};
+    use crate::snapshot::MapSnapshot;
+
+    fn site(map: &MapSnapshot) -> Site<'_> {
+        Site {
+            surface: "nauvis",
+            map: Some(map),
+        }
+    }
+
+    /// Assemblers on these tiles as one block with these flows.
+    fn assemblers(plan: &mut Plan, site: Site<'_>, spots: &[TilePosition], io: &RecipeIo) -> (Vec<PlanId>, BlockId) {
+        let place = |&spot: &TilePosition| {
+            let mut entry = new_entity("assembler", spot);
+            entry.recipe = Some("gear".into());
+            plan.place(site, entry).unwrap()
+        };
+        let ids: Vec<PlanId> = spots.iter().map(place).collect();
+        let block = plan.group("nauvis", &ids, "Assembler", io).unwrap();
+        (ids, block)
+    }
+
+    fn one_output() -> RecipeIo {
+        RecipeIo {
+            inputs: vec![],
+            outputs: vec![Flow::item("gear")],
+        }
+    }
+
+    /// A belt eastwards from an output port, or into an input port; the id of the joined piece.
+    fn join(plan: &mut Plan, site: Site<'_>, port: PortRef, input: bool) -> PlanId {
+        let tile = plan.port_tile("nauvis", port).unwrap();
+        let (path, from, to) = if input {
+            let start = End::free(at(tile.x - 3, tile.y));
+            let path = path_between(start, End::port(tile, PlanDirection::East));
+            (path, None, Some(port))
+        } else {
+            let end = End::free(at(tile.x + 3, tile.y));
+            let path = path_between(End::port(tile, PlanDirection::West), end);
+            (path, Some(port), None)
+        };
+        plan.place_belt_path(site, "belt", &path, from, to).unwrap();
+        plan.belt_at("nauvis", tile, "belt").unwrap()
+    }
+
+    fn joins(plan: &Plan) -> Vec<BeltPort> {
+        plan.surfaces["nauvis"].belt_ports.clone()
+    }
+
+    /// One assembler at 0,0 with a belt on its output port at 3,1.
+    fn joined(plan: &mut Plan, site: Site<'_>) -> (PlanId, PlanId) {
+        let (ids, block) = assemblers(plan, site, &[at(0, 0)], &one_output());
+        let belt = join(plan, site, PortRef { block, port: 0 }, false);
+        assert_eq!(joins(plan).len(), 1);
+        (ids[0], belt)
+    }
+
+    #[test]
+    fn a_join_goes_when_belt_or_machines_move_apart() {
+        let snapshot = map();
+        let site = site(&snapshot);
+        let mut plan = Plan::default();
+        let (machine, belt) = joined(&mut plan, site);
+        let mut moved = plan.clone();
+
+        moved.move_by(site, &[belt], at(0, 3)).unwrap();
+        assert!(joins(&moved).is_empty());
+
+        plan.move_by(site, &[machine], at(0, 3)).unwrap();
+        assert!(joins(&plan).is_empty());
+    }
+
+    #[test]
+    fn a_join_stays_while_the_belt_is_on_the_port_tile() {
+        let snapshot = map();
+        let site = site(&snapshot);
+        let mut plan = Plan::default();
+        let (machine, belt) = joined(&mut plan, site);
+        let before = joins(&plan);
+
+        plan.rotate(site, &[belt]).unwrap();
+        plan.move_by(site, &[machine, belt], at(0, 3)).unwrap();
+        assert_eq!(joins(&plan), before);
+    }
+
+    #[test]
+    fn a_refused_move_keeps_the_join() {
+        let snapshot = map();
+        let site = site(&snapshot);
+        let mut plan = Plan::default();
+        let (_, belt) = joined(&mut plan, site);
+        let before = plan.clone();
+
+        let refused = plan.move_by(site, &[belt], at(-1, 0));
+        assert!(matches!(refused, Err(PlanError::Blocked { .. })));
+        assert_eq!(plan, before);
+    }
+
+    #[test]
+    fn moving_a_port_drops_only_its_join() {
+        let snapshot = map();
+        let site = site(&snapshot);
+        let mut plan = Plan::default();
+        let io = RecipeIo {
+            inputs: vec![Flow::item("iron-plate")],
+            outputs: vec![Flow::item("gear")],
+        };
+        let (_, block) = assemblers(&mut plan, site, &[at(4, 0)], &io);
+        let (into, out) = (PortRef { block, port: 0 }, PortRef { block, port: 1 });
+        let fed = join(&mut plan, site, into, true);
+        join(&mut plan, site, out, false);
+        assert_eq!(joins(&plan).len(), 2);
+
+        let bounds = plan.block_bounds("nauvis", block).unwrap();
+        let slot = nearest_slot(bounds, at(5, 3));
+        plan.set_port_slot("nauvis", out, Some(slot)).unwrap();
+        assert_eq!(joins(&plan), [BeltPort { port: into, belt: fed }]);
+    }
+
+    #[test]
+    fn moving_a_port_drops_the_join_of_a_port_it_shifts() {
+        let snapshot = map();
+        let site = site(&snapshot);
+        let mut plan = Plan::default();
+        let (_, block) = assemblers(&mut plan, site, &[at(4, 0)], &io());
+        let (first, second) = (PortRef { block, port: 0 }, PortRef { block, port: 1 });
+        join(&mut plan, site, first, true);
+        join(&mut plan, site, second, true);
+        assert_eq!(joins(&plan).len(), 2);
+        assert_eq!(plan.port_tile("nauvis", second), Some(at(3, 1)));
+
+        let bounds = plan.block_bounds("nauvis", block).unwrap();
+        let slot = nearest_slot(bounds, at(5, 3));
+        plan.set_port_slot("nauvis", first, Some(slot)).unwrap();
+        assert_eq!(plan.port_tile("nauvis", second), Some(at(3, 0)));
+        assert!(joins(&plan).is_empty());
+    }
+
+    #[test]
+    fn deleting_a_machine_that_shifts_the_port_drops_the_join() {
+        let snapshot = map();
+        let site = site(&snapshot);
+        let mut plan = Plan::default();
+        let (ids, block) = assemblers(&mut plan, site, &[at(0, 0), at(0, 3)], &one_output());
+        let port = PortRef { block, port: 0 };
+        join(&mut plan, site, port, false);
+        assert_eq!(plan.port_tile("nauvis", port), Some(at(3, 2)));
+
+        plan.delete("nauvis", &[ids[1]]).unwrap();
+        assert_eq!(plan.port_tile("nauvis", port), Some(at(3, 1)));
+        assert!(joins(&plan).is_empty());
+    }
 
     /// Two ingredients, one product.
     fn io() -> RecipeIo {
