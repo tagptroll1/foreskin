@@ -114,6 +114,15 @@ impl Plan {
         cut
     }
 
+    /// The graph was loaded again under new node ids: every tie moves to `new_id` of its
+    /// node, or is cut. One pass, so that an id which is both old and new is not moved twice.
+    pub fn remap_nodes(&mut self, new_id: impl Fn(u32) -> Option<u32>) {
+        let blocks = self.surfaces.values_mut().flat_map(|surface| &mut surface.blocks);
+        for block in blocks {
+            block.graph_node = block.graph_node.and_then(&new_id);
+        }
+    }
+
     /// Where a graph node is placed, if it is.
     pub fn block_for_node(&self, node: u32) -> Option<(&str, &Block)> {
         for (name, surface) in &self.surfaces {
@@ -250,6 +259,28 @@ mod tests {
         assert_eq!(plan.unlink_node(7), 0);
         plan.delete("nauvis", &[b]).unwrap();
         assert!(plan.surfaces.is_empty());
+    }
+
+    #[test]
+    fn remapping_moves_every_tie_once() {
+        let snapshot = map();
+        let site = site(&snapshot);
+        let mut plan = Plan::default();
+        let blocks = [(0, Some(2)), (2, Some(1)), (4, Some(5)), (6, None)].map(|(x, node)| {
+            let member = furnace(&mut plan, site, x, Some("iron-plate"));
+            let block = plan.group("nauvis", &[member], "Stone furnace", &io()).unwrap();
+            plan.set_graph_node("nauvis", block, node).unwrap();
+            block
+        });
+
+        plan.remap_nodes(|node| match node {
+            2 => Some(1),
+            1 => Some(0),
+            _ => None,
+        });
+
+        let ties = blocks.map(|block| plan.block("nauvis", block).unwrap().graph_node);
+        assert_eq!(ties, [Some(1), Some(0), None, None]);
     }
 
     #[test]

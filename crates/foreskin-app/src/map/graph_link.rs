@@ -209,9 +209,12 @@ mod tests {
 
     use foreskin_data::load::{LoadOptions, Preset, load_preset};
     use foreskin_graph::graph::Graph;
-    use foreskin_map::plan::{GridSpec, Site};
+    use foreskin_graph::save::{ViewerDocument, read_viewer};
+    use foreskin_map::plan::{BlockId, GridSpec, Site};
 
     use super::*;
+    use crate::document::Document;
+    use crate::settings::store::Settings;
 
     fn vanilla() -> DataCache {
         let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/presets");
@@ -289,6 +292,71 @@ mod tests {
         assert_eq!(unlink_deleted(&mut plan, &session), 1);
         let after = plan.block("nauvis", id).unwrap();
         assert_eq!((after.graph_node, after.members.len()), (None, 6));
+    }
+
+    fn recipe_node(session: &mut Session, recipe: &str) -> NodeId {
+        let recipe = session.data().recipes().get(recipe).copied().unwrap();
+        let pair = RecipeQualityPair::new(recipe, session.data().default_quality());
+        session.create_recipe_node(pair, Point::new(0, 0)).unwrap()
+    }
+
+    /// A block tied to an iron plate node, which comes after a node that is then deleted and
+    /// before a copper plate node: loading moves the numbers, and the old one names copper.
+    fn tied_after_a_deleted_node() -> (Document, BlockId) {
+        let mut document = Document::new(vanilla(), &Settings::default(), false);
+        let session = document.session_mut();
+        let first = recipe_node(session, "iron-gear-wheel");
+        let (mut plan, block) = furnaces(session);
+        let node = create_node(session, &block, Point::new(0, 0)).unwrap();
+        recipe_node(session, "copper-plate");
+        session.delete_node(first);
+        plan.set_graph_node("nauvis", block.id, Some(node)).unwrap();
+        *document.plan_mut() = plan;
+        assert_eq!(tie(&document, block.id), (1, "iron-plate".to_string()));
+        (document, block.id)
+    }
+
+    /// The node a block is tied to and its recipe.
+    fn tie(document: &Document, block: BlockId) -> (u32, String) {
+        let node = document.plan().block("nauvis", block).unwrap().graph_node.unwrap();
+        (node, placement_of(document.session(), node).unwrap().recipe)
+    }
+
+    /// Saves the document and opens the file again.
+    fn reopen(mut document: Document) -> Document {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("graph.fjson");
+        document.save(path.clone()).unwrap();
+        let saved: ViewerDocument = read_viewer(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        let opened = Document::open(vanilla(), &Settings::default(), false, path, &saved).unwrap();
+        // While the file is still there.
+        assert_eq!(opened.save_prompt(), None);
+        assert!(!opened.dirty());
+        opened
+    }
+
+    #[test]
+    fn opening_keeps_a_block_tied_to_its_node() {
+        let (document, block) = tied_after_a_deleted_node();
+        let opened = reopen(document);
+        assert_eq!(tie(&opened, block), (0, "iron-plate".to_string()));
+    }
+
+    #[test]
+    fn reloading_keeps_a_block_tied_to_its_node() {
+        let (old, block) = tied_after_a_deleted_node();
+        let saved = old.viewer_document();
+        let reloaded = Document::reload(vanilla(), &Settings::default(), false, &old, &saved).unwrap();
+        assert_eq!(tie(&reloaded, block), (0, "iron-plate".to_string()));
+    }
+
+    #[test]
+    fn opening_cuts_the_tie_to_a_node_that_is_not_in_the_graph() {
+        let (mut document, block) = tied_after_a_deleted_node();
+        document.plan_mut().set_graph_node("nauvis", block, Some(9)).unwrap();
+        let opened = reopen(document);
+        let block = opened.plan().block("nauvis", block).unwrap();
+        assert_eq!((block.graph_node, block.members.len()), (None, 6));
     }
 
     #[test]
