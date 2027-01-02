@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 use eframe::egui::{self, Align2, Color32, FontId, Sense};
 use foreskin_data::import::savefile::{SaveReadContext, default_save_location};
 use foreskin_data::model::DataCache;
-use foreskin_map::plan::{BlockId, Plan, PlanId, Site};
+use foreskin_map::plan::{BlockId, Plan, PlanError, PlanId, Site};
 use foreskin_map::snapshot::SurfaceId;
 use foreskin_map::view::{SurfaceEntry, start_position, surface_bounds, surface_order};
 use foreskin_template::Library;
@@ -327,6 +327,17 @@ impl MapView {
         self.planner.arm_block(placement);
     }
 
+    /// Gives a planned machine of the map's plan the chosen recipe.
+    pub fn set_plan_recipe(
+        &mut self,
+        plan: &mut Plan,
+        surface: &str,
+        id: PlanId,
+        recipe: String,
+    ) -> Result<(), PlanError> {
+        self.planner.set_recipe(plan, surface, id, recipe)
+    }
+
     /// Gives the template editor the recipe chosen for a machine of its canvas.
     pub fn set_template_recipe(&mut self, id: PlanId, recipe: String) {
         if let Err(error) = self.templates.set_recipe(id, recipe) {
@@ -575,6 +586,19 @@ mod tests {
         let mut plan = planned();
         draw(&mut view, &ctx, &mut plan);
         draw(&mut view, &ctx, &mut Plan::default());
+    }
+
+    #[test]
+    fn a_chosen_recipe_is_an_undo_step_of_the_map() {
+        let mut view = MapView::default();
+        let mut plan = planned();
+        let recipe = |plan: &Plan| plan.entity("nauvis", PlanId(1)).unwrap().recipe.clone();
+
+        view.set_plan_recipe(&mut plan, "nauvis", PlanId(1), "iron-plate".into())
+            .unwrap();
+        assert_eq!(recipe(&plan).as_deref(), Some("iron-plate"));
+        assert!(view.planner.undo(&mut plan));
+        assert_eq!(recipe(&plan), None);
     }
 
     #[test]

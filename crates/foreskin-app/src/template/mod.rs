@@ -93,7 +93,7 @@ impl TemplateEditor {
 
     /// Sets the recipe of a machine on the canvas.
     pub fn set_recipe(&mut self, id: PlanId, recipe: String) -> Result<(), PlanError> {
-        self.session.plan.set_recipe(SURFACE, id, Some(recipe))
+        self.planner.set_recipe(&mut self.session.plan, SURFACE, id, recipe)
     }
 
     fn apply(&mut self, change: Change) {
@@ -273,4 +273,34 @@ fn yes_no(ctx: &egui::Context, id: &'static str, text: &str) -> Option<bool> {
     });
     let dismissed = response.should_close().then_some(false);
     response.inner.or(dismissed)
+}
+
+#[cfg(test)]
+mod tests {
+    use foreskin_map::geometry::TilePosition;
+    use foreskin_map::plan::{NewEntity, PlanDirection};
+
+    use super::*;
+
+    #[test]
+    fn a_chosen_recipe_is_an_undo_step() {
+        let mut editor = TemplateEditor::default();
+        let site = Site {
+            surface: SURFACE,
+            map: None,
+        };
+        let furnace = NewEntity {
+            name: "stone-furnace".into(),
+            size: (2, 2),
+            position: TilePosition::new(0, 0),
+            direction: PlanDirection::North,
+            recipe: None,
+            settings: None,
+        };
+        let id = editor.session.plan.place(site, furnace).unwrap();
+
+        editor.set_recipe(id, "iron-plate".into()).unwrap();
+        assert!(editor.planner.undo(&mut editor.session.plan));
+        assert_eq!(editor.session.plan.entity(SURFACE, id).unwrap().recipe, None);
+    }
 }

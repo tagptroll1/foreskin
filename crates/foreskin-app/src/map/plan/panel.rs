@@ -176,7 +176,11 @@ pub fn show(
     if decon.on_hover_text("Alt+D").clicked() {
         planner.toggle_decon();
     }
-    let output = selection(planner, ui, edit, data);
+    let mut output = PanelOutput::default();
+    planner.recorded(edit, |planner, edit| {
+        output = selection(planner, ui, edit, data);
+        output.changed
+    });
     if !planner.no_blocks {
         super::template_tool::save_section(planner, ui, library, snapshot);
         super::template_tool::section(planner, ui, library, data);

@@ -2,8 +2,9 @@ use std::path::Path;
 
 use eframe::egui::{self, Event, Key};
 use foreskin_map::geometry::{Position, TilePosition};
-use foreskin_map::plan::{Clipboard, NewEntity, Plan, PlanDirection, PlanId, SaveRef, Site};
+use foreskin_map::plan::{Clipboard, NewEntity, Plan, PlanDirection, PlanError, PlanId, SaveRef, Site};
 
+use super::panel::PanelOutput;
 use super::remove::RightClick;
 use super::*;
 
@@ -603,6 +604,105 @@ fn a_plan_changed_outside_the_builder_clears_the_history() {
     planner.history_sync(&plan);
     assert!(!planner.undo(&mut plan));
     assert_eq!(xs(&plan), [0, 5, 9, 12]);
+}
+
+/// One frame of the Build panel: what it reports and where `label` was painted.
+fn panel_frame(
+    ctx: &egui::Context,
+    planner: &mut Planner,
+    plan: &mut Plan,
+    events: Vec<Event>,
+    label: &str,
+) -> (PanelOutput, Option<egui::Pos2>) {
+    let input = egui::RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0))),
+        events,
+        ..Default::default()
+    };
+    let (snapshot, library) = (built_map(), foreskin_template::Library::new("/nonexistent"));
+    let mut shown = PanelOutput::default();
+    let mut output = ctx.run_ui(input, |ui| {
+        shown = show_panel(planner, ui, &mut edit(plan), &snapshot, None, &library);
+    });
+    // There is no painter to hand the font textures to.
+    output.textures_delta.clear();
+    let at = output.shapes.iter().find_map(|clipped| match &clipped.shape {
+        egui::Shape::Text(text) if text.galley.text() == label => Some(text.visual_bounding_rect().center()),
+        _ => None,
+    });
+    (shown, at)
+}
+
+#[test]
+fn a_panel_edit_is_one_step_and_keeps_the_earlier_ones() {
+    let (mut planner, mut plan) = setup();
+    let a = plan.place(SITE, furnace(0, Some("iron-plate"))).unwrap();
+    let b = plan.place(SITE, furnace(2, Some("iron-plate"))).unwrap();
+    edited(&mut planner, &mut plan, 9);
+    planner.selection = vec![a, b];
+
+    let ctx = egui::Context::default();
+    let label = "Group into block";
+    let (_, at) = panel_frame(&ctx, &mut planner, &mut plan, Vec::new(), label);
+    let pos = at.unwrap();
+    let button = |pressed| Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    let press = vec![Event::PointerMoved(pos), button(true)];
+    panel_frame(&ctx, &mut planner, &mut plan, press, label);
+    let (output, _) = panel_frame(&ctx, &mut planner, &mut plan, vec![button(false)], label);
+    assert!(output.changed);
+    // The next canvas pass.
+    planner.history_sync(&plan);
+
+    assert!(planner.undo(&mut plan));
+    assert!(plan.blocks("nauvis").is_empty());
+    assert_eq!(plan.entities("nauvis").len(), 5);
+    assert!(planner.undo(&mut plan));
+    assert_eq!(plan.entities("nauvis").len(), 4);
+}
+
+#[test]
+fn a_chosen_recipe_can_be_undone_and_redone() {
+    let (mut planner, mut plan) = setup();
+    let id = plan.place(SITE, furnace(0, None)).unwrap();
+    edited(&mut planner, &mut plan, 9);
+    let recipe = |plan: &Plan| plan.entity("nauvis", id).unwrap().recipe.clone();
+    planner
+        .set_recipe(&mut plan, "nauvis", id, "iron-plate".into())
+        .unwrap();
+    planner.history_sync(&plan);
+
+    assert!(planner.undo(&mut plan));
+    assert_eq!(recipe(&plan), None);
+    assert!(planner.redo(&mut plan));
+    assert_eq!(recipe(&plan).as_deref(), Some("iron-plate"));
+    assert!(planner.undo(&mut plan));
+    assert!(planner.undo(&mut plan));
+    assert_eq!(xs(&plan), [0, 5, 0]);
+}
+
+#[test]
+fn an_unchanged_or_refused_recipe_adds_no_step() {
+    let (mut planner, mut plan) = setup();
+    let id = plan.place(SITE, furnace(0, Some("iron-plate"))).unwrap();
+    edited(&mut planner, &mut plan, 9);
+    let before = plan.clone();
+
+    planner
+        .set_recipe(&mut plan, "nauvis", id, "iron-plate".into())
+        .unwrap();
+    let refused = planner.set_recipe(&mut plan, "nauvis", PlanId(99), "iron-plate".into());
+    assert_eq!(refused, Err(PlanError::Unknown));
+    assert_eq!(plan, before);
+
+    // The one step left is the earlier edit.
+    assert!(planner.undo(&mut plan));
+    assert_eq!(xs(&plan), [0, 5, 0]);
+    assert!(!planner.undo(&mut plan));
 }
 
 #[test]
