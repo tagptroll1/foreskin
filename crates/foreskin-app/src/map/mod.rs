@@ -472,19 +472,21 @@ impl MapView {
         let result = self.job.as_mut()?.poll()?;
         self.job = None;
         match result {
-            Ok(Some(map)) => {
-                let save = map.save.clone();
-                match OpenMap::new(map, self.open.as_deref()) {
-                    Some(open) => {
-                        self.open = Some(Box::new(open));
-                        Some(MapEvent::Loaded(save))
-                    }
-                    None => Some(MapEvent::Failed(NOTHING_CHARTED.into())),
-                }
-            }
+            Ok(Some(map)) => Some(self.install(map)),
             Ok(None) => None,
             Err(message) => Some(MapEvent::Failed(message)),
         }
+    }
+
+    /// Puts a loaded map in place of the shown one, which stays if nothing is charted.
+    fn install(&mut self, map: Box<LoadedMap>) -> MapEvent {
+        let save = map.save.clone();
+        let Some(open) = OpenMap::new(map, self.open.as_deref()) else {
+            return MapEvent::Failed(NOTHING_CHARTED.into());
+        };
+        self.open = Some(Box::new(open));
+        self.planner.map_changed();
+        MapEvent::Loaded(save)
     }
 
     /// The window shown while a map loads.
@@ -575,6 +577,53 @@ mod tests {
         let mut plan = planned();
         draw(&mut view, &ctx, &mut plan);
         draw(&mut view, &ctx, &mut Plan::default());
+    }
+
+    #[test]
+    fn only_an_installed_map_drops_what_the_planner_read_off_the_last() {
+        let mut view = MapView::default();
+        let loaded_event = MapEvent::Loaded(PathBuf::from("/saves/base.zip"));
+        assert_eq!(view.install(loaded()), loaded_event);
+
+        // Zoomed in, drawing reads the belts and works out the numbers on them.
+        let open = view.open.as_mut().unwrap();
+        let center = start_position(open.map.snapshot.surface(open.surface).unwrap());
+        open.cameras.insert(open.surface, Camera { center, scale: 32.0 });
+        draw(&mut view, &egui::Context::default(), &mut planned());
+        assert_eq!(view.planner.cached(), [true; 3]);
+
+        let mut uncharted = loaded();
+        uncharted.snapshot.surfaces.clear();
+        assert_eq!(view.install(uncharted), MapEvent::Failed(NOTHING_CHARTED.into()));
+        assert!(view.open.is_some());
+        assert_eq!(view.planner.cached(), [true; 3]);
+
+        // A save that does not exist fails before Factorio would be run.
+        let dir = std::env::temp_dir().join("foreskin-map-failed-load");
+        let env = LoadEnv {
+            context: SaveReadContext {
+                system: foreskin_data::import::SystemPaths::linux(Some(dir.join("home"))),
+                assets_dir: dir.join("assets"),
+                work_dir: dir.join("work"),
+            },
+            data_dir: dir.join("data"),
+            cached_only: false,
+        };
+        view.job = Some(LoadJob::start(&dir.join("none.zip"), false, env, || {}));
+        let deadline = Instant::now() + Duration::from_secs(30);
+        let event = loop {
+            if let Some(event) = view.poll() {
+                break event;
+            }
+            assert!(Instant::now() < deadline, "the load did not end");
+            std::thread::yield_now();
+        };
+        assert!(matches!(event, MapEvent::Failed(_)), "{event:?}");
+        assert!(view.open.is_some());
+        assert_eq!(view.planner.cached(), [true; 3]);
+
+        assert_eq!(view.install(loaded()), loaded_event);
+        assert_eq!(view.planner.cached(), [false; 3]);
     }
 
     #[test]
