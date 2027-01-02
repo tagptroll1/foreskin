@@ -48,9 +48,11 @@ pub fn with_extension(path: PathBuf) -> PathBuf {
     name.into()
 }
 
-/// What has to be asked before the graph is thrown away.
+/// What has to be asked before unsaved work is thrown away.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SavePrompt {
+    /// The template editor has unsaved changes: OK or Cancel.
+    Template,
     /// There is no file to save to: OK or Cancel.
     Discard,
     /// The graph differs from its file: Yes, No or Cancel.

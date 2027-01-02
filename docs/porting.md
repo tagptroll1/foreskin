@@ -64,7 +64,7 @@ Every form, control, menu, shortcut and README section of Foreman, marked `porte
 | Show Gridlines, Minor / Major Gridlines, Align Selected | ported |
 | Base Time, Icon View, Pause all calculations, Show Graph Summary, version label | ported |
 | Ctrl+S save, Space toggle gridlines | ported |
-| Unsaved changes prompt on close / new / load, maximized start | ported |
+| Unsaved changes prompt on close / new / load, maximized start | ported; closing also asks about unsaved template changes |
 
 ### Dialogs
 

@@ -73,11 +73,27 @@ pub enum Action {
 impl Action {
     /// Whether the graph is thrown away, so unsaved changes have to be asked about.
     pub fn discards_graph(self) -> bool {
-        matches!(
-            self,
-            Self::New | Self::Load | Self::Quit | Self::Restart | Self::RunInstaller
-        )
+        matches!(self, Self::New | Self::Load) || self.closes_app()
     }
+
+    /// Whether the app goes away, and the template editor's session with it.
+    fn closes_app(self) -> bool {
+        matches!(self, Self::Quit | Self::Restart | Self::RunInstaller)
+    }
+}
+
+/// The next question before `action`, if any. The template comes first; `New` and `Load` leave
+/// its session alone.
+fn next_prompt(
+    action: Action,
+    template_unsaved: bool,
+    template_answered: bool,
+    document: Option<SavePrompt>,
+) -> Option<SavePrompt> {
+    if action.closes_app() && template_unsaved && !template_answered {
+        return Some(SavePrompt::Template);
+    }
+    document.filter(|_| action.discards_graph())
 }
 
 /// What to do with the preset once it is loaded.
@@ -173,18 +189,32 @@ impl MainWindow {
     }
 
     fn request(&mut self, ctx: &egui::Context, action: Action) {
-        let prompt = self.document.as_ref().and_then(Document::save_prompt);
-        match prompt {
-            Some(prompt) if action.discards_graph() => self.confirm = Some((prompt, action)),
-            _ => self.perform(ctx, action),
+        match self.prompt_for(action, false) {
+            Some(prompt) => self.confirm = Some((prompt, action)),
+            None => self.perform(ctx, action),
         }
     }
 
+    fn prompt_for(&self, action: Action, template_answered: bool) -> Option<SavePrompt> {
+        let document = self.document.as_ref().and_then(Document::save_prompt);
+        next_prompt(
+            action,
+            self.map.view.has_unsaved_template(),
+            template_answered,
+            document,
+        )
+    }
+
     fn answer(&mut self, ctx: &egui::Context, answer: Answer) {
-        let Some((_, action)) = self.confirm.take() else {
+        let Some((prompt, action)) = self.confirm.take() else {
             return;
         };
         match document::decide(answer) {
+            // The template was given up; the graph may still have to be asked about.
+            Decision::Proceed if prompt == SavePrompt::Template => match self.prompt_for(action, true) {
+                Some(next) => self.confirm = Some((next, action)),
+                None => self.perform(ctx, action),
+            },
             Decision::Proceed => self.perform(ctx, action),
             Decision::SaveThenProceed => {
                 if self.save_current() {
@@ -549,7 +579,7 @@ impl MainWindow {
         if self.closing || !ctx.input(|i| i.viewport().close_requested()) {
             return;
         }
-        if let Some(prompt) = self.document.as_ref().and_then(Document::save_prompt) {
+        if let Some(prompt) = self.prompt_for(Action::Quit, false) {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             self.confirm = Some((prompt, Action::Quit));
         }
@@ -619,22 +649,4 @@ impl eframe::App for MainWindow {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn only_new_load_and_quit_discard_the_graph() {
-        for action in [
-            Action::New,
-            Action::Load,
-            Action::Quit,
-            Action::Restart,
-            Action::RunInstaller,
-        ] {
-            assert!(action.discards_graph());
-        }
-        for action in [Action::Save, Action::SaveAs, Action::Import, Action::Help] {
-            assert!(!action.discards_graph());
-        }
-    }
-}
+mod tests;

@@ -311,6 +311,15 @@ impl MapView {
         self.job.is_some()
     }
 
+    pub fn has_unsaved_template(&self) -> bool {
+        self.templates.has_unsaved_changes()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn open_template_with_changes(&mut self) {
+        self.templates.open_with_changes();
+    }
+
     /// Forgets what was selected in another document.
     pub fn reset_plan_tools(&mut self) {
         self.planner.reset();

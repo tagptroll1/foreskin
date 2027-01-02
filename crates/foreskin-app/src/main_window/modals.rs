@@ -6,6 +6,19 @@ use super::{Action, MainWindow};
 use crate::document::{Answer, SavePrompt};
 use crate::messages;
 
+/// The text and buttons of the "Are you sure?" modal.
+pub(super) fn question(prompt: SavePrompt) -> (&'static str, &'static [(&'static str, Answer)]) {
+    const OK_CANCEL: &[(&str, Answer)] = &[("OK", Answer::Ok), ("Cancel", Answer::Cancel)];
+    match prompt {
+        SavePrompt::Template => (messages::UNSAVED_TEMPLATE, OK_CANCEL),
+        SavePrompt::Discard => (messages::UNSAVED, OK_CANCEL),
+        SavePrompt::Modified => (
+            messages::MODIFIED,
+            &[("Yes", Answer::Yes), ("No", Answer::No), ("Cancel", Answer::Cancel)],
+        ),
+    }
+}
+
 impl MainWindow {
     pub(super) fn show_modals(&mut self, ctx: &egui::Context) {
         // Messages first: they explain what a following load is doing.
@@ -33,13 +46,7 @@ impl MainWindow {
                 ui.label(load.status());
             });
         } else if let Some((prompt, _)) = self.confirm {
-            let (text, buttons): (_, &[(&str, Answer)]) = match prompt {
-                SavePrompt::Discard => (messages::UNSAVED, &[("OK", Answer::Ok), ("Cancel", Answer::Cancel)]),
-                SavePrompt::Modified => (
-                    messages::MODIFIED,
-                    &[("Yes", Answer::Yes), ("No", Answer::No), ("Cancel", Answer::Cancel)],
-                ),
-            };
+            let (text, buttons) = question(prompt);
             let response = egui::Modal::new(egui::Id::unique("confirm")).show(ctx, |ui| {
                 ui.strong(messages::CONFIRM_TITLE);
                 ui.label(text);
