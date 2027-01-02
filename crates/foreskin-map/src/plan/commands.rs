@@ -88,6 +88,10 @@ impl Plan {
                 }
             }
         }
+        let blocks = self.blocks_with(site.surface, &ids);
+        self.drop_parted_joins(site.surface, |joined| {
+            ids.contains(&joined.belt) || blocks.contains(&joined.port.block)
+        });
         Ok(())
     }
 
@@ -154,7 +158,9 @@ impl Plan {
         found.entities.retain(|entity| !ids.contains(&entity.id));
         found.belt_ports.retain(|joined| !ids.contains(&joined.belt));
         let removed = before - found.entities.len();
+        let shrunk = self.blocks_with(surface, ids);
         self.forget_members(surface, ids);
+        self.drop_parted_joins(surface, |joined| shrunk.contains(&joined.port.block));
         if self
             .surfaces
             .get(surface)
