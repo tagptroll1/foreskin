@@ -92,31 +92,63 @@ pub fn install_tarball(archive: &Path, install_dir: &Path) -> Result<(), Error> 
 }
 
 /// Windows zip: the folder of a running exe cannot be renamed, so its contents are replaced.
-/// The running exe is renamed (allowed) to `<exe>.old` first; nothing is changed if that fails.
+/// The old contents wait in `<install_dir>.old` and are put back if the replacement fails.
 pub fn install_zip(archive: &Path, install_dir: &Path, exe: &Path) -> Result<(), Error> {
     let (staging, tree) = unpack_next_to(archive, install_dir, unpack_zip)?;
+    let backup = sibling(install_dir, ".old");
+    let replaced = replace_contents(install_dir, &tree, &backup, exe);
+    let _ = remove_any(&staging);
+    match replaced {
+        // The update is installed; leftovers are for the next start if this fails.
+        Ok(()) => {
+            let _ = remove_any(&backup);
+            Ok(())
+        }
+        // Only if empty: it may hold files that could not be restored.
+        Err(error) => {
+            let _ = fs::remove_dir(&backup);
+            Err(error.into())
+        }
+    }
+}
+
+/// Moves instead of deleting, so that every step can be undone.
+fn replace_contents(install_dir: &Path, tree: &Path, backup: &Path, exe: &Path) -> io::Result<()> {
+    remove_any(backup)?;
+    fs::create_dir(backup)?;
+    // A running exe may be renamed, but has to stay in its folder.
     let old = old_exe(exe);
     remove_any(&old)?;
     fs::rename(exe, &old)?;
-    let replaced = replace_contents(install_dir, &tree, &old);
-    let _ = remove_any(&staging);
-    replaced.map_err(|error| {
-        // Put the program back; the rest of the folder is whatever the replacement reached.
+    let mut saved = Vec::new();
+    let mut placed = Vec::new();
+    let moved = move_entries(install_dir, backup, &old, &mut saved)
+        .and_then(|()| move_entries(tree, install_dir, &old, &mut placed));
+    if moved.is_err() {
+        // A failing step does not stop the others: restore as much as possible.
+        for name in placed {
+            let _ = remove_any(&install_dir.join(name));
+        }
+        for name in saved {
+            let _ = fs::rename(backup.join(&name), install_dir.join(&name));
+        }
         let _ = fs::rename(&old, exe);
-        error.into()
-    })
+    }
+    moved
 }
 
-fn replace_contents(install_dir: &Path, tree: &Path, keep: &Path) -> io::Result<()> {
-    for entry in fs::read_dir(install_dir)? {
-        let path = entry?.path();
+/// Renames every entry of `from` except `keep` into `to`, noting in `moved` those that made it.
+fn move_entries(from: &Path, to: &Path, keep: &Path, moved: &mut Vec<OsString>) -> io::Result<()> {
+    // Listed up front: the folder must not change while it is iterated.
+    let names = fs::read_dir(from)?
+        .map(|entry| entry.map(|entry| entry.file_name()))
+        .collect::<io::Result<Vec<_>>>()?;
+    for name in names {
+        let path = from.join(&name);
         if path != keep {
-            remove_any(&path)?;
+            fs::rename(path, to.join(&name))?;
+            moved.push(name);
         }
-    }
-    for entry in fs::read_dir(tree)? {
-        let entry = entry?;
-        fs::rename(entry.path(), install_dir.join(entry.file_name()))?;
     }
     Ok(())
 }
@@ -175,10 +207,11 @@ mod tests {
         tar.into_inner().unwrap().finish().unwrap();
     }
 
-    fn zipfile(path: &Path) {
+    /// A release zip of `FILES` and `extra`.
+    fn zipfile(path: &Path, extra: &[(&str, &str)]) {
         let mut zip = zip::ZipWriter::new(File::create(path).unwrap());
         let options = zip::write::SimpleFileOptions::default();
-        for (name, content) in FILES {
+        for (name, content) in FILES.iter().chain(extra) {
             zip.start_file(format!("{TOP}/{name}"), options).unwrap();
             zip.write_all(content.as_bytes()).unwrap();
         }
@@ -256,7 +289,7 @@ mod tests {
         let dir = old_install(root.path());
         let exe = dir.join("foreskin");
         let archive = root.path().join("a.zip");
-        zipfile(&archive);
+        zipfile(&archive, &[]);
 
         install_zip(&archive, &dir, &exe).unwrap();
 
@@ -265,6 +298,47 @@ mod tests {
         assert_eq!(read(dir.join("presets/a.json")), "new preset");
         assert!(!dir.join("presets/old.json").exists());
         assert!(!sibling(&dir, ".new").exists());
+    }
+
+    #[test]
+    fn a_zip_update_that_fails_midway_restores_the_old_install() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = old_install(root.path());
+        let exe = dir.join("foreskin");
+        let archive = root.path().join("a.zip");
+        // A folder cannot be renamed onto the file that the old exe now is.
+        zipfile(&archive, &[("foreskin.old/x", "x")]);
+
+        assert!(install_zip(&archive, &dir, &exe).is_err());
+
+        assert_eq!(read(exe), "old binary");
+        assert_eq!(read(dir.join("presets/old.json")), "old preset");
+        for gone in [
+            dir.join("README.md"),
+            dir.join("presets/a.json"),
+            dir.join("foreskin.old"),
+            sibling(&dir, ".new"),
+            sibling(&dir, ".old"),
+        ] {
+            assert!(!gone.exists(), "{} should be gone", gone.display());
+        }
+    }
+
+    #[test]
+    fn a_zip_update_replaces_a_leftover_backup() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = old_install(root.path());
+        let exe = dir.join("foreskin");
+        let leftover = sibling(&dir, ".old");
+        fs::create_dir_all(leftover.join("presets")).unwrap();
+        fs::write(leftover.join("presets/older.json"), "x").unwrap();
+        let archive = root.path().join("a.zip");
+        zipfile(&archive, &[]);
+
+        install_zip(&archive, &dir, &exe).unwrap();
+
+        assert_eq!(read(exe), "new binary");
+        assert!(!leftover.exists());
     }
 
     #[test]

@@ -131,7 +131,7 @@ button; `LinuxFolder` takes `foreskin-<ver>-linux-x86_64.tar.gz`, `WindowsFolder
   renames (`<dir>` to `<dir>.old`, new tree to `<dir>`), then `.old` is removed. Until the first
   rename the old install is untouched; the running binary stays open. Windows zip: a running exe's
   folder cannot be renamed, so `foreskin.exe` becomes `foreskin.exe.old` and the folder's contents
-  are replaced. Installer: the setup runs with `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART
+  are replaced: the old ones are moved to `<dir>.old` and restored on failure. Installer: the setup runs with `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART
   /CLOSEAPPLICATIONS` and `foreskin.iss` starts the app after a silent install.
 - Restart (spawn the exe path from before the swap with the same arguments) and the setup both go
   through the Quit prompt for an unsaved graph. On every start `.new`, `.old`, `foreskin.exe.old`
