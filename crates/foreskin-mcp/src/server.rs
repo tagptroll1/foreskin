@@ -88,12 +88,18 @@ impl Server {
         Err(format!("Unknown preset '{name}'. Available: {}", names.join(", ")))
     }
 
-    /// The data of `preset`: kept data if it is that preset's, else a fresh load (no icons:
-    /// nothing here draws).
+    /// The data of `preset` for a graph that replaces the open one and cannot fail to be
+    /// built: an open pristine graph of that preset is closed to reuse its data.
     pub(crate) fn data_for(&mut self, preset: &Preset) -> Result<DataCache, String> {
         if let Some(open) = self.graph.take_if(|open| open.pristine && open.preset == preset.name) {
             self.keep_data(open);
         }
+        self.spare_or_load(preset)
+    }
+
+    /// The data of `preset`, leaving the open graph alone: kept data if it is that preset's,
+    /// else a fresh load (no icons: nothing here draws).
+    pub(crate) fn spare_or_load(&mut self, preset: &Preset) -> Result<DataCache, String> {
         if let Some(spare) = self.spare.take_if(|spare| spare.preset == preset.name) {
             return Ok(spare.data);
         }
