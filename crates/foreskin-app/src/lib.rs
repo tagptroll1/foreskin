@@ -3,6 +3,7 @@
 //! `icons` is plain logic with tests.
 
 pub mod annotations;
+mod atomic_file;
 pub mod canvas;
 pub mod chooser;
 pub mod document;
