@@ -215,6 +215,48 @@ fn save_and_open_round_trip() {
 }
 
 #[test]
+fn new_graph_reuses_the_preset_data() {
+    let mut client = Client::start();
+    gear_graph(&mut client);
+    let loaded = client.ok("perf_stats", json!({}))["last_preset_load"].clone();
+    assert!(loaded.is_object(), "{loaded}");
+
+    // A reload would record a new duration.
+    client.ok("new_graph", json!({"preset": DEFAULT_PRESET}));
+    assert_eq!(client.ok("perf_stats", json!({}))["last_preset_load"], loaded);
+}
+
+#[test]
+fn failed_open_keeps_the_open_graph() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut client = Client::start();
+    gear_graph(&mut client);
+    let target = dir.path().join("gears");
+    let saved = client.ok("save_graph", json!({"path": target.to_str().unwrap()}));
+    let path = saved["path"].as_str().unwrap();
+
+    // Parses, but cannot be loaded: the assembler is not among the included ones.
+    let mut json: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let nodes = json["ProductionGraph"]["Nodes"].as_array_mut().unwrap();
+    let recipe = nodes.iter_mut().find(|node| node.get("Assembler").is_some()).unwrap();
+    recipe["Assembler"] = json!("no-such-assembler");
+    let broken = dir.path().join("broken.fjson");
+    std::fs::write(&broken, json.to_string()).unwrap();
+
+    // A new graph with unsaved changes, its preset data still unchanged.
+    gear_graph(&mut client);
+    client.add(json!({"kind": "supplier", "item": "copper-plate"}));
+    let error = client.error("open_graph", json!({"path": broken.to_str().unwrap()}));
+    assert!(error.contains("no-such-assembler"), "{error}");
+    let graph = client.ok("get_graph", json!({}));
+    assert_eq!(graph["nodes"].as_array().unwrap().len(), 4);
+    assert_eq!(graph["links"].as_array().unwrap().len(), 2);
+
+    let opened = client.ok("open_graph", json!({"path": path}));
+    assert_eq!(opened["nodes"], 3);
+}
+
+#[test]
 fn tool_errors_keep_the_server_working() {
     let mut client = Client::start();
     let error = client.error("get_graph", json!({}));
