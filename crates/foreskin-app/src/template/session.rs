@@ -143,14 +143,19 @@ impl Session {
     /// Puts the entities of a library template into the scratch plan as they were saved.
     pub fn load(&mut self, stem: &str, template: Template) {
         self.saved = Saved {
-            name: template.name.clone(),
-            entities: template.entities.clone(),
+            name: template.name,
+            entities: template.entities,
             repeat: template.repeat,
         };
-        self.name = template.name;
-        self.repeat = template.repeat;
-        self.plan = scratch(template.entities);
         self.stem = Some(stem.into());
+        self.revert();
+    }
+
+    /// Goes back to what was last saved or loaded; the same template stays open.
+    pub fn revert(&mut self) {
+        self.name = self.saved.name.clone();
+        self.repeat = self.saved.repeat;
+        self.plan = scratch(self.saved.entities.clone());
         self.pending = None;
     }
 

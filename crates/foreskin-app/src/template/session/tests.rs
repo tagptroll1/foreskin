@@ -187,6 +187,37 @@ fn dirty_tracking_and_the_discard_question() {
 }
 
 #[test]
+fn reverting_goes_back_to_the_loaded_template() {
+    let mut template = drawn().to_template(&snapshot());
+    template.name = "Cables".into();
+    let mut session = Session::new();
+    session.load("cables", template.clone());
+
+    session.name = "Changed".into();
+    session.set_repeating(true);
+    add(&mut session, planned(9, "beacon", 30, 30, 3));
+    session.revert();
+
+    assert_eq!(session.name, "Cables");
+    assert_eq!(session.repeat, template.repeat);
+    assert_eq!(session.entities(), template.entities.as_slice());
+    assert!(!session.is_dirty());
+    assert_eq!(session.stem(), Some("cables"));
+}
+
+#[test]
+fn reverting_a_never_saved_template_empties_it() {
+    let mut session = drawn();
+    session.name = "Changed".into();
+    session.revert();
+
+    assert!(session.entities().is_empty());
+    assert_eq!(session.name, NEW_NAME);
+    assert_eq!(session.stem(), None);
+    assert!(!session.is_dirty());
+}
+
+#[test]
 fn repeat_controls_use_the_default_period() {
     let mut session = drawn();
     // The footprints span x 9..17 and y 20..25.

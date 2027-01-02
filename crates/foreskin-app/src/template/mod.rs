@@ -8,6 +8,8 @@ mod library_panel;
 mod overlay;
 pub(crate) mod session;
 mod stats_panel;
+#[cfg(test)]
+mod tests;
 
 use eframe::egui;
 use foreskin_data::model::DataCache;
@@ -106,7 +108,15 @@ impl TemplateEditor {
                 self.session.reset();
                 self.planner.reset();
             }
-            Change::Close => self.open = false,
+            Change::Close => {
+                self.open = false;
+                // Dirty here means the user agreed to discard. A clean session keeps its
+                // selection and undo steps for the next time.
+                if self.session.is_dirty() {
+                    self.session.revert();
+                    self.planner.reset();
+                }
+            }
         }
     }
 
