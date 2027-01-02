@@ -539,6 +539,49 @@ fn the_block_tool_places_a_linked_block_in_a_grid() {
 }
 
 #[test]
+fn a_refused_block_placement_keeps_the_older_block_tied_to_its_node() {
+    use crate::map::graph_link::NodePlacement;
+    use foreskin_map::plan::RecipeIo;
+
+    let snapshot = built_map();
+    let site = Site {
+        surface: "nauvis",
+        map: Some(&snapshot),
+    };
+    let mut plan = Plan::default();
+    let mut planner = Planner::default();
+    planner.set_surface("nauvis");
+    let placement = NodePlacement {
+        node: 7,
+        machine: "assembling-machine-1".into(),
+        machine_label: "Assembling machine 1".into(),
+        recipe: "iron-gear-wheel".into(),
+        io: RecipeIo::default(),
+        count: 1,
+    };
+    let click = |planner: &mut Planner, plan: &mut Plan, y: f64| {
+        let mut edit = Edit { plan, site, save: None };
+        planner.click(&mut edit, at(20.5, y), false)
+    };
+    let nodes = |plan: &Plan| -> Vec<Option<u32>> { plan.blocks("nauvis").iter().map(|b| b.graph_node).collect() };
+
+    planner.arm_block(placement.clone());
+    assert!(click(&mut planner, &mut plan, 20.5));
+    assert_eq!(nodes(&plan), [Some(7)]);
+
+    planner.history_sync(&plan);
+    let before = plan.clone();
+    planner.arm_block(placement);
+    assert!(!click(&mut planner, &mut plan, 20.5));
+    assert_eq!(plan, before);
+    assert!(planner.status.is_some());
+    assert!(matches!(planner.tool, Tool::PlaceBlock(_)));
+
+    assert!(click(&mut planner, &mut plan, 25.5));
+    assert_eq!(nodes(&plan), [None, Some(7)]);
+}
+
+#[test]
 fn the_first_edit_ties_the_plan_to_the_save() {
     let mut plan = Plan::default();
     let save = Path::new("/saves/base.zip");
