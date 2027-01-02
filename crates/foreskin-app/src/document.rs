@@ -16,6 +16,7 @@ use foreskin_graph::save::{ViewState, ViewerDocument, build_viewer, read_graph_p
 use foreskin_graph::session::{Grid, Session};
 use foreskin_map::plan::{Plan, file as plan_file};
 
+use crate::atomic_file;
 use crate::graph_history::GraphHistory;
 use crate::settings::store::Settings;
 
@@ -174,7 +175,7 @@ impl Document {
             self.unreadable_plan = None;
         }
         let json = plan_file::to_json(&self.plan).with_context(context)?;
-        fs::write(path, json).with_context(context)?;
+        atomic_file::write(path, &json).with_context(context)?;
         self.plan_baseline = self.plan.clone();
         Ok(())
     }
@@ -363,7 +364,7 @@ impl Document {
 
     pub fn save(&mut self, path: PathBuf) -> anyhow::Result<()> {
         let json = self.to_json();
-        fs::write(&path, &json).with_context(|| format!("Error saving file '{}'", path.display()))?;
+        atomic_file::write(&path, &json).with_context(|| format!("Error saving file '{}'", path.display()))?;
         let plan = self.write_plan(&plan_path(&path));
         self.path = Some(path);
         self.baseline = Some(json);
@@ -603,6 +604,30 @@ mod tests {
         assert!(loaded.dirty());
         loaded.save(path).unwrap();
         assert!(!loaded.dirty());
+    }
+
+    #[test]
+    fn saving_replaces_the_files_instead_of_truncating_them() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("base.fjson");
+        let mut document = Document::new(vanilla(), &Settings::default(), false);
+        plan_a_belt(&mut document, 0);
+        document.save(path.clone()).unwrap();
+
+        let files = [path.clone(), plan_path(&path)].map(|file| {
+            let link = file.with_added_extension("old");
+            fs::hard_link(&file, &link).unwrap();
+            let old = fs::read_to_string(&file).unwrap();
+            (file, link, old)
+        });
+        add_supplier(&mut document);
+        plan_a_belt(&mut document, 1);
+        document.save(path).unwrap();
+
+        for (file, link, old) in files {
+            assert_ne!(fs::read_to_string(file).unwrap(), old);
+            assert_eq!(fs::read_to_string(link).unwrap(), old);
+        }
     }
 
     #[test]
